@@ -1,0 +1,21 @@
+modules:
+  jira:projectPage:
+    - key: jira-project-spreadsheets-hello-world-project-page
+      resource: main
+      resolver:
+        function: resolver
+      title: Spreadsheets
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: frontend/dist
+    tunnel:
+      port: 5173
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/251bacf6-7886-4062-9e1d-3dbf2c9ccc6b
