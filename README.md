@@ -1,93 +1,617 @@
-# project
+# Jira Project Spreadsheets
+
+A Jira Forge app that adds a spreadsheet interface to a Jira project. The application uses Forge Custom UI with a React frontend and Forge resolvers on the backend.
+
+## Table of Contents
+
+1. [Repository Initial Structure](#1-repository-initial-structure)
+   - [1.1 Important](#11-important)
+2. [Getting Started](#2-getting-started)
+   - [2.1 Clone the Repository](#21-clone-the-repository)
+   - [2.2 Use the Project Node Version](#22-use-the-project-node-version)
+   - [2.3 Install Dependencies](#23-install-dependencies)
+   - [2.4 Build the Frontend](#24-build-the-frontend)
+3. [Forge Setup](#3-forge-setup)
+   - [3.1 Forge CLI](#31-forge-cli)
+   - [3.2 Log In](#32-log-in)
+   - [3.3 Forge Access](#33-forge-access)
+   - [3.4 Already Completed Once for This Project](#34-already-completed-once-for-this-project)
+4. [Running and Deploying](#4-running-and-deploying)
+   - [4.1 Validate the Frontend](#41-validate-the-frontend)
+   - [4.2 Validate Forge](#42-validate-forge)
+   - [4.3 Deploy](#43-deploy)
+5. [Teammate Onboarding Checklist](#5-teammate-onboarding-checklist)
+6. [Git Workflow](#6-git-workflow)
+   - [6.1 Start From the Latest Main Branch](#61-start-from-the-latest-main-branch)
+   - [6.2 Create a Branch](#62-create-a-branch)
+   - [6.3 Make Changes](#63-make-changes)
+   - [6.4 Review Changes Before Committing](#64-review-changes-before-committing)
+   - [6.5 Commit](#65-commit)
+   - [6.6 Push](#66-push)
+   - [6.7 Open a Merge Request](#67-open-a-merge-request)
+7. [Frontend and Backend Boundary](#7-frontend-and-backend-boundary)
+8. [Project Checklist](#8-project-checklist)
+   - [8.1 Setup](#81-setup)
+   - [8.2 Sprint 1](#82-sprint-1)
+   - [8.3 Sprint 2](#83-sprint-2)
+   - [8.4 Sprint 3](#84-sprint-3)
+9. [Tutor / Marker Installation Instructions](#9-tutor--marker-installation-instructions)
+10. [Contributors](#10-contributors)
+11. [License](#11-license)
+
+# 1. Repository Initial Structure
+
+```bash
+tree -L 4 -I 'node_modules|dist'
+```
+
+```text
+repo/
+├── frontend/                     # React + TypeScript + Vite frontend
+│   ├── eslint.config.js
+│   ├── index.html
+│   ├── package-lock.json
+│   ├── package.json              # React / Vite / Handsontable / Forge Bridge
+│   ├── public/
+│   │   ├── favicon.svg
+│   │   └── icons.svg
+│   ├── src/
+│   │   ├── App.css
+│   │   ├── App.tsx
+│   │   ├── index.css
+│   │   ├── main.tsx
+│   │   │
+│   │   ├── components/           # TODO: reusable UI pieces
+│   │   ├── features/             # TODO: feature-specific code
+│   │   │   ├── spreadsheet/      # TODO
+│   │   │   ├── jql/              # TODO
+│   │   │   ├── export/           # TODO
+│   │   │   └── refresh/          # TODO
+│   │   ├── hooks/                # TODO
+│   │   ├── services/             # TODO: calls Forge bridge / resolvers
+│   │   └── types/                # TODO
+│   │
+│   ├── tsconfig.app.json
+│   ├── tsconfig.json
+│   ├── tsconfig.node.json
+│   └── vite.config.ts
+│
+├── src/                          # Forge backend
+│   ├── index.js                  # Forge backend / resolver entry point
+│   ├── resolvers/                # TODO: functions called from frontend
+│   │   ├── jql.js                # TODO
+│   │   ├── spreadsheet.js        # TODO
+│   │   └── export.js             # TODO
+│   ├── services/                 # TODO: Jira REST, storage, business logic
+│   │   ├── jira.js               # TODO
+│   │   └── storage.js            # TODO
+│   └── utils/                    # TODO: shared backend helpers
+│
+├── manifest.yml                  # Forge app configuration
+├── package-lock.json
+├── package.json                  # Forge backend dependencies + root scripts
+├── .nvmrc
+├── .gitignore
+├── README_FROM_UNSW.md           # Original UNSW repository README
+└── README.md
+```
+
+## 1.1 Important
+
+Do not rename the root `src/` directory.
+
+- `src/` is the Forge backend.
+- `frontend/` is the React frontend.
+- Forge commands are run from the repository root, where `manifest.yml` is located.
+- Frontend commands can be run from `frontend/` or through helper scripts in the root `package.json`.
+- Folders marked `TODO` above are planned structure. Create them when the corresponding work starts rather than adding empty directories unnecessarily.
 
 
 
-## Getting started
+# 2. Getting Started
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## 2.1 Clone the Repository
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+```bash
+git clone <repository-url>
+cd <repository-name>
+```
 
-## Add your files
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+
+## 2.2 Use the Project Node Version
+
+Install `nvm` if you do not already have it: https://github.com/nvm-sh/nvm
+
+Then from the repository root:
+
+```bash
+nvm install
+nvm use
+```
+
+The project currently uses Node.js 24 LTS.
+
+Check:
+
+```bash
+node --version
+npm --version
+```
+
+
+## 2.3 Install Dependencies
+
+There are two Node projects:
+
+```text
+repo/package.json      -> Forge backend
+frontend/package.json  -> React frontend
+```
+
+Preferred setup from the repository root:
+
+```bash
+npm run install:all
+```
+
+Equivalent manual commands:
+
+```bash
+npm ci
+npm ci --prefix frontend
+```
+
+Do not commit `node_modules/`, this is already in .gitignore
+
+### 2.3.1 Root Package Scripts
+
+The root `package.json` should include:
+
+```json
+{
+  "scripts": {
+    "install:all": "npm ci && npm ci --prefix frontend",
+    "build:frontend": "npm run build --prefix frontend",
+    "test:frontend": "npm run test --prefix frontend"
+  }
+}
+```
+
+
+## 2.4 Build the Frontend
+
+From the repository root:
+
+```bash
+npm run build:frontend
+```
+
+Or equivalent manual command:
+
+```bash
+cd frontend
+npm run build
+cd ..
+```
+
+The production frontend is generated in:
+
+```text
+frontend/dist/
+```
+
+`dist/` is ignored by Git and should be regenerated locally.
+
+
+
+# 3. Forge Setup
+
+## 3.1 Forge CLI
+
+Install the Forge CLI if you do not already have it:
+
+```bash
+npm install -g @forge/cli@latest
+```
+
+Useful documentation:
+
+- https://developer.atlassian.com/platform/forge/getting-started/
+- https://developer.atlassian.com/platform/forge/
+- https://developer.atlassian.com/platform/forge/set-up-forge/
+- https://developer.atlassian.com/platform/forge/get-help/
+
+## 3.2 Log In
+
+Each developer should authenticate using their own Atlassian account and API token:
+
+```bash
+forge login
+forge whoami
+```
+
+Do not store your personal Atlassian API token in this repository or in a committed `.env` file.
+
+
+## 3.3 Forge Access
+
+Before deploying, make sure you have been added to:
+
+- the shared Developer Space
+- the `Jira Project Spreadsheets` Forge app
+
+Contact the project administrator if the app is not visible in your Atlassian Developer Console.
+
+## 3.4 Already Completed Once for This Project
+
+The following project bootstrap steps have already been completed and should not be repeated by teammates:
+
+```text
+forge site provision
+forge create
+forge install --demo-site
+```
+
+They are documented here only so the initial project setup is traceable.
+
+# 4. Running and Deploying
+
+## 4.1 Validate the Frontend
+
+From the repository root:
+
+```bash
+cd frontend
+npm run lint
+npm run test
+npm run build
+cd ..
+```
+
+---
+
+## 4.2 Validate Forge
+
+From the repository root:
+
+```bash
+forge lint
+```
+
+---
+
+## 4.3 Deploy
+
+Forge commands must be run from the repository root.
+
+```bash
+forge deploy
+```
+
+- The app is already installed on the development Jira site, so normal code changes only require a new deployment.
+- You generally do not need to reinstall after every deploy.
+- Use installation when installing the app onto a new site:
+
+```bash
+forge install --demo-site
+```
+
+If scopes or permissions in `manifest.yml` change, deployment and an app upgrade / reinstall may also be required.
+
+
+# 5. Teammate Onboarding Checklist
+
+- [ ] Clone the repository
+- [ ] Install / use Node version from `.nvmrc`
+- [ ] Run `npm run install:all`
+- [ ] Install Forge CLI if needed
+- [ ] Run `forge login`
+- [ ] Run `forge whoami`
+- [ ] Confirm Forge Developer Space access
+- [ ] Confirm Forge app access
+- [ ] Run `npm run test --prefix frontend`
+- [ ] Run `npm run build:frontend`
+- [ ] Run `forge lint`
+- [ ] Confirm GitLab access
+- [ ] Read the Git workflow below
+
+
+
+---
+
+# 6. Git Workflow
+
+Do not work directly on `main`.
+
+## 6.1 Start From the Latest Main Branch
+
+```bash
+git switch main
+git pull
+```
+
+---
+
+## 6.2 Create a Branch
+
+```bash
+git switch -c <type>/<short-description>
+
+# Examples:
+# setup/initial-forge-app
+# feature/jql-builder
+# feature/autosum
+# feature/export-csv
+# fix/grid-editing
+
+# Keep each branch focused on one Jira ticket or one closely related piece of work.
+```
+
+
+---
+
+## 6.3 Make Changes
+
+### 6.3.1 Frontend Work
+
+```bash
+cd frontend
+
+# make frontend changes
+
+npm run lint
+npm run test
+npm run build
+
+cd ..
+```
+
+### 6.3.2 Backend Work
+
+```bash
+# Make backend changes under: src/
+# Then from the repository root:
+
+forge lint
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.cse.unsw.edu.au/coursework/comp3900/26t3/capstone-projects/3900-w18d-cherry/project.git
-git branch -M main
-git push -uf origin main
+
+### 6.3.3 Test Inside Jira
+
+
+```bash
+# When the change needs to be tested in Jira:
+
+npm run test --prefix frontend
+npm run build:frontend
+
+forge lint
+forge deploy
+
 ```
 
-## Integrate with your tools
+---
 
-* [Set up project integrations](https://gitlab.cse.unsw.edu.au/coursework/comp3900/26t3/capstone-projects/3900-w18d-cherry/project/-/settings/integrations)
+## 6.4 Review Changes Before Committing
 
-## Collaborate with your team
+```bash
+git status
+git diff
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+# Do not commit generated or local-only files such as:
+# node_modules/
+# dist/
+# .forge/
+# .env
+# .DS_Store
 
-## Test and Deploy
+```
 
-Use the built-in continuous integration in GitLab.
+## 6.5 Commit
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+```bash
+git add .
+git status
+git commit -m "<type>: <short description>"
 
-***
+# Example:
+# git commit -m "feat: add basic JQL query builder"
+```
 
-# Editing this README
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Suggested commit types:
 
-## Suggestions for a good README
+```text
+feat:      new functionality
+fix:       bug fix
+chore:     setup, dependencies, configuration
+docs:      documentation
+refactor:  code restructuring without behaviour change
+test:      tests
+```
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+---
 
-## Name
-Choose a self-explaining name for your project.
+## 6.6 Push
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+For a new branch:
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+```bash
+git push -u origin <branch-name>
+```
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+For later pushes:
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```bash
+git push
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+---
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+## 6.7 Open a Merge Request
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+In GitLab:
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+1. Open a Merge Request into `main`.
+2. Reference the relevant Jira ticket.
+3. Ask your paired teammate to review it.
+4. Resolve review comments.
+5. Merge only after the required checks and review are complete.
+6. Update the Jira ticket after the work is merged.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+Do not integrate another pair's unfinished local code by copying files manually. Integrate through committed branches and merge requests.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+---
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+# 7. Frontend and Backend Boundary
 
-## License
-For open source projects, say how it is licensed.
+The repository has two main development areas:
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+```text
+frontend/  -> frontend
+src/       -> Forge backend
+```
+
+---
+
+
+
+# 8. Project Checklist
+
+## 8.1 Setup
+
+Branch: `setup/initial-forge-app`
+
+- [x] Forge app created with `jira:projectPage`
+- [x] Repository baseline structure
+- [x] Node / npm setup
+- [x] React + TypeScript + Vite frontend created
+- [x] React 18 pinned
+- [x] Handsontable dependency installed
+- [x] Blank Handsontable grid mounted as a setup smoke test
+- [x] Forge Bridge installed in frontend
+- [x] Forge manifest points to the Vite `dist`
+- [x] App deploys successfully
+- [x] Frontend loads inside the Jira project page
+- [x] Jira navigation title changed to `Spreadsheets`
+- [x] Root `.gitignore`
+- [x] Root and frontend lockfiles
+- [x] Root `install:all` and `build:frontend` scripts
+- [x] Final local lint and build
+- [ ] Configure and verify `npm run test`
+- [x] Final `forge lint`
+- [x] Setup documentation
+- [x] Commit setup
+- [x] Push setup branch
+- [ ] Open setup Merge Request
+- [ ] Add teammates to the Forge app / Developer Space
+- [ ] Notify team before starting feature branches
+- [ ] CI/CD
+  - [ ] Decide GitLab CI pipeline
+  - [ ] Install dependencies in CI
+  - [ ] Run frontend lint
+  - [ ] Run frontend build
+  - [ ] Run `npm run test`
+  - [ ] Add Forge validation / deployment step if appropriate
+  - [ ] Document required CI secrets
+- [ ] Docker setup
+  - [ ] Add Dockerfile
+  - [ ] Add any required Docker Compose configuration
+  - [ ] Document build command
+  - [ ] Document run command
+  - [ ] Verify tutor can run the project from documented instructions
+
+---
+
+## 8.2 Sprint 1
+
+### 8.2.1 Frontend
+
+- [ ] Setup Atlassian Design System / Atlaskit for Jira-style controls
+- [ ] TODO: Handsontable capability spike
+- [ ] TODO: define Sprint 1 frontend implementation checklist
+
+### 8.2.2 Backend
+
+- [ ] TODO: define Sprint 1 backend implementation checklist
+
+### 8.2.3 Integration
+
+- [ ] TODO: define Sprint 1 frontend / backend integration checklist
+
+---
+
+## 8.3 Sprint 2
+
+### 8.3.1 Frontend
+
+- [ ] TODO
+
+### 8.3.2 Backend
+
+- [ ] TODO
+
+### 8.3.3 Integration
+
+- [ ] TODO
+
+---
+
+## 8.4 Sprint 3
+
+### 8.4.1 Frontend
+
+- [ ] TODO
+
+### 8.4.2 Backend
+
+- [ ] TODO
+
+### 8.4.3 Integration
+
+- [ ] TODO
+
+---
+
+# 9. Tutor / Marker Installation Instructions
+This section is intended for final project assessment and will be completed and verified before Week 10.
+
+```bash
+# Local Setup
+
+git clone <repository-url>
+cd <repository-name>
+
+nvm install
+nvm use
+
+npm run install:all
+npm run test --prefix frontend
+npm run build:frontend
+```
+
+TODO Before Week 10
+- [ ] Final Docker instructions
+- [ ] Final Docker command(s)
+- [ ] Final environment / configuration instructions
+- [ ] Final app start instructions
+- [ ] Final Jira / Forge access instructions if required
+- [ ] Verify instructions from a clean machine / environment
+- [ ] Add expected output / verification steps
+- [ ] Add troubleshooting notes
+
+---
+
+# 10. Contributors
+
+- Jason Widjaja
+- Andy Ruan
+- Arshia John
+- Unaiza Hubab
+- Guangsi Zeng
+- Regan Benedetti
+
+# 11. License
+
+TODO.
