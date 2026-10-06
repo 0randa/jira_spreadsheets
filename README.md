@@ -113,7 +113,15 @@ Do not rename the root `src/` directory.
      - `node --version`
      - `npm --version`
 
-3. Install dependencies
+3. Install Forge CLI
+   - Install the pinned project version:
+     - `npm install -g @forge/cli@14.1.0`
+   - Verify:
+     - `forge --version`
+   - Expected version:
+     - `14.1.0`
+
+4. Install dependencies
    - There are two Node projects:
      - `repo/package.json` → Forge backend
      - `frontend/package.json` → React frontend
@@ -128,7 +136,7 @@ Do not rename the root `src/` directory.
      - `build:frontend` → `npm run build --prefix frontend`
      - `test:frontend` → `npm run test --prefix frontend`
 
-4. Build the frontend
+5. Build the frontend
    - From the repository root:
      - `npm run build:frontend`
    - Equivalent manual commands:
@@ -211,7 +219,7 @@ Do not rename the root `src/` directory.
     - `cd frontend` → `npm run build` → `cd ..`
     - `forge deploy`
     - if Andy is a site admin: `forge install --site one-atlas-qjml.atlassian.net --product Jira`
-    - otherwise Jason installs Andy's environment: `forge install --site one-atlas-qjml.atlassian.net --product Jira -e andy-dev`
+    - otherwise ask Jason installs Andy's environment: `forge install --site one-atlas-qjml.atlassian.net --product Jira -e andy-dev`
   - only install once; future deploys update the same environment
 - development
   - same workflow for Jason + all teammates; only the Forge environment differs
@@ -362,6 +370,7 @@ Branch: `setup/initial-forge-app`
 - [x] Forge app created with `jira:projectPage`
 - [x] Repository baseline structure
 - [x] Node / npm setup
+- [x] Forge CLI pinned to `14.1.0` in README
 - [x] React + TypeScript + Vite frontend created
 - [x] React 18 pinned
 - [x] Handsontable dependency installed
