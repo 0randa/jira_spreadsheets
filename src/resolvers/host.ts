@@ -1,6 +1,6 @@
 import type { Request } from "@forge/resolver";
 import { getProjectContext } from "../utils/context";
-import { countIssues } from "../services/jira";
+import { countIssues } from "../clients/jira";
 
 /**
  * Checks that the frontend can reach the backend.

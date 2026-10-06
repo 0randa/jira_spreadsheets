@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { countFromResponse } from "../src/utils/jiraResponse";
+import { countFromResponse } from "../../src/clients/jiraResponse";
 
 test("returns the count on success", () => {
   assert.equal(countFromResponse(200, { count: 42 }), 42);

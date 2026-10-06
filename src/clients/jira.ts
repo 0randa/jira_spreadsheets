@@ -1,5 +1,5 @@
 import api, { route } from "@forge/api";
-import { countFromResponse } from "../utils/jiraResponse";
+import { countFromResponse } from "./jiraResponse";
 
 /**
  * Counts how many Jira issues match the user's search.
