@@ -14,14 +14,13 @@ A Jira Forge app that adds a spreadsheet interface to a Jira project. The applic
    - [Demo / Production Workflow](#demo--production-workflow)
    - [How Can the Tutor Mark It?](#how-can-the-tutor-mark-it)
 4. [Git Workflow](#4-git-workflow)
-5. [Frontend and Backend Boundary](#5-frontend-and-backend-boundary)
-6. [Project Checklist](#6-project-checklist)
+5. [Project Checklist](#6-project-checklist)
    - [Setup](#setup)
    - [Sprint 1](#sprint-1)
    - [Sprint 2](#sprint-2)
    - [Sprint 3](#sprint-3)
-7. [Contributors](#7-contributors)
-8. [License](#8-license)
+6. [Contributors](#7-contributors)
+7. [License](#8-license)
 
 # 1. Repository Initial Structure
 
@@ -78,6 +77,13 @@ repo/
 ├── .gitignore
 ├── README_FROM_UNSW.md           # Original UNSW repository README
 └── README.md
+```
+
+The repository has two main development areas:
+
+```text
+frontend/  -> frontend
+src/       -> Forge backend
 ```
 
 ## Important
@@ -275,87 +281,79 @@ Do not rename the root `src/` directory.
   - enable Forge sharing/distribution
   - tutor/site admin installs production onto their Jira site
 
----
-
 # 4. Git Workflow
 
 Do not work directly on `main`.
 
-1. Start from the latest `main`
-   - `git switch main`
-   - `git pull`
+- `main` branch
+  - `git switch main`
+  -  **IMPORTANT** `git pull`
+  - create a new branch: `git switch -c <type>/<short-description>`
+    - examples:
+        - `setup/initial-forge-app`
+        - `feature/jql-builder`
+        - `feature/autosum`
+        - `feature/export-csv`
+        - `fix/grid-editing`
+  - keep each branch focused on one Jira ticket or one closely related piece of work
 
-2. Create a branch
-   - `git switch -c <type>/<short-description>`
-   - Examples:
-     - `setup/initial-forge-app`
-     - `feature/jql-builder`
-     - `feature/autosum`
-     - `feature/export-csv`
-     - `fix/grid-editing`
-   - Keep each branch focused on one Jira ticket or one closely related piece of work.
+- `<new-branch>` you just created
+  - make changes
+    - frontend work under `frontend/`
+    - backend work under `src/`
+    - test changes inside Jira:
+        - terminal 1: cd frontend → npm run dev
+        - terminal 2 from repo root: forge tunnel
+    - open the Spreadsheets page on one-atlas-qjml and test the changes
+  - validate before committing:
+    - frontend: `npm run lint`, `npm run test`, `npm run build`
+    - Forge: `forge lint`
+  - review changes:
+    - `git status`
+    - `git diff`
+    - `git add .`
+    - `git status`
+    - `git commit -m "<type>: <short description>"`
+        - suggested commit types:
+            - `feat:` new functionality `feature/PROJ-12-jql-basic-builder`
+            - `fix:` bug fix
+            - `chore:` setup, dependencies, configuration
+            - `docs:` documentation
+            - `refactor:` code restructuring without behaviour change
+            - `test:` tests
+    - **IMPORTANT** before pushing, bring in the latest `main`:
+        - `git pull --no-rebase origin main`
+        - resolve conflicts if needed
+  - push:
+    - first push: `git push -u origin <new-branch>`
+    - later pushes: `git push`
 
-3. Make changes
-   - Frontend:
-     - `cd frontend`
-     - make frontend changes
-     - `npm run lint`
-     - `npm run test`
-     - `npm run build`
-     - `cd ..`
-   - Backend:
-     - make backend changes under `src/`
-     - from the repository root: `forge lint`
-   - Test inside Jira:
-     - use the `team workflow` in Section 3 to test changes before committing
+- GitLab
+  - open Merge Request: `<new-branch>` → `main`
+    - reference the relevant Jira ticket
+  - paired teammate completes 2 reviews:
+    - review 1, Jira:
+      - developer deploys branch for teammate testing:
+        - `npm run build:frontend`
+        - `forge deploy`
+      - reviewer opens the developer's environment URL and tests the feature in Jira
+    - review 2, code:
+      - reviewer checks the code in GitLab
+      - resolve review comments if needed
+  - merge only after both reviews pass
+  - enable **Delete source branch**
+  - update the Jira ticket after merge
 
-4. Review changes before committing
-   - `git status`
-   - `git diff`
-   - Do not commit generated or local-only files:
-     - `node_modules/`
-     - `dist/`
-     - `.forge/`
-     - `.env`
-     - `.DS_Store`
+- `main`
+  - `git switch main`
+  - `git pull`
+  - `git fetch --prune`
+  - delete the merged local branch: `git branch -d <old-branch>`
+  - create the next branch when needed: `git switch -c <next-branch>`
 
-5. Commit
-   - `git add .`
-   - `git status`
-   - `git commit -m "<type>: <short description>"`
-   - Example: `git commit -m "feat: add basic JQL query builder"`
-   - Suggested commit types:
-     - `feat:` new functionality
-     - `fix:` bug fix
-     - `chore:` setup, dependencies, configuration
-     - `docs:` documentation
-     - `refactor:` code restructuring without behaviour change
-     - `test:` tests
+Do not integrate another pair's unfinished local code by copying files manually. Integrate through committed branches and Merge Requests.
 
-6. Push
-   - New branch: `git push -u origin <branch-name>`
-   - Later pushes: `git push`
-
-7. Open a Merge Request
-   - Open a Merge Request into `main`.
-   - Reference the relevant Jira ticket.
-   - Ask your paired teammate to review it.
-   - Resolve review comments.
-   - Merge only after the required checks and review are complete.
-   - Update the Jira ticket after the work is merged.
-   - Do not integrate another pair's unfinished local code by copying files manually. Integrate through committed branches and Merge Requests.
-
-# 5. Frontend and Backend Boundary
-
-The repository has two main development areas:
-
-```text
-frontend/  -> frontend
-src/       -> Forge backend
-```
-
-
-# 6. Project Checklist
+# 5. Project Checklist
 
 ## Setup
 
@@ -439,7 +437,7 @@ Branch: `setup/initial-forge-app`
 
   - [ ] TODO
 
-# 7. Contributors
+# 6. Contributors
 
 - Jason Widjaja
 - Andy Ruan
@@ -448,6 +446,6 @@ Branch: `setup/initial-forge-app`
 - Guangsi Zeng
 - Regan Benedetti
 
-# 8. License
+# 7. License
 
 TODO.
