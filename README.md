@@ -5,39 +5,23 @@ A Jira Forge app that adds a spreadsheet interface to a Jira project. The applic
 ## Table of Contents
 
 1. [Repository Initial Structure](#1-repository-initial-structure)
-   - [1.1 Important](#11-important)
+   - [Important](#important)
 2. [Getting Started](#2-getting-started)
-   - [2.1 Clone the Repository](#21-clone-the-repository)
-   - [2.2 Use the Project Node Version](#22-use-the-project-node-version)
-   - [2.3 Install Dependencies](#23-install-dependencies)
-   - [2.4 Build the Frontend](#24-build-the-frontend)
-3. [Forge Setup](#3-forge-setup)
-   - [3.1 Forge CLI](#31-forge-cli)
-   - [3.2 Log In](#32-log-in)
-   - [3.3 Forge Access](#33-forge-access)
-   - [3.4 Already Completed Once for This Project](#34-already-completed-once-for-this-project)
-4. [Running and Deploying](#4-running-and-deploying)
-   - [4.1 Validate the Frontend](#41-validate-the-frontend)
-   - [4.2 Validate Forge](#42-validate-forge)
-   - [4.3 Deploy](#43-deploy)
-5. [Teammate Onboarding Checklist](#5-teammate-onboarding-checklist)
-6. [Git Workflow](#6-git-workflow)
-   - [6.1 Start From the Latest Main Branch](#61-start-from-the-latest-main-branch)
-   - [6.2 Create a Branch](#62-create-a-branch)
-   - [6.3 Make Changes](#63-make-changes)
-   - [6.4 Review Changes Before Committing](#64-review-changes-before-committing)
-   - [6.5 Commit](#65-commit)
-   - [6.6 Push](#66-push)
-   - [6.7 Open a Merge Request](#67-open-a-merge-request)
-7. [Frontend and Backend Boundary](#7-frontend-and-backend-boundary)
-8. [Project Checklist](#8-project-checklist)
-   - [8.1 Setup](#81-setup)
-   - [8.2 Sprint 1](#82-sprint-1)
-   - [8.3 Sprint 2](#83-sprint-2)
-   - [8.4 Sprint 3](#84-sprint-3)
-9. [Tutor / Marker Installation Instructions](#9-tutor--marker-installation-instructions)
-10. [Contributors](#10-contributors)
-11. [License](#11-license)
+3. [Forge Workflow](#3-forge-workflow)
+   - [Terminology](#terminology)
+   - [One Person Only: Jason](#one-person-only-jason)
+   - [Team Workflow](#team-workflow)
+   - [Demo / Production Workflow](#demo--production-workflow)
+   - [How Can the Tutor Mark It?](#how-can-the-tutor-mark-it)
+4. [Git Workflow](#4-git-workflow)
+5. [Frontend and Backend Boundary](#5-frontend-and-backend-boundary)
+6. [Project Checklist](#6-project-checklist)
+   - [Setup](#setup)
+   - [Sprint 1](#sprint-1)
+   - [Sprint 2](#sprint-2)
+   - [Sprint 3](#sprint-3)
+7. [Contributors](#7-contributors)
+8. [License](#8-license)
 
 # 1. Repository Initial Structure
 
@@ -96,7 +80,7 @@ repo/
 └── README.md
 ```
 
-## 1.1 Important
+## Important
 
 Do not rename the root `src/` directory.
 
@@ -107,364 +91,261 @@ Do not rename the root `src/` directory.
 - Folders marked `TODO` above are planned structure. Create them when the corresponding work starts rather than adding empty directories unnecessarily.
 
 
-
 # 2. Getting Started
 
-## 2.1 Clone the Repository
+1. Clone the repository
+   - `git clone <repository-url>`
+   - `cd <repository-name>`
 
-```bash
-git clone <repository-url>
-cd <repository-name>
-```
+2. Use the project Node version
+   - Install `nvm` if needed: https://github.com/nvm-sh/nvm
+   - From the repository root:
+     - `nvm install`
+     - `nvm use`
+   - The project currently uses Node.js 24 LTS.
+   - Check:
+     - `node --version`
+     - `npm --version`
 
+3. Install dependencies
+   - There are two Node projects:
+     - `repo/package.json` → Forge backend
+     - `frontend/package.json` → React frontend
+   - Preferred setup from the repository root:
+     - `npm run install:all`
+   - Equivalent manual commands:
+     - `npm ci`
+     - `npm ci --prefix frontend`
+   - Do not commit `node_modules/`; it is already ignored by `.gitignore`.
+   - Root `package.json` scripts:
+     - `install:all` → `npm ci && npm ci --prefix frontend`
+     - `build:frontend` → `npm run build --prefix frontend`
+     - `test:frontend` → `npm run test --prefix frontend`
 
+4. Build the frontend
+   - From the repository root:
+     - `npm run build:frontend`
+   - Equivalent manual commands:
+     - `cd frontend`
+     - `npm run build`
+     - `cd ..`
+   - Generated output:
+     - `frontend/dist/`
+   - `dist/` is ignored by Git and should be regenerated locally.
 
-## 2.2 Use the Project Node Version
+# 3. Forge Workflow
 
-Install `nvm` if you do not already have it: https://github.com/nvm-sh/nvm
+## Terminology
 
-Then from the repository root:
+- ONE Forge app. App ID: `251bacf6-7886-4062-9e1d-3dbf2c9ccc6b`
+- JIRA SITE = where are we running/testing the app?
+  - shared Jira Cloud test/demo site: `https://one-atlas-qjml.atlassian.net`
+- FORGE ENVIRONMENT = which version of our app?
+  - `development` = Jason's development version
+  - `andy-dev` = Andy's development version
+  - `<teammate>-dev` = each teammate's development version
+  - `staging` = unused for this project
+  - `production` = unified team/client/tutor version
+- `forge tunnel`
+  - local/private development from your laptop
+  - temporarily redirects only your Jira requests to your local code
+- `forge deploy`
+  - uploads/updates code in a Forge environment
+  - does NOT deploy directly to `one-atlas-qjml.atlassian.net`
+  - deployed version can be reviewed remotely if that environment is installed on the Jira site
+- `forge install`
+  - connects a deployed Forge environment to a Jira site
+  - normally only needed once per environment/site combination
 
-```bash
-nvm install
-nvm use
-```
+- project page URL: `https://.../jira/{projectType}/projects/{projectKey}/apps/{appId}/{envId}`
+  - `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/251bacf6-7886-4062-9e1d-3dbf2c9ccc6b/<envId>`
+  - environment IDs:
+    - Jason: `8cec74cd-973d-4559-b356-fc4d7ff73be3`
+    - Andy: `2a40d38f-20f6-4888-aa5b-873641616e39`
+    - Production: `e3ac5089-14cb-4930-8ce4-1ba3d343c7a7`
 
-The project currently uses Node.js 24 LTS.
-
-Check:
-
-```bash
-node --version
-npm --version
-```
-
-
-## 2.3 Install Dependencies
-
-There are two Node projects:
-
-```text
-repo/package.json      -> Forge backend
-frontend/package.json  -> React frontend
-```
-
-Preferred setup from the repository root:
-
-```bash
-npm run install:all
-```
-
-Equivalent manual commands:
-
-```bash
-npm ci
-npm ci --prefix frontend
-```
-
-Do not commit `node_modules/`, this is already in .gitignore
-
-### 2.3.1 Root Package Scripts
-
-The root `package.json` should include:
-
-```json
-{
-  "scripts": {
-    "install:all": "npm ci && npm ci --prefix frontend",
-    "build:frontend": "npm run build --prefix frontend",
-    "test:frontend": "npm run test --prefix frontend"
-  }
-}
-```
-
-
-## 2.4 Build the Frontend
-
-From the repository root:
-
-```bash
-npm run build:frontend
-```
-
-Or equivalent manual command:
-
-```bash
-cd frontend
-npm run build
-cd ..
-```
-
-The production frontend is generated in:
-
-```text
-frontend/dist/
-```
-
-`dist/` is ignored by Git and should be regenerated locally.
+## One Person Only: Jason
+- setup only
+  - `forge create`
+  - `forge site provision`
+  - `forge deploy`
+  - `forge install --demo-site`
+    - this created/registered the shared Forge app and installed Jason's `development` environment onto `one-atlas-qjml`
+  - added all teammates to `one-atlas-qjml.atlassian.net` through `admin.atlassian.com`
+    - this is the shared Jira development/test site where Jira projects and Spreadsheets are opened
+  - added all teammates as Forge contributors through `developer.atlassian.com`
+    - Forge Developer Console contains contributors, deployments, environments and logs
+    - contributors get their own Forge development environment
+  - deployed and installed `production`, verified installations using `forge install list`
 
 
+## Team Workflow
+- teammates do NOT run
+  - `forge create`
+  - `forge site provision`
+- first-time setup on main branch
+  - `git clone <gitlab-repo>`
+  - `cd <repo>`
+  - install dependencies:
+    - `npm run install:all`
+    - or `npm install`, then `cd frontend` → `npm install`
+  - optional initial build: `npm run build:frontend`
+  - authenticate:
+    - `forge login`
+    - `forge whoami`
+  - check environments:
+    - `forge environments list`
+    - `forge settings list`
+  - each contributor has their own development environment; confirm it is your default
+    - e.g. Andy = `andy-dev`
+  - optional: `forge settings set default-environment <your-dev-environment>`
+  - normal development then uses plain `forge deploy` / `forge tunnel`
+- one-time dev environment install
+  - example Andy:
+    - `cd frontend` → `npm run build` → `cd ..`
+    - `forge deploy`
+    - if Andy is a site admin: `forge install --site one-atlas-qjml.atlassian.net --product Jira`
+    - otherwise Jason installs Andy's environment: `forge install --site one-atlas-qjml.atlassian.net --product Jira -e andy-dev`
+  - only install once; future deploys update the same environment
+- development
+  - same workflow for Jason + all teammates; only the Forge environment differs
+    - Jason = `development`
+    - Andy = `andy-dev`
+    - others = `<teammate>-dev`
+  - create/work on your own Git branch
+  - option 1, deployed development:
+    - `cd frontend` → `npm run build` → `cd ..`
+    - `forge deploy`
+  - option 2, local development:
+    - terminal 1: `cd frontend` → `npm run dev`
+    - terminal 2 from repo root: `forge tunnel`
+    - edit → test through Jira on `one-atlas-qjml`
+    - no build/deploy after every change; refresh Jira only if hot reload does not update
+- workflow before merging
+  - Jira testing
+  - `cd frontend` → `npm run build`
+  - `cd ..` → `forge lint`
+  - commit + push
+  - if teammates need to visually test before approval:
+    - `forge deploy`
+    - reviewer opens that developer's URL using their envId
+  - `forge tunnel` = only developer sees current local changes
+  - `forge deploy` = teammates can remotely review deployed snapshot
+  - other teammates review code on GitLab and approve merge request if working
 
-# 3. Forge Setup
+## Demo / Production Workflow
+- Forge production = unified deployed version from `main`
+- use production for:
+  - client sprint demos
+  - stable integrated team version
+  - final tutor/hand-in version
+- setup already done
+  - `production` has been deployed
+  - `forge install --site one-atlas-qjml.atlassian.net --product Jira -e production` has been completed
+  - verified with `forge install list`
+- production URL:
+  - `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/251bacf6-7886-4062-9e1d-3dbf2c9ccc6b/e3ac5089-14cb-4930-8ce4-1ba3d343c7a7`
+- future production releases (Jason/integration owner):
+  - `git checkout main`
+  - `git pull`
+  - `cd frontend` → `npm run build`
+  - `cd ..` → `forge lint`
+  - `forge deploy -e production`
+  - no new `forge install` needed for normal updates
+- `staging` is intentionally unused
 
-## 3.1 Forge CLI
-
-Install the Forge CLI if you do not already have it:
-
-```bash
-npm install -g @forge/cli@latest
-```
-
-Useful documentation:
-
-- https://developer.atlassian.com/platform/forge/getting-started/
-- https://developer.atlassian.com/platform/forge/
-- https://developer.atlassian.com/platform/forge/set-up-forge/
-- https://developer.atlassian.com/platform/forge/get-help/
-
-## 3.2 Log In
-
-Each developer should authenticate using their own Atlassian account and API token:
-
-```bash
-forge login
-forge whoami
-```
-
-Do not store your personal Atlassian API token in this repository or in a committed `.env` file.
-
-
-## 3.3 Forge Access
-
-Before deploying, make sure you have been added to:
-
-- the shared Developer Space
-- the `Jira Project Spreadsheets` Forge app
-
-Contact the project administrator if the app is not visible in your Atlassian Developer Console.
-
-## 3.4 Already Completed Once for This Project
-
-The following project bootstrap steps have already been completed and should not be repeated by teammates:
-
-```text
-forge site provision
-forge create
-forge install --demo-site
-```
-
-They are documented here only so the initial project setup is traceable.
-
-# 4. Running and Deploying
-
-## 4.1 Validate the Frontend
-
-From the repository root:
-
-```bash
-cd frontend
-npm run lint
-npm run test
-npm run build
-cd ..
-```
+## How Can the Tutor Mark It?
+- option 1: mark already-deployed production app
+  - give tutor access to `one-atlas-qjml.atlassian.net` if required
+  - ensure Forge sharing/access allows tutor to use production
+  - GitLab repo proves the source code
+  - production Jira page demonstrates the product
+- option 2: full reproducibility
+  - `git clone <repo>`
+  - `cd <repo>`
+  - `npm run install:all`
+  - `npm run build:frontend`
+  - `forge login`
+  - `forge register`
+  - `forge site provision`
+  - `forge deploy`
+  - `forge install --demo-site`
+  - `forge register` creates a new app ID in the tutor's local clone; do not commit it back
+- option 3: install production onto tutor's Jira
+  - enable Forge sharing/distribution
+  - tutor/site admin installs production onto their Jira site
 
 ---
 
-## 4.2 Validate Forge
-
-From the repository root:
-
-```bash
-forge lint
-```
-
----
-
-## 4.3 Deploy
-
-Forge commands must be run from the repository root.
-
-```bash
-forge deploy
-```
-
-- The app is already installed on the development Jira site, so normal code changes only require a new deployment.
-- You generally do not need to reinstall after every deploy.
-- Use installation when installing the app onto a new site:
-
-```bash
-forge install --demo-site
-```
-
-If scopes or permissions in `manifest.yml` change, deployment and an app upgrade / reinstall may also be required.
-
-
-# 5. Teammate Onboarding Checklist
-
-- [ ] Clone the repository
-- [ ] Install / use Node version from `.nvmrc`
-- [ ] Run `npm run install:all`
-- [ ] Install Forge CLI if needed
-- [ ] Run `forge login`
-- [ ] Run `forge whoami`
-- [ ] Confirm Forge Developer Space access
-- [ ] Confirm Forge app access
-- [ ] Run `npm run test --prefix frontend`
-- [ ] Run `npm run build:frontend`
-- [ ] Run `forge lint`
-- [ ] Confirm GitLab access
-- [ ] Read the Git workflow below
-
-
-
----
-
-# 6. Git Workflow
+# 4. Git Workflow
 
 Do not work directly on `main`.
 
-## 6.1 Start From the Latest Main Branch
+1. Start from the latest `main`
+   - `git switch main`
+   - `git pull`
 
-```bash
-git switch main
-git pull
-```
+2. Create a branch
+   - `git switch -c <type>/<short-description>`
+   - Examples:
+     - `setup/initial-forge-app`
+     - `feature/jql-builder`
+     - `feature/autosum`
+     - `feature/export-csv`
+     - `fix/grid-editing`
+   - Keep each branch focused on one Jira ticket or one closely related piece of work.
 
----
+3. Make changes
+   - Frontend:
+     - `cd frontend`
+     - make frontend changes
+     - `npm run lint`
+     - `npm run test`
+     - `npm run build`
+     - `cd ..`
+   - Backend:
+     - make backend changes under `src/`
+     - from the repository root: `forge lint`
+   - Test inside Jira:
+     - use the `team workflow` in Section 3 to test changes before committing
 
-## 6.2 Create a Branch
+4. Review changes before committing
+   - `git status`
+   - `git diff`
+   - Do not commit generated or local-only files:
+     - `node_modules/`
+     - `dist/`
+     - `.forge/`
+     - `.env`
+     - `.DS_Store`
 
-```bash
-git switch -c <type>/<short-description>
+5. Commit
+   - `git add .`
+   - `git status`
+   - `git commit -m "<type>: <short description>"`
+   - Example: `git commit -m "feat: add basic JQL query builder"`
+   - Suggested commit types:
+     - `feat:` new functionality
+     - `fix:` bug fix
+     - `chore:` setup, dependencies, configuration
+     - `docs:` documentation
+     - `refactor:` code restructuring without behaviour change
+     - `test:` tests
 
-# Examples:
-# setup/initial-forge-app
-# feature/jql-builder
-# feature/autosum
-# feature/export-csv
-# fix/grid-editing
+6. Push
+   - New branch: `git push -u origin <branch-name>`
+   - Later pushes: `git push`
 
-# Keep each branch focused on one Jira ticket or one closely related piece of work.
-```
+7. Open a Merge Request
+   - Open a Merge Request into `main`.
+   - Reference the relevant Jira ticket.
+   - Ask your paired teammate to review it.
+   - Resolve review comments.
+   - Merge only after the required checks and review are complete.
+   - Update the Jira ticket after the work is merged.
+   - Do not integrate another pair's unfinished local code by copying files manually. Integrate through committed branches and Merge Requests.
 
-
----
-
-## 6.3 Make Changes
-
-### 6.3.1 Frontend Work
-
-```bash
-cd frontend
-
-# make frontend changes
-
-npm run lint
-npm run test
-npm run build
-
-cd ..
-```
-
-### 6.3.2 Backend Work
-
-```bash
-# Make backend changes under: src/
-# Then from the repository root:
-
-forge lint
-
-```
-
-### 6.3.3 Test Inside Jira
-
-
-```bash
-# When the change needs to be tested in Jira:
-
-npm run test --prefix frontend
-npm run build:frontend
-
-forge lint
-forge deploy
-
-```
-
----
-
-## 6.4 Review Changes Before Committing
-
-```bash
-git status
-git diff
-
-# Do not commit generated or local-only files such as:
-# node_modules/
-# dist/
-# .forge/
-# .env
-# .DS_Store
-
-```
-
-## 6.5 Commit
-
-```bash
-git add .
-git status
-git commit -m "<type>: <short description>"
-
-# Example:
-# git commit -m "feat: add basic JQL query builder"
-```
-
-
-Suggested commit types:
-
-```text
-feat:      new functionality
-fix:       bug fix
-chore:     setup, dependencies, configuration
-docs:      documentation
-refactor:  code restructuring without behaviour change
-test:      tests
-```
-
----
-
-## 6.6 Push
-
-For a new branch:
-
-```bash
-git push -u origin <branch-name>
-```
-
-For later pushes:
-
-```bash
-git push
-```
-
----
-
-## 6.7 Open a Merge Request
-
-In GitLab:
-
-1. Open a Merge Request into `main`.
-2. Reference the relevant Jira ticket.
-3. Ask your paired teammate to review it.
-4. Resolve review comments.
-5. Merge only after the required checks and review are complete.
-6. Update the Jira ticket after the work is merged.
-
-Do not integrate another pair's unfinished local code by copying files manually. Integrate through committed branches and merge requests.
-
----
-
-# 7. Frontend and Backend Boundary
+# 5. Frontend and Backend Boundary
 
 The repository has two main development areas:
 
@@ -473,13 +354,10 @@ frontend/  -> frontend
 src/       -> Forge backend
 ```
 
----
 
+# 6. Project Checklist
 
-
-# 8. Project Checklist
-
-## 8.1 Setup
+## Setup
 
 Branch: `setup/initial-forge-app`
 
@@ -494,6 +372,7 @@ Branch: `setup/initial-forge-app`
 - [x] Forge manifest points to the Vite `dist`
 - [x] App deploys successfully
 - [x] Frontend loads inside the Jira project page
+- [x] Configure and verify Forge tunnel + Vite hot reload
 - [x] Jira navigation title changed to `Spreadsheets`
 - [x] Root `.gitignore`
 - [x] Root and frontend lockfiles
@@ -505,7 +384,7 @@ Branch: `setup/initial-forge-app`
 - [x] Commit setup
 - [x] Push setup branch
 - [ ] Open setup Merge Request
-- [ ] Add teammates to the Forge app / Developer Space
+- [x] Add teammates to the Forge app / Developer Space
 - [ ] Notify team before starting feature branches
 - [ ] CI/CD
   - [ ] Decide GitLab CI pipeline
@@ -515,95 +394,52 @@ Branch: `setup/initial-forge-app`
   - [ ] Run `npm run test`
   - [ ] Add Forge validation / deployment step if appropriate
   - [ ] Document required CI secrets
-- [ ] Docker setup
-  - [ ] Add Dockerfile
-  - [ ] Add any required Docker Compose configuration
-  - [ ] Document build command
-  - [ ] Document run command
-  - [ ] Verify tutor can run the project from documented instructions
 
----
+## Sprint 1
 
-## 8.2 Sprint 1
+- Frontend
 
-### 8.2.1 Frontend
+  - [ ] Setup Atlassian Design System / Atlaskit for Jira-style controls
+  - [ ] TODO: Handsontable capability spike
+  - [ ] TODO: define Sprint 1 frontend implementation checklist
 
-- [ ] Setup Atlassian Design System / Atlaskit for Jira-style controls
-- [ ] TODO: Handsontable capability spike
-- [ ] TODO: define Sprint 1 frontend implementation checklist
+- Backend
 
-### 8.2.2 Backend
+  - [ ] TODO: define Sprint 1 backend implementation checklist
 
-- [ ] TODO: define Sprint 1 backend implementation checklist
+- Integration
 
-### 8.2.3 Integration
+  - [ ] TODO: define Sprint 1 frontend / backend integration checklist
 
-- [ ] TODO: define Sprint 1 frontend / backend integration checklist
+## Sprint 2
 
----
+- Frontend
 
-## 8.3 Sprint 2
+  - [ ] TODO
 
-### 8.3.1 Frontend
+- Backend
 
-- [ ] TODO
+  - [ ] TODO
 
-### 8.3.2 Backend
+- Integration
 
-- [ ] TODO
+  - [ ] TODO
 
-### 8.3.3 Integration
+## Sprint 3
 
-- [ ] TODO
+- Frontend
 
----
+  - [ ] TODO
 
-## 8.4 Sprint 3
+- Backend
 
-### 8.4.1 Frontend
+  - [ ] TODO
 
-- [ ] TODO
+- Integration
 
-### 8.4.2 Backend
+  - [ ] TODO
 
-- [ ] TODO
-
-### 8.4.3 Integration
-
-- [ ] TODO
-
----
-
-# 9. Tutor / Marker Installation Instructions
-This section is intended for final project assessment and will be completed and verified before Week 10.
-
-```bash
-# Local Setup
-
-git clone <repository-url>
-cd <repository-name>
-
-nvm install
-nvm use
-
-npm run install:all
-npm run test --prefix frontend
-npm run build:frontend
-```
-
-TODO Before Week 10
-- [ ] Final Docker instructions
-- [ ] Final Docker command(s)
-- [ ] Final environment / configuration instructions
-- [ ] Final app start instructions
-- [ ] Final Jira / Forge access instructions if required
-- [ ] Verify instructions from a clean machine / environment
-- [ ] Add expected output / verification steps
-- [ ] Add troubleshooting notes
-
----
-
-# 10. Contributors
+# 7. Contributors
 
 - Jason Widjaja
 - Andy Ruan
@@ -612,6 +448,6 @@ TODO Before Week 10
 - Guangsi Zeng
 - Regan Benedetti
 
-# 11. License
+# 8. License
 
 TODO.
