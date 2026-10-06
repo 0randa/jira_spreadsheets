@@ -6,8 +6,15 @@ export type ProjectContext = {
   accountId: string | null;
 };
 
-// Gets the project and user from Forge's context instead of the payload.
-// The frontend can put anything in the payload, but it can't change the context.
+/**
+ * Gets the project and user from Forge's context instead of the payload.
+ * the frontend can put anything in the payload, but it can't change the context
+ * use this in any resolver that needs the current project
+ *
+ * @param req the request forge passes in
+ * @returns { projectId, projectKey, accountId }
+ * @throws if there's no project, e.g. called from outside the project page
+ */
 export const getProjectContext = (req: Request): ProjectContext => {
   const project = req.context?.extension?.project;
 

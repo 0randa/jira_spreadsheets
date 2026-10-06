@@ -4,8 +4,15 @@ type JiraCountBody = {
   errors?: Record<string, string>;
 };
 
-// Turns a Jira approximate-count response into a number, or throws Jira's
-// own error message so the frontend can show it.
+/**
+ * Turns a Jira approximate-count response into a number.
+ * kept separate from jira.ts so we can test it without forge
+ *
+ * @param status the http status jira sent back
+ * @param body the json jira sent back
+ * @returns the count
+ * @throws jira's own error msg so the frontend can show it
+ */
 export const countFromResponse = (
   status: number,
   body: JiraCountBody,
