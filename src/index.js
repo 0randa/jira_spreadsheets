@@ -4,9 +4,10 @@
 
 import Resolver from "@forge/resolver";
 import * as host from "./resolvers/host.js";
+import * as refresh from "./resolvers/refresh.js";
 
 // todo: when u create a new file, it here like how I did with host
-const resolverModules = [host];
+const resolverModules = [host, refresh];
 
 // creates an empty directory using the Forge Resolver class
 const resolver = new Resolver();
