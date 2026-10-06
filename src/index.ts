@@ -3,9 +3,9 @@
  */
 
 import Resolver from "@forge/resolver";
-import * as host from "./resolvers/host.js";
+import * as host from "./resolvers/host";
 
-// todo: when u create a new file, it here like how I did with host
+// todo: when u create a new file, add it here like how I did with host
 const resolverModules = [host];
 
 // creates an empty directory using the Forge Resolver class
