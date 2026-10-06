@@ -5,31 +5,31 @@ import 'handsontable/styles/ht-theme-main.min.css'
 
 registerAllModules()
 
-// function App() {
-//   return (
-//     <div style={{ padding: '16px' }}>
-//       <h1>HOT RELOAD TEST</h1>
-
-//       <HotTable
-//         // ...
-//       />
-//     </div>
-//   )
-// }
 function App() {
   return (
     <div style={{ padding: '16px' }}>
+      <h1>HOT RELOAD TEST</h1>
+
       <HotTable
-        data={Array.from({ length: 20 }, () => Array(10).fill(''))}
-        rowHeaders
-        colHeaders
-        width="100%"
-        height={500}
-        licenseKey="non-commercial-and-evaluation"
+        // ...
       />
     </div>
   )
 }
+// function App() {
+//   return (
+//     <div style={{ padding: '16px' }}>
+//       <HotTable
+//         data={Array.from({ length: 20 }, () => Array(10).fill(''))}
+//         rowHeaders
+//         colHeaders
+//         width="100%"
+//         height={500}
+//         licenseKey="non-commercial-and-evaluation"
+//       />
+//     </div>
+//   )
+// }
 
 export default App
 

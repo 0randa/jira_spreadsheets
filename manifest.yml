@@ -1,6 +1,6 @@
 modules:
   jira:projectPage:
-    - key: jira-project-spreadsheets-hello-world-project-page
+    - key: spreadsheets-project-page
       resource: main
       resolver:
         function: resolver
@@ -13,6 +13,12 @@ resources:
     path: frontend/dist
     tunnel:
       port: 5173
+permissions:
+  scopes:
+    - read:jira-work
+  content:
+    styles:
+      - 'unsafe-inline'
 app:
   runtime:
     name: nodejs24.x

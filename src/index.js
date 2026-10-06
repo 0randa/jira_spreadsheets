@@ -1,12 +1,22 @@
-import Resolver from '@forge/resolver';
+/**
+ * This file collects all of our resolver functions and registers them with forge
+ */
 
+import Resolver from "@forge/resolver";
+import * as host from "./resolvers/host.js";
+
+// todo: when u create a new file, it here like how I did with host
+const resolverModules = [host];
+
+// creates an empty directory using the Forge Resolver class
 const resolver = new Resolver();
 
-resolver.define('getText', (req) => {
-    console.log(req);
-
-    return 'Hello, world!';
-});
+// define all of your resolvers
+for (const handlers of resolverModules) {
+  for (const [name, fn] of Object.entries(handlers)) {
+    // throws if two files export the same name
+    resolver.define(name, fn);
+  }
+}
 
 export const handler = resolver.getDefinitions();
-
