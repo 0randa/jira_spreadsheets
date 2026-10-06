@@ -6,7 +6,8 @@
   "private": true,
   "scripts": {
     "install:all": "npm ci && npm ci --prefix frontend",
-    "build:frontend": "npm run build --prefix frontend"
+    "build:frontend": "npm run build --prefix frontend",
+    "test:backend": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.js\""
   },
   "devDependencies": {
     "eslint": "^8.56.0",
