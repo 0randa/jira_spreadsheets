@@ -1,0 +1,16 @@
+{
+  // Backend only (src/ and test/). The frontend has its own tsconfig in frontend/.
+  // Forge's bundler also reads this file when it compiles src/ on deploy.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src", "test"]
+}

@@ -6,6 +6,7 @@ A Jira Forge app that adds a spreadsheet interface to a Jira project. The applic
 
 1. [Repository Initial Structure](#1-repository-initial-structure)
    - [Important](#important)
+   - [Backend layers](#backend-layers)
 2. [Getting Started](#2-getting-started)
 3. [Forge Workflow](#3-forge-workflow)
    - [Terminology](#terminology)
@@ -59,18 +60,34 @@ repo/
 │   ├── tsconfig.node.json
 │   └── vite.config.ts
 │
-├── src/                          # Forge backend
-│   ├── index.js                  # Forge backend / resolver entry point
-│   ├── resolvers/                # TODO: functions called from frontend
-│   │   ├── jql.js                # TODO
-│   │   ├── spreadsheet.js        # TODO
-│   │   └── export.js             # TODO
-│   ├── services/                 # TODO: Jira REST, storage, business logic
-│   │   ├── jira.js               # TODO
-│   │   └── storage.js            # TODO
-│   └── utils/                    # TODO: shared backend helpers
+├── src/                          # Forge backend (TypeScript)
+│   ├── index.ts                  # resolver entry point (manifest: index.handler)
+│   ├── triggers.ts               # TODO: Forge trigger entry point (Sprint 2 / -45)
+│   ├── resolvers/                # functions the frontend calls with invoke()
+│   │   ├── host.ts               # ping, getContext, countProjectIssues
+│   │   ├── sheet.ts              # TODO: getSheet, saveCells
+│   │   ├── query.ts              # TODO: runQuery
+│   │   └── sync.ts               # TODO: refreshSheet
+│   ├── services/                 # TODO: business logic, no Forge imports
+│   │   ├── sheet.ts              # TODO
+│   │   ├── query.ts              # TODO
+│   │   └── sync.ts               # TODO
+│   ├── repositories/             # TODO: Forge SQL access
+│   │   └── sheet.ts              # TODO
+│   ├── clients/                  # calls to other APIs
+│   │   ├── jira.ts               # Jira REST API, runs as the viewing user
+│   │   └── jiraResponse.ts       # turns Jira's reply into a value or an error
+│   ├── db/                       # TODO: Forge SQL migrations
+│   ├── types/                    # TODO: shared contracts (Cell etc.)
+│   └── utils/
+│       └── context.ts            # current project + user from Forge context
+│
+├── test/                         # backend tests, mirrors src/
+│   └── clients/
+│       └── jiraResponse.test.ts
 │
 ├── manifest.yml                  # Forge app configuration
+├── tsconfig.json                 # backend TypeScript config (Forge also reads this)
 ├── package-lock.json
 ├── package.json                  # Forge backend dependencies + root scripts
 ├── .nvmrc
@@ -95,6 +112,24 @@ Do not rename the root `src/` directory.
 - Forge commands are run from the repository root, where `manifest.yml` is located.
 - Frontend commands can be run from `frontend/` or through helper scripts in the root `package.json`.
 - Folders marked `TODO` above are planned structure. Create them when the corresponding work starts rather than adding empty directories unnecessarily.
+
+## Backend layers
+
+The backend follows the layers in the proposal's architecture diagram:
+
+```text
+frontend → invoke("name")
+  resolvers/      read the request + project context, call a service, return the result
+  services/       the logic (e.g. scoping JQL to the project)
+  repositories/   Forge SQL       ┐ the only files that import
+  clients/        Jira REST API   ┘ @forge/sql or @forge/api
+```
+
+- Only `repositories/` and `clients/` import `@forge/sql` or `@forge/api`. Everything above them is plain TypeScript, so it can be tested locally with fake data.
+- Always get the project and user from `getProjectContext(req)` in `utils/context.ts`, never from the payload.
+- New resolver file: export its functions, then add it to `resolverModules` in `src/index.ts`. The export name is the name the frontend passes to `invoke()`.
+- Forge triggers do not go through `index.ts`. They need their own function in `manifest.yml` pointing at `triggers.ts`.
+- Relative imports have no extension (`"./resolvers/host"`); Forge's bundler resolves `.ts`.
 
 
 # 2. Getting Started
@@ -134,7 +169,8 @@ Do not rename the root `src/` directory.
    - Root `package.json` scripts:
      - `install:all` → `npm ci && npm ci --prefix frontend`
      - `build:frontend` → `npm run build --prefix frontend`
-     - `test:frontend` → `npm run test --prefix frontend`
+     - `test:backend` → `tsx --test "test/**/*.test.ts"`
+     - `typecheck:backend` → `tsc --noEmit -p tsconfig.json`
 
 5. Build the frontend
    - From the repository root:
