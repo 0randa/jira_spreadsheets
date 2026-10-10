@@ -10,13 +10,22 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@atlaskit/button": "^25.4.4",
+    "@atlaskit/css": "^1.1.6",
+    "@atlaskit/icon": "^38.0.2",
+    "@atlaskit/popup": "^9.0.2",
+    "@atlaskit/primitives": "^22.5.4",
+    "@atlaskit/select": "^23.1.2",
+    "@atlaskit/tokens": "^20.4.1",
     "@forge/bridge": "^7.1.0",
+    "@forge/react": "^12.3.0",
     "@handsontable/react-wrapper": "^18.1.1",
     "handsontable": "^18.1.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@compiled/vite-plugin": "^2.0.4",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.13.3",
     "@types/react": "^18.3.31",
@@ -26,6 +35,8 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.6",
     "globals": "^17.12.0",
+    "install": "^0.13.0",
+    "npm": "^11.21.0",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.69.0",
     "vite": "^8.3.0"
