@@ -8,6 +8,9 @@ modules:
   function:
     - key: resolver
       handler: index.handler
+  sql:
+    - key: main
+      engine: mysql
 resources:
   - key: main
     path: frontend/dist
