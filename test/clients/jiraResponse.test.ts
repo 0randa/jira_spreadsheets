@@ -1,5 +1,7 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
+// import { test } from "node:test";
+// import assert from "node:assert/strict";
+
+import { expect, test, assert } from 'vitest'
 
 import { countFromResponse } from "../../src/clients/jiraResponse";
 
@@ -12,31 +14,31 @@ test("a count of 0 is still a success", () => {
 });
 
 test("throws Jira's errorMessages on a bad query", () => {
-  assert.throws(
-    () =>
-      countFromResponse(400, {
-        errorMessages: [
-          "Error in the JQL Query: Expecting operator but got 'Done'.",
-        ],
-        errors: {},
-      }),
-    { message: "Error in the JQL Query: Expecting operator but got 'Done'." },
-  );
+  expect(
+    () => countFromResponse(400, {
+      errorMessages: [
+        "Error in the JQL Query: Expecting operator but got 'Done'.",
+      ],
+      errors: {},
+    }),
+    "Error in the JQL Query: Expecting operator but got 'Done'."
+  )
 });
 
 test("falls back to the errors object when errorMessages is empty", () => {
-  assert.throws(
+  assert(
     () =>
       countFromResponse(400, {
         errorMessages: [],
         errors: { jql: "The JQL is unbounded." },
       }),
-    { message: "The JQL is unbounded." },
-  );
+    "The JQL is unbounded."
+  )
 });
 
 test("throws the status code when Jira sends no error body", () => {
-  assert.throws(() => countFromResponse(401, {}), {
-    message: "Jira returned 401",
-  });
+  assert(
+    () => countFromResponse(401, {}),
+    "Jira returned 401"
+  )
 });

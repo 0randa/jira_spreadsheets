@@ -1,5 +1,4 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
+import { test, assert, expect } from "vitest";
 
 import { buildProjectScopedJql, runCountQuery } from "../../src/services/query";
 
@@ -15,9 +14,10 @@ test("an empty filter counts only the current project", () => {
 });
 
 test("rejects a malformed project ID before sending JQL", () => {
-  assert.throws(() => buildProjectScopedJql("10001 OR project = 20002", ""), {
-    message: "Invalid Jira project ID.",
-  });
+  assert.throws(
+    () => buildProjectScopedJql("10001 OR project = 20002", ""),
+    "Invalid Jira project ID."
+  )
 });
 
 test("rejects a filter that closes the project wrapper", () => {
@@ -27,7 +27,7 @@ test("rejects a filter that closes the project wrapper", () => {
         "10001",
         "status = Done) OR project = 20002 OR (status = Done",
       ),
-    { message: "JQL filter has unbalanced parentheses or quotes." },
+    "JQL filter has unbalanced parentheses or quotes.",
   );
 });
 
@@ -50,10 +50,15 @@ test("runs the scoped query and returns the Count result", async () => {
 });
 
 test("preserves Jira's invalid-JQL error", async () => {
-  await assert.rejects(
+  // await assert.rejects(
+  //   runCountQuery("10001", "status =", async () => {
+  //     throw new Error("Error in the JQL Query: Expecting a value.");
+  //   }),
+  //   { message: "Error in the JQL Query: Expecting a value." },
+  // );
+  await expect(
     runCountQuery("10001", "status =", async () => {
       throw new Error("Error in the JQL Query: Expecting a value.");
-    }),
-    { message: "Error in the JQL Query: Expecting a value." },
-  );
+    })
+  ).rejects.toThrow("Error in the JQL Query: Expecting a value.")
 });
