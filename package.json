@@ -23,6 +23,7 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
+    "@atlaskit/icon": "^38.0.2",
     "@forge/api": "^8.2.0",
     "@forge/resolver": "2.0.0"
   }

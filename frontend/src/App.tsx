@@ -2,156 +2,129 @@ import { HotTable } from '@handsontable/react-wrapper'
 import { registerAllModules } from 'handsontable/registry'
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
+import Button from '@atlaskit/button/default/button';
+import paste from './assets/paste.png'
+import copy from './assets/copy.png'
+import ChevronDownIcon from '@atlaskit/icon/core/chevron-down';
+import Select, { PopupSelect } from '@atlaskit/select';
+import { useState } from 'react';
+import './App.css'
+import fontColour from './assets/font-colour.png'
+import FilterIcon from '@atlaskit/icon/core/filter';
+import { cssMap } from '@atlaskit/css';
+import { Popup } from '@atlaskit/popup/popup';
+import { Box } from '@atlaskit/primitives/compiled/box';
+import { token } from '@atlaskit/tokens';
+import sum from './assets/sum.png'
 
 registerAllModules()
 
+const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
+  label: String(size),
+  value: size,
+}));
+
+// const contentStyles = cssMap({
+//   root: {
+//     paddingInlineStart: token('space.200'),
+//     paddingInlineEnd: token('space.200'),
+//     paddingBlockStart: token('space.200'),
+//     paddingBlockEnd: token('space.200'),
+//   },
+// });
+
+console.log(ChevronDownIcon)
+
 function App() {
+  const [filter, setFilter] = useState(false)
+  const [sumOpen, setSumOpen] = useState(false)
+  
   return (
-    <div style={{ padding: '16px' }}>
-      <h1>HOT RELOAD TEST</h1>
+    <div className=''style={{ height: "100vh", backgroundColor: "#F8F8F8", border: "solid 1px #e5e5e5" }}>
+      <div className='navbar'>
+        <div className='buttonStyle'>
+          <Button appearance="subtle">
+            <img 
+              src={copy}
+              style={{ width: "15px", height: "15px" }}
+            />
+          </Button>
+        </div>
+
+        <div className='buttonStyle'>
+          <Button appearance="subtle">
+            <img 
+              src={paste}
+              style={{ width: "15px", height: "15px" }}
+            />
+          </Button>
+        </div>
+
+        <div className='buttonStyle'>
+          <Button appearance="subtle"><b>B</b></Button>
+        </div>
+
+        <div className='buttonStyle'>
+          <Button appearance="subtle"><i>I</i></Button>
+        </div>
+
+        <div style={{ width: 72 }}>
+          <Select
+            options={textSizes}
+            defaultValue={textSizes[3]}
+            spacing="compact"
+            isSearchable={false}
+            menuPortalTarget={document.body}
+            styles={{
+              menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+            }}
+            onChange={(option) => {
+              if (option) console.log('Font size:', option.value);
+            }}
+          />
+        </div>
+
+        <div className='buttonStyle'>
+          <Button appearance="subtle">
+            <img 
+              className='imgStyle'
+              src={fontColour}
+              style={{ width: "15px", height: "15px" }}
+            />
+          </Button>
+        </div>
+
+        <Button isSelected={filter} appearance='subtle' onClick={() => setFilter(!filter)}>Filter</Button>
+
+        <Popup
+          // shouldRenderToParent
+          isOpen={sumOpen}
+          onClose={() => setSumOpen(false)}
+          content={() => <div style={{ padding: token('space.200') }}>Content</div>}
+          trigger={(triggerProps) => (
+            <Button {...triggerProps} isSelected={sumOpen} onClick={() => setSumOpen(!sumOpen)}>
+              <img src={sum} style={{ width: "10px", height: "15px" }}/>
+            </Button>
+          )}
+          placement="bottom-start"
+        />
+      </div>
+
 
       <HotTable
-        // ...
+        data={Array.from({ length: 40 }, () => Array(20).fill(''))}
+        rowHeaders
+        colHeaders
+        width="100%"
+        height={"100%"}
+        colWidths={"120px"}
+        licenseKey="non-commercial-and-evaluation"
+        afterSelection={(row, col, row2, col2) => {
+          console.log('Selected:', row, col, 'to', row2, col2);
+        }}
       />
     </div>
   )
 }
-// function App() {
-//   return (
-//     <div style={{ padding: '16px' }}>
-//       <HotTable
-//         data={Array.from({ length: 20 }, () => Array(10).fill(''))}
-//         rowHeaders
-//         colHeaders
-//         width="100%"
-//         height={500}
-//         licenseKey="non-commercial-and-evaluation"
-//       />
-//     </div>
-//   )
-// }
 
 export default App
-
-// import { useState } from 'react'
-// import heroImg from './assets/hero.png'
-// import reactLogo from './assets/react.svg'
-// import viteLogo from './assets/vite.svg'
-// import './App.css'
-
-// function App() {
-//   const [count, setCount] = useState(0)
-
-//   return (
-//     <>
-//       <section id="center">
-//         <div className="hero">
-//           <img src={heroImg} className="base" width="170" height="179" alt="" />
-//           <img src={reactLogo} className="framework" alt="React logo" />
-//           <img src={viteLogo} className="vite" alt="Vite logo" />
-//         </div>
-//         <div>
-//           <h1>Get started</h1>
-//           <p>
-//             Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-//           </p>
-//         </div>
-//         <button
-//           type="button"
-//           className="counter"
-//           onClick={() => setCount((count) => count + 1)}
-//         >
-//           Count is {count}
-//         </button>
-//       </section>
-
-//       <div className="ticks"></div>
-
-//       <section id="next-steps">
-//         <div id="docs">
-//           <svg className="icon" role="presentation" aria-hidden="true">
-//             <use href="/icons.svg#documentation-icon"></use>
-//           </svg>
-//           <h2>Documentation</h2>
-//           <p>Your questions, answered</p>
-//           <ul>
-//             <li>
-//               <a href="https://vite.dev/" target="_blank">
-//                 <img className="logo" src={viteLogo} alt="" />
-//                 Explore Vite
-//               </a>
-//             </li>
-//             <li>
-//               <a href="https://react.dev/" target="_blank">
-//                 <img className="button-icon" src={reactLogo} alt="" />
-//                 Learn more
-//               </a>
-//             </li>
-//           </ul>
-//         </div>
-//         <div id="social">
-//           <svg className="icon" role="presentation" aria-hidden="true">
-//             <use href="/icons.svg#social-icon"></use>
-//           </svg>
-//           <h2>Connect with us</h2>
-//           <p>Join the Vite community</p>
-//           <ul>
-//             <li>
-//               <a href="https://github.com/vitejs/vite" target="_blank">
-//                 <svg
-//                   className="button-icon"
-//                   role="presentation"
-//                   aria-hidden="true"
-//                 >
-//                   <use href="/icons.svg#github-icon"></use>
-//                 </svg>
-//                 GitHub
-//               </a>
-//             </li>
-//             <li>
-//               <a href="https://chat.vite.dev/" target="_blank">
-//                 <svg
-//                   className="button-icon"
-//                   role="presentation"
-//                   aria-hidden="true"
-//                 >
-//                   <use href="/icons.svg#discord-icon"></use>
-//                 </svg>
-//                 Discord
-//               </a>
-//             </li>
-//             <li>
-//               <a href="https://x.com/vite_js" target="_blank">
-//                 <svg
-//                   className="button-icon"
-//                   role="presentation"
-//                   aria-hidden="true"
-//                 >
-//                   <use href="/icons.svg#x-icon"></use>
-//                 </svg>
-//                 X.com
-//               </a>
-//             </li>
-//             <li>
-//               <a href="https://bsky.app/profile/vite.dev" target="_blank">
-//                 <svg
-//                   className="button-icon"
-//                   role="presentation"
-//                   aria-hidden="true"
-//                 >
-//                   <use href="/icons.svg#bluesky-icon"></use>
-//                 </svg>
-//                 Bluesky
-//               </a>
-//             </li>
-//           </ul>
-//         </div>
-//       </section>
-
-//       <div className="ticks"></div>
-//       <section id="spacer"></section>
-//     </>
-//   )
-// }
-
-// export default App
