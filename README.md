@@ -6,6 +6,7 @@ A Jira Forge app that adds a spreadsheet interface to a Jira project. The applic
 
 1. [Repository Initial Structure](#1-repository-initial-structure)
    - [Important](#important)
+   - [Backend layers](#backend-layers)
 2. [Getting Started](#2-getting-started)
 3. [Forge Workflow](#3-forge-workflow)
    - [Terminology](#terminology)
@@ -14,14 +15,13 @@ A Jira Forge app that adds a spreadsheet interface to a Jira project. The applic
    - [Demo / Production Workflow](#demo--production-workflow)
    - [How Can the Tutor Mark It?](#how-can-the-tutor-mark-it)
 4. [Git Workflow](#4-git-workflow)
-5. [Frontend and Backend Boundary](#5-frontend-and-backend-boundary)
-6. [Project Checklist](#6-project-checklist)
+5. [Project Checklist](#6-project-checklist)
    - [Setup](#setup)
    - [Sprint 1](#sprint-1)
    - [Sprint 2](#sprint-2)
    - [Sprint 3](#sprint-3)
-7. [Contributors](#7-contributors)
-8. [License](#8-license)
+6. [Contributors](#7-contributors)
+7. [License](#8-license)
 
 # 1. Repository Initial Structure
 
@@ -60,24 +60,47 @@ repo/
 │   ├── tsconfig.node.json
 │   └── vite.config.ts
 │
-├── src/                          # Forge backend
-│   ├── index.js                  # Forge backend / resolver entry point
-│   ├── resolvers/                # TODO: functions called from frontend
-│   │   ├── jql.js                # TODO
-│   │   ├── spreadsheet.js        # TODO
-│   │   └── export.js             # TODO
-│   ├── services/                 # TODO: Jira REST, storage, business logic
-│   │   ├── jira.js               # TODO
-│   │   └── storage.js            # TODO
-│   └── utils/                    # TODO: shared backend helpers
+├── src/                          # Forge backend (TypeScript)
+│   ├── index.ts                  # resolver entry point (manifest: index.handler)
+│   ├── triggers.ts               # TODO: Forge trigger entry point (Sprint 2 / -45)
+│   ├── resolvers/                # functions the frontend calls with invoke()
+│   │   ├── host.ts               # ping, getContext, countProjectIssues
+│   │   ├── sheet.ts              # TODO: getSheet, saveCells
+│   │   ├── query.ts              # TODO: runQuery
+│   │   └── sync.ts               # TODO: refreshSheet
+│   ├── services/                 # TODO: business logic, no Forge imports
+│   │   ├── sheet.ts              # TODO
+│   │   ├── query.ts              # TODO
+│   │   └── sync.ts               # TODO
+│   ├── repositories/             # TODO: Forge SQL access
+│   │   └── sheet.ts              # TODO
+│   ├── clients/                  # calls to other APIs
+│   │   ├── jira.ts               # Jira REST API, runs as the viewing user
+│   │   └── jiraResponse.ts       # turns Jira's reply into a value or an error
+│   ├── db/                       # TODO: Forge SQL migrations
+│   ├── types/                    # TODO: shared contracts (Cell etc.)
+│   └── utils/
+│       └── context.ts            # current project + user from Forge context
+│
+├── test/                         # backend tests, mirrors src/
+│   └── clients/
+│       └── jiraResponse.test.ts
 │
 ├── manifest.yml                  # Forge app configuration
+├── tsconfig.json                 # backend TypeScript config (Forge also reads this)
 ├── package-lock.json
 ├── package.json                  # Forge backend dependencies + root scripts
 ├── .nvmrc
 ├── .gitignore
 ├── README_FROM_UNSW.md           # Original UNSW repository README
 └── README.md
+```
+
+The repository has two main development areas:
+
+```text
+frontend/  -> frontend
+src/       -> Forge backend
 ```
 
 ## Important
@@ -89,6 +112,24 @@ Do not rename the root `src/` directory.
 - Forge commands are run from the repository root, where `manifest.yml` is located.
 - Frontend commands can be run from `frontend/` or through helper scripts in the root `package.json`.
 - Folders marked `TODO` above are planned structure. Create them when the corresponding work starts rather than adding empty directories unnecessarily.
+
+## Backend layers
+
+The backend follows the layers in the proposal's architecture diagram:
+
+```text
+frontend → invoke("name")
+  resolvers/      read the request + project context, call a service, return the result
+  services/       the logic (e.g. scoping JQL to the project)
+  repositories/   Forge SQL       ┐ the only files that import
+  clients/        Jira REST API   ┘ @forge/sql or @forge/api
+```
+
+- Only `repositories/` and `clients/` import `@forge/sql` or `@forge/api`. Everything above them is plain TypeScript, so it can be tested locally with fake data.
+- Always get the project and user from `getProjectContext(req)` in `utils/context.ts`, never from the payload.
+- New resolver file: export its functions, then add it to `resolverModules` in `src/index.ts`. The export name is the name the frontend passes to `invoke()`.
+- Forge triggers do not go through `index.ts`. They need their own function in `manifest.yml` pointing at `triggers.ts`.
+- Relative imports have no extension (`"./resolvers/host"`); Forge's bundler resolves `.ts`.
 
 
 # 2. Getting Started
@@ -107,7 +148,15 @@ Do not rename the root `src/` directory.
      - `node --version`
      - `npm --version`
 
-3. Install dependencies
+3. Install Forge CLI
+   - Install the pinned project version:
+     - `npm install -g @forge/cli@14.1.0`
+   - Verify:
+     - `forge --version`
+   - Expected version:
+     - `14.1.0`
+
+4. Install dependencies
    - There are two Node projects:
      - `repo/package.json` → Forge backend
      - `frontend/package.json` → React frontend
@@ -120,9 +169,10 @@ Do not rename the root `src/` directory.
    - Root `package.json` scripts:
      - `install:all` → `npm ci && npm ci --prefix frontend`
      - `build:frontend` → `npm run build --prefix frontend`
-     - `test:frontend` → `npm run test --prefix frontend`
+     - `test:backend` → `tsx --test "test/**/*.test.ts"`
+     - `typecheck:backend` → `tsc --noEmit -p tsconfig.json`
 
-4. Build the frontend
+5. Build the frontend
    - From the repository root:
      - `npm run build:frontend`
    - Equivalent manual commands:
@@ -205,7 +255,7 @@ Do not rename the root `src/` directory.
     - `cd frontend` → `npm run build` → `cd ..`
     - `forge deploy`
     - if Andy is a site admin: `forge install --site one-atlas-qjml.atlassian.net --product Jira`
-    - otherwise Jason installs Andy's environment: `forge install --site one-atlas-qjml.atlassian.net --product Jira -e andy-dev`
+    - otherwise ask Jason installs Andy's environment: `forge install --site one-atlas-qjml.atlassian.net --product Jira -e andy-dev`
   - only install once; future deploys update the same environment
 - development
   - same workflow for Jason + all teammates; only the Forge environment differs
@@ -275,87 +325,79 @@ Do not rename the root `src/` directory.
   - enable Forge sharing/distribution
   - tutor/site admin installs production onto their Jira site
 
----
-
 # 4. Git Workflow
 
 Do not work directly on `main`.
 
-1. Start from the latest `main`
-   - `git switch main`
-   - `git pull`
+- `main` branch
+  - `git switch main`
+  -  **IMPORTANT** `git pull`
+  - create a new branch: `git switch -c <type>/<short-description>`
+    - examples:
+        - `setup/initial-forge-app`
+        - `feature/jql-builder`
+        - `feature/autosum`
+        - `feature/export-csv`
+        - `fix/grid-editing`
+  - keep each branch focused on one Jira ticket or one closely related piece of work
 
-2. Create a branch
-   - `git switch -c <type>/<short-description>`
-   - Examples:
-     - `setup/initial-forge-app`
-     - `feature/jql-builder`
-     - `feature/autosum`
-     - `feature/export-csv`
-     - `fix/grid-editing`
-   - Keep each branch focused on one Jira ticket or one closely related piece of work.
+- `<new-branch>` you just created
+  - make changes
+    - frontend work under `frontend/`
+    - backend work under `src/`
+    - test changes inside Jira:
+        - terminal 1: cd frontend → npm run dev
+        - terminal 2 from repo root: forge tunnel
+    - open the Spreadsheets page on one-atlas-qjml and test the changes
+  - validate before committing:
+    - frontend: `npm run lint`, `npm run test`, `npm run build`
+    - Forge: `forge lint`
+  - review changes:
+    - `git status`
+    - `git diff`
+    - `git add .`
+    - `git status`
+    - `git commit -m "<type>: <short description>"`
+        - suggested commit types:
+            - `feat:` new functionality `feature/PROJ-12-jql-basic-builder`
+            - `fix:` bug fix
+            - `chore:` setup, dependencies, configuration
+            - `docs:` documentation
+            - `refactor:` code restructuring without behaviour change
+            - `test:` tests
+    - **IMPORTANT** before pushing, bring in the latest `main`:
+        - `git pull --no-rebase origin main`
+        - resolve conflicts if needed
+  - push:
+    - first push: `git push -u origin <new-branch>`
+    - later pushes: `git push`
 
-3. Make changes
-   - Frontend:
-     - `cd frontend`
-     - make frontend changes
-     - `npm run lint`
-     - `npm run test`
-     - `npm run build`
-     - `cd ..`
-   - Backend:
-     - make backend changes under `src/`
-     - from the repository root: `forge lint`
-   - Test inside Jira:
-     - use the `team workflow` in Section 3 to test changes before committing
+- GitLab
+  - open Merge Request: `<new-branch>` → `main`
+    - reference the relevant Jira ticket
+  - paired teammate completes 2 reviews:
+    - review 1, Jira:
+      - developer deploys branch for teammate testing:
+        - `npm run build:frontend`
+        - `forge deploy`
+      - reviewer opens the developer's environment URL and tests the feature in Jira
+    - review 2, code:
+      - reviewer checks the code in GitLab
+      - resolve review comments if needed
+  - merge only after both reviews pass
+  - enable **Delete source branch**
+  - update the Jira ticket after merge
 
-4. Review changes before committing
-   - `git status`
-   - `git diff`
-   - Do not commit generated or local-only files:
-     - `node_modules/`
-     - `dist/`
-     - `.forge/`
-     - `.env`
-     - `.DS_Store`
+- `main`
+  - `git switch main`
+  - `git pull`
+  - `git fetch --prune`
+  - delete the merged local branch: `git branch -d <old-branch>`
+  - create the next branch when needed: `git switch -c <next-branch>`
 
-5. Commit
-   - `git add .`
-   - `git status`
-   - `git commit -m "<type>: <short description>"`
-   - Example: `git commit -m "feat: add basic JQL query builder"`
-   - Suggested commit types:
-     - `feat:` new functionality
-     - `fix:` bug fix
-     - `chore:` setup, dependencies, configuration
-     - `docs:` documentation
-     - `refactor:` code restructuring without behaviour change
-     - `test:` tests
+Do not integrate another pair's unfinished local code by copying files manually. Integrate through committed branches and Merge Requests.
 
-6. Push
-   - New branch: `git push -u origin <branch-name>`
-   - Later pushes: `git push`
-
-7. Open a Merge Request
-   - Open a Merge Request into `main`.
-   - Reference the relevant Jira ticket.
-   - Ask your paired teammate to review it.
-   - Resolve review comments.
-   - Merge only after the required checks and review are complete.
-   - Update the Jira ticket after the work is merged.
-   - Do not integrate another pair's unfinished local code by copying files manually. Integrate through committed branches and Merge Requests.
-
-# 5. Frontend and Backend Boundary
-
-The repository has two main development areas:
-
-```text
-frontend/  -> frontend
-src/       -> Forge backend
-```
-
-
-# 6. Project Checklist
+# 5. Project Checklist
 
 ## Setup
 
@@ -364,6 +406,7 @@ Branch: `setup/initial-forge-app`
 - [x] Forge app created with `jira:projectPage`
 - [x] Repository baseline structure
 - [x] Node / npm setup
+- [x] Forge CLI pinned to `14.1.0` in README
 - [x] React + TypeScript + Vite frontend created
 - [x] React 18 pinned
 - [x] Handsontable dependency installed
@@ -439,7 +482,7 @@ Branch: `setup/initial-forge-app`
 
   - [ ] TODO
 
-# 7. Contributors
+# 6. Contributors
 
 - Jason Widjaja
 - Andy Ruan
@@ -448,6 +491,6 @@ Branch: `setup/initial-forge-app`
 - Guangsi Zeng
 - Regan Benedetti
 
-# 8. License
+# 7. License
 
 TODO.
