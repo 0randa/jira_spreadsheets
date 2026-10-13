@@ -27,7 +27,7 @@ info:
     The TypeScript source of truth for these shapes is `shared/api.ts`.
     If this file and that one disagree, `shared/api.ts` wins.
 
-    Plain-English guide: `src/docs/README.md`.
+    Plain-English guide: `BACKEND.md` in the repo root.
 tags:
   - name: Helpers
     description: Small checks, in `src/resolvers/host.ts`

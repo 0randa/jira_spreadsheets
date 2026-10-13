@@ -1,6 +1,6 @@
 # Frontend guide
 
-The frontend (`frontend/`) is the React page inside Jira's Spreadsheets tab: a toolbar and a 200 × 26 grid (Handsontable). It loads the saved cells and saves every edit through the backend. It can't reach the database or Jira's data itself. Backend guide: [`src/docs/`](../../src/docs/README.md).
+The frontend (`frontend/`) is the React page inside Jira's Spreadsheets tab: a toolbar and a 200 × 26 grid (Handsontable). It loads the saved cells and saves every edit through the backend. It can't reach the database or Jira's data itself. Backend guide: [BACKEND.md](BACKEND.md).
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,8 @@ flowchart LR
 
 ## Files and three rules
 
+Paths below are inside `frontend/`.
+
 | File | Job |
 |---|---|
 | `src/main.tsx` | Starts React (in strict mode) |
@@ -35,7 +37,7 @@ flowchart LR
 
 1. **Only `services/` imports `@forge/bridge`.** The bridge throws as soon as it loads outside Jira, so `services/sheet.ts` loads it *inside* each function (`await import(...)`). Outside Jira, that turns a blank page into a "Couldn't load the sheet" message. `services/host.ts` still imports it at the top; fix that before using it.
 2. **Logic goes in plain `.ts` files** with no React or bridge imports, so they can be tested.
-3. **Request and reply types come from [`shared/api.ts`](../../shared/api.ts)**, the file the backend uses too, with `import type`. Never copy them. If the backend changes a type, `npm run build:frontend` fails.
+3. **Request and reply types come from [`shared/api.ts`](shared/api.ts)**, the file the backend uses too, with `import type`. Never copy them. If the backend changes a type, `npm run build:frontend` fails.
 
 ## Loading
 

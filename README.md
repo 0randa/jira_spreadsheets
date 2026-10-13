@@ -134,7 +134,7 @@ frontend → invoke("name")
 - Forge triggers do not go through `index.ts`. They need their own function in `manifest.yml` pointing at `triggers.ts`.
 - Relative imports have no extension (`"./resolvers/host"`); Forge's bundler resolves `.ts`.
 
-For a plain-English guide to the backend, with diagrams, see [`src/docs/`](src/docs/README.md). The frontend has one too: [`frontend/docs/`](frontend/docs/README.md).
+Plain-English guides with diagrams: [BACKEND.md](BACKEND.md) and [FRONTEND.md](FRONTEND.md).
 
 
 # 2. Getting Started
