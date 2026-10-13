@@ -36,7 +36,7 @@ tags:
   - name: Jira
     description: Count Jira issues, in `src/resolvers/query.ts` and `host.ts`
   - name: Refresh
-    description: "**Temporary:** fake data, in `src/resolvers/refresh.ts`"
+    description: Re-run JQL cells, in `src/resolvers/refresh.ts`
 
 paths:
   /ping:
@@ -198,12 +198,15 @@ paths:
     post:
       tags: [Refresh]
       operationId: refreshSheet
-      summary: "Re-run every Jira cell (Temporary: fake data)"
+      summary: Re-run every saved JQL cell
       description: |
         `invoke("refreshSheet")`. Sends nothing.
 
-        **Temporary.** It doesn't read the real sheet or ask Jira yet. It
-        always returns results for two fake cells (A1 = 7, A2 = 3).
+        Reads the project's **saved** sheet and recounts every JQL cell,
+        locked to the project and asked **as the viewing user**, so counts
+        are per user. A bad search only fails its own cell
+        (`ok: false`). If the user still has to allow access, the whole
+        call fails so Forge can show its "Allow access" prompt.
       responses:
         "200":
           description: One result per Jira cell

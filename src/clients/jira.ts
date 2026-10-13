@@ -1,4 +1,4 @@
-import api, { route } from "@forge/api";
+import api, { NeedsAuthenticationError, route } from "@forge/api";
 import { countFromResponse } from "./jiraResponse";
 
 /**
@@ -24,3 +24,14 @@ export const countIssues = async (jql: string): Promise<number> => {
   const body = await res.json().catch(() => ({}));
   return countFromResponse(res.status, body);
 };
+
+/**
+ * Checks if an error means the user still has to click "Allow access".
+ * anything that catches jira errors (like refresh) must rethrow these,
+ * otherwise forge never shows the consent prompt
+ *
+ * @param err whatever a jira call threw
+ * @returns true if forge needs the user's consent first
+ */
+export const needsConsent = (err: unknown): boolean =>
+  err instanceof NeedsAuthenticationError;

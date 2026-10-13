@@ -32,7 +32,6 @@ Everything else is plain TypeScript. Resolvers pass the real database and Jira f
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL |
 | `clients/` | `jira.ts`, `jiraResponse.ts` | Jira's API, as the viewing user |
 | `utils/` | `context.ts` | `getProjectContext(req)` |
-| `mocks/` | `refresh.ts` | **Temporary** fake data for `refreshSheet` |
 | [`shared/api.ts`](shared/api.ts) | | Request and reply types for every `invoke`, shared with the frontend. Types only. |
 
 ## API
@@ -47,7 +46,7 @@ Full shapes: [`shared/api.ts`](shared/api.ts) (the source of truth) or the Swagg
 | `saveCells` | `{ sheetId, cells: CellInput[] }`, changed cells only | `{ results }`, one per cell in order | wrong shape, > 5,200 cells, sheet not this project's (`Sheet not found.`) |
 | `runQuery` | `{ metric: "count", jql }`, filter only | `{ metric, value, approximate: true }` | unbalanced brackets or quotes, Jira rejects the JQL |
 | `countProjectIssues` | nothing | `{ count }` | Jira error |
-| `refreshSheet` | nothing | `{ results: [{ cell, ok, count or error }] }` | **Temporary:** always returns A1 = 7, A2 = 3 |
+| `refreshSheet` | nothing | `{ results: [{ cell: "A1", ok, count or error }] }`, one per saved JQL cell | Jira consent needed (the "Allow access" prompt). A bad search only fails its own cell. |
 
 ## Saving and loading (`resolvers/sheet.ts` → `services/sheet.ts`)
 
@@ -94,9 +93,12 @@ sequenceDiagram
 - **Jira checks the JQL.** Its own error message is passed straight to the frontend.
 - **`approximate: true`** because we use Jira's fast approximate-count API.
 
-## Refresh (temporary)
+## Refresh (`resolvers/refresh.ts` → `services/refresh.ts`)
 
-`refreshSheet` runs every Jira cell's search at the same time, and one failure doesn't stop the others. Today it uses `MOCK_CELLS` and `mockRunQuery` from `mocks/refresh.ts`. To finish it (-29), swap them for the real saved cells, converted to `{ ref, jql }`, and the real count.
+- `refreshProjectSheet` loads the **saved** sheet, keeps the JQL cells and names them A1-style (`toRefreshCells`). It then counts each one the same way `runQuery` does: locked to the project, as the viewer.
+- All searches run at the same time, and one bad search only fails its own cell.
+- **Except Jira's "Allow access" error.** `refreshCells` rethrows anything `needsConsent` (in `clients/jira.ts`) flags, so Forge can still show the prompt. Anything that catches Jira errors must do the same.
+- It only sees saved cells, so a JQL cell still waiting in the frontend's save queue isn't refreshed yet.
 
 ## Database (`repositories/migrations.ts`)
 
@@ -164,7 +166,7 @@ So keep manifest changes rare and agreed with the team.
 - **First-sheet claim not tested live:** `claimFirstSheet` relies on `affectedRows`. If Forge SQL doesn't return it, every first open waits about 450 ms, though the result is still correct.
 - **Length limit in characters, not bytes:** the 32,767 limit counts characters. Emoji or non-English text can pass it, then fail the whole save in SQL.
 - **Saves aren't all-or-nothing:** if one fails halfway, some cells may already be written. Resending is safe.
-- **Refresh uses fake data,** and formulas can't be saved.
+- **Formulas can't be saved.**
 - **Planned but not built:** `jira_cell_state` and `sheet_user_state` aren't used yet, and there's only one sheet per project.
 - **Clearing a cell deletes its whole row,** so once formatting exists, clearing will lose it too.
 - **`npm run test:backend` is broken.** Use `npx vitest run`.
