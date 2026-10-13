@@ -29,6 +29,18 @@
   height: 100%;
 }
 
+.sheetMessage,
+.saveError {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.saveError {
+  color: #ae2e24;
+}
+
 .refreshButtonContainer {
   margin-left: auto;
   flex-shrink: 0;

@@ -37,6 +37,7 @@ console.log(ChevronDownIcon)
 function App() {
   const [filter, setFilter] = useState(false)
   const [sumOpen, setSumOpen] = useState(false)
+  const sheet = useSheet()
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshMessage, setRefreshMessage] = useState('')
   const hotRef = useRef<any>(null);
