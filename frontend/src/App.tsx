@@ -6,12 +6,14 @@ import Button from '@atlaskit/button/default/button';
 import paste from './assets/paste.png'
 import copy from './assets/copy.png'
 import ChevronDownIcon from '@atlaskit/icon/core/chevron-down';
+// import RefreshIcon from '@atlaskit/icon/core/refresh';
 import Select from '@atlaskit/select';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import './App.css'
 import fontColour from './assets/font-colour.png'
 import { Popup } from '@atlaskit/popup/popup';
 import { token } from '@atlaskit/tokens';
+import { refreshSheet } from './services/host';
 import sum from './assets/sum.png'
 import { ROW_COUNT, COL_COUNT } from './sheet/types'
 import { useSheet } from './sheet/useSheet'
@@ -37,10 +39,68 @@ console.log(ChevronDownIcon)
 function App() {
   const [filter, setFilter] = useState(false)
   const [sumOpen, setSumOpen] = useState(false)
-  const sheet = useSheet()
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [refreshMessage, setRefreshMessage] = useState('')
+  const hotRef = useRef<any>(null);
+
+  const [gridData] = useState(() =>
+    Array.from({ length: 40 }, () => Array(20).fill(''))
+  );
+
+
+  const handleRefresh = async () => {
+    if (isRefreshing) return;
+
+    setIsRefreshing(true);
+    setRefreshMessage('');
+
+    try {
+      const response = await refreshSheet();
+      const hot = hotRef.current?.hotInstance;
+
+      if (!hot) {
+        throw new Error('Spreadsheet is not ready.');
+      }
+
+      for (const result of response.results) {
+        // Convert a cell reference like A1 into zero-based row/column indexes.
+        const match = /^([A-Z]+)(\d+)$/.exec(result.cell);
+
+        if (!match) continue;
+
+        let col = 0;
+        for (const char of match[1]) {
+          col = col * 26 + char.charCodeAt(0) - 64;
+        }
+
+        const row = Number(match[2]) - 1;
+        col -= 1;
+
+        if (result.ok) {
+          hot.setDataAtCell(row, col, result.count, 'refresh');
+        } else {
+          hot.setDataAtCell(row, col, `#ERROR: ${result.error}`, 'refresh');
+        }
+      }
+
+      setRefreshMessage('Refresh completed.');
+    } catch (error) {
+      console.error('Failed to refresh sheet:', error);
+      setRefreshMessage('Refresh failed. Please try again.');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
   
   return (
-    <div className=''style={{ height: "100vh", backgroundColor: "#F8F8F8", border: "solid 1px #e5e5e5" }}>
+    <div
+        className=""
+        style={{
+          height: "100vh",
+          backgroundColor: "#F8F8F8",
+          border: "solid 1px #e5e5e5",
+        }}
+      >
       <div className='navbar'>
         <div className='buttonStyle'>
           <Button appearance="subtle">
@@ -108,8 +168,28 @@ function App() {
           )}
           placement="bottom-start"
         />
+
+        
+        <div className="refreshButtonContainer">
+          <Button
+            appearance="subtle"
+            isDisabled={isRefreshing}
+            onClick={handleRefresh}
+          >
+            <span className="refreshButtonContent">
+              ↻ {isRefreshing ? 'Refreshing...' : 'Refresh'}
+            </span>
+          </Button>
+        </div>
+
+
       </div>
 
+        {refreshMessage && (
+          <div role="status" style={{ padding: '4px 10px', fontSize: '12px' }}>
+            {refreshMessage}
+          </div>
+        )}
 
       {sheet.saveError && (
         <div className='saveError' role='alert'>
@@ -156,6 +236,7 @@ function App() {
         />
       )}
     </div>
+
   )
 }
 
