@@ -10,7 +10,7 @@
     "build:frontend": "npm run build --prefix frontend",
     "test": "npm run test:backend && npm run test:frontend",
     "test:backend": "node --import tsx --test test/**/*.test.ts",
-    "test:frontend": "node --import tsx --test frontend/test/*.test.ts",
+    "test:frontend": "vitest run frontend/test",
     "typecheck:backend": "tsc --noEmit -p tsconfig.json",
     "vitest": "vitest"
   },

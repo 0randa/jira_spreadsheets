@@ -1,17 +1,28 @@
 import type { Request } from "@forge/resolver";
+import type { RefreshSheetResponse } from "../../shared/api";
+import { countIssues, needsConsent } from "../clients/jira";
+import * as cells from "../repositories/cells";
+import { ensureMigrated } from "../repositories/migrations";
+import * as sheets from "../repositories/sheets";
+import { refreshProjectSheet } from "../services/refresh";
+import type { SheetRepo } from "../services/sheet";
 import { getProjectContext } from "../utils/context";
-import { refreshCells } from "../services/refresh";
-import { MOCK_CELLS, mockRunQuery } from "../mocks/refresh";
 
-// Frontend calls: invoke('refreshSheet')
-export const refreshSheet = async (req: Request) => {
-  // throws if there's no project. At integration, the project is passed to
-  // BE1's getSheet and BE2's runQuery.
-  getProjectContext(req);
+const repo: SheetRepo = { ...sheets, ...cells };
 
-  // TODO (integration): swap MOCK_CELLS for BE1's getSheet
-  const cells = MOCK_CELLS;
-
-  // TODO (integration): swap mockRunQuery for BE2's runQuery
-  return refreshCells(cells, mockRunQuery);
+/**
+ * Reruns every jql cell in the current project's sheet.
+ * frontend calls: invoke("refreshSheet")
+ * counts are per user, jira only counts what the viewer can see
+ *
+ * @param req the request forge passes in
+ * @returns { results } one per jql cell, e.g. { cell: "A1", ok: true, count: 7 }
+ */
+export const refreshSheet = async (
+  req: Request,
+): Promise<RefreshSheetResponse> => {
+  const { projectId } = getProjectContext(req);
+  await ensureMigrated();
+  // consent errors must reach forge so it can show the "allow access" prompt
+  return refreshProjectSheet(projectId, repo, countIssues, needsConsent);
 };

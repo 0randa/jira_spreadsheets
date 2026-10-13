@@ -1,0 +1,578 @@
+openapi: 3.0.3
+info:
+  title: "Jira Project Spreadsheets: backend resolvers"
+  version: "sprint-1"
+  description: |
+    Every function the frontend can call on our Forge backend.
+
+    **These are not real web addresses.** Forge resolvers aren't called over
+    HTTP. The frontend calls them with `invoke` from `@forge/bridge`:
+
+    ```ts
+    invoke("saveCells", { sheetId, cells })
+    ```
+
+    Each one is written below as `POST /<name>` only so Swagger can show it.
+    The path is the name you pass to `invoke`, the request body is the
+    payload, and the 200 response is what `invoke` resolves with.
+    **"Try it out" won't work.**
+
+    **Never send the project or user.** Forge attaches them to every call
+    (the "context"), and the backend only trusts that.
+
+    **Errors:** when a call fails, the `invoke` promise rejects with an
+    `Error`. Forge may wrap the message, so don't match on exact text. That
+    rejection is shown below as a `default` response.
+
+    The TypeScript source of truth for these shapes is `shared/api.ts`.
+    If this file and that one disagree, `shared/api.ts` wins.
+
+    Plain-English guide: `BACKEND.md` in the repo root.
+tags:
+  - name: Helpers
+    description: Small checks, in `src/resolvers/host.ts`
+  - name: Sheet
+    description: Load and save cells, in `src/resolvers/sheet.ts`
+  - name: Jira
+    description: Count Jira issues, in `src/resolvers/query.ts` and `host.ts`
+  - name: Refresh
+    description: Re-run JQL cells, in `src/resolvers/refresh.ts`
+
+paths:
+  /ping:
+    post:
+      tags: [Helpers]
+      operationId: ping
+      summary: Check the backend is reachable
+      description: '`invoke("ping")`. Sends nothing.'
+      responses:
+        "200":
+          description: The backend answered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    enum: [true]
+
+  /getContext:
+    post:
+      tags: [Helpers]
+      operationId: getContext
+      summary: Which project and user am I?
+      description: '`invoke("getContext")`. Sends nothing.'
+      responses:
+        "200":
+          description: The project and user from Forge's context
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectContext"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /getSheet:
+    post:
+      tags: [Sheet]
+      operationId: getSheet
+      summary: Load the project's sheet
+      description: |
+        `invoke("getSheet")`. Sends nothing.
+
+        Returns only **filled** cells. The first call for a project creates
+        an empty sheet called "Sheet 1".
+      responses:
+        "200":
+          description: The sheet and its filled cells
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /saveCells:
+    post:
+      tags: [Sheet]
+      operationId: saveCells
+      summary: Save the cells that changed
+      description: |
+        `invoke("saveCells", { sheetId, cells })`.
+
+        Send **only the cells that changed**. `kind: "empty"` (or a manual
+        cell with `""`) clears a cell. If the same cell appears twice, the
+        last one wins.
+
+        A bad cell gets `ok: false` in its result, and the others still save.
+        The **whole call** fails if the payload is the wrong shape, there are
+        more than 5,200 cells, or the sheet isn't this project's
+        (`Sheet not found.`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveCellsRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              cells:
+                - { rowIdx: 0, colIdx: 0, kind: manual, value: "42" }
+                - rowIdx: 0
+                  colIdx: 1
+                  kind: jql
+                  value: { jql: status = Done, metric: count }
+                - { rowIdx: 0, colIdx: 2, kind: empty, value: null }
+      responses:
+        "200":
+          description: One result per cell sent, in the same order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaveCellsResponse"
+              example:
+                results:
+                  - { rowIdx: 0, colIdx: 0, ok: true }
+                  - { rowIdx: 0, colIdx: 1, ok: true }
+                  - { rowIdx: 0, colIdx: 2, ok: true }
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /runQuery:
+    post:
+      tags: [Jira]
+      operationId: runQuery
+      summary: Count issues matching a search, in this project
+      description: |
+        `invoke("runQuery", { metric: "count", jql })`.
+
+        Send only the filter, e.g. `status = Done`. The backend locks it to
+        the current project (`project = <id> AND (<filter>)`). Brackets and
+        quotes must balance.
+
+        Jira is asked **as the viewing user**, so the count only includes
+        issues they can see. The first use may show Forge's "Allow access"
+        prompt. If Jira rejects the JQL, its own error message is passed
+        through.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunQueryRequest"
+      responses:
+        "200":
+          description: The count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunQueryResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /countProjectIssues:
+    post:
+      tags: [Jira]
+      operationId: countProjectIssues
+      summary: Count every issue in this project
+      description: '`invoke("countProjectIssues")`. Sends nothing. Asks Jira as the viewing user.'
+      responses:
+        "200":
+          description: The number of issues the viewer can see in the project
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count:
+                    type: integer
+                    minimum: 0
+                    example: 42
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /refreshSheet:
+    post:
+      tags: [Refresh]
+      operationId: refreshSheet
+      summary: Re-run every saved JQL cell
+      description: |
+        `invoke("refreshSheet")`. Sends nothing.
+
+        Reads the project's **saved** sheet and recounts every JQL cell,
+        locked to the project and asked **as the viewing user**, so counts
+        are per user. A bad search only fails its own cell
+        (`ok: false`). If the user still has to allow access, the whole
+        call fails so Forge can show its "Allow access" prompt.
+      responses:
+        "200":
+          description: One result per Jira cell
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefreshSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+components:
+  responses:
+    Failed:
+      description: |
+        The call failed and the `invoke` promise rejects with an `Error`.
+        Common reasons: not called from a project page, a payload of the
+        wrong shape, a database error, or Jira rejecting a search.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      description: What the rejected `invoke` gives you. Forge may wrap `message`.
+      required: [message]
+      properties:
+        message:
+          type: string
+          example: Sheet not found.
+
+    ProjectContext:
+      type: object
+      required: [projectId, projectKey, accountId]
+      properties:
+        projectId:
+          type: string
+          description: Use this for anything stored or searched. It never changes.
+          example: "10000"
+        projectKey:
+          type: string
+          description: For showing to people only. It can change.
+          example: MSD
+        accountId:
+          type: string
+          nullable: true
+          description: The viewing user's Atlassian account ID
+          example: 5b10ac8d82e05b22cc7d4ef5
+
+    JqlValue:
+      type: object
+      required: [jql, metric]
+      properties:
+        jql:
+          type: string
+          maxLength: 32767
+          example: status = Done
+        metric:
+          type: string
+          enum: [count]
+
+    CellBase:
+      type: object
+      required:
+        - sheetId
+        - rowIdx
+        - colIdx
+        - isBold
+        - isItalic
+        - fontSize
+        - fontColor
+        - version
+        - updatedBy
+        - updatedAt
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        rowIdx:
+          type: integer
+          minimum: 0
+          maximum: 199
+          description: 0 = row 1
+        colIdx:
+          type: integer
+          minimum: 0
+          maximum: 25
+          description: 0 = column A
+        isBold:
+          type: boolean
+        isItalic:
+          type: boolean
+        fontSize:
+          type: integer
+          nullable: true
+        fontColor:
+          type: string
+          nullable: true
+        version:
+          type: integer
+          description: Goes up by 1 on every overwrite. Nothing uses it yet.
+        updatedBy:
+          type: string
+          nullable: true
+          description: Account ID of the last person to change it
+        updatedAt:
+          type: string
+          description: ISO date if Forge SQL returns a Date (not checked live yet)
+          example: "2026-10-13T04:12:00.000Z"
+
+    Cell:
+      description: A saved cell, as `getSheet` returns it. Pick by `kind`.
+      oneOf:
+        - $ref: "#/components/schemas/ManualCell"
+        - $ref: "#/components/schemas/FormulaCell"
+        - $ref: "#/components/schemas/JqlCell"
+        - $ref: "#/components/schemas/EmptyCell"
+      discriminator:
+        propertyName: kind
+        mapping:
+          manual: "#/components/schemas/ManualCell"
+          formula: "#/components/schemas/FormulaCell"
+          jql: "#/components/schemas/JqlCell"
+          empty: "#/components/schemas/EmptyCell"
+
+    ManualCell:
+      allOf:
+        - $ref: "#/components/schemas/CellBase"
+        - type: object
+          required: [kind, value]
+          properties:
+            kind:
+              type: string
+              enum: [manual]
+            value:
+              type: string
+              description: Always text, even numbers ("42")
+              example: "42"
+
+    FormulaCell:
+      allOf:
+        - $ref: "#/components/schemas/CellBase"
+        - type: object
+          required: [kind, value]
+          properties:
+            kind:
+              type: string
+              enum: [formula]
+            value:
+              type: string
+              description: Can be loaded but not saved yet
+              example: =SUM(A1:A5)
+
+    JqlCell:
+      allOf:
+        - $ref: "#/components/schemas/CellBase"
+        - type: object
+          required: [kind, value]
+          properties:
+            kind:
+              type: string
+              enum: [jql]
+            value:
+              $ref: "#/components/schemas/JqlValue"
+
+    EmptyCell:
+      allOf:
+        - $ref: "#/components/schemas/CellBase"
+        - type: object
+          required: [kind, value]
+          properties:
+            kind:
+              type: string
+              enum: [empty]
+            value:
+              type: string
+              nullable: true
+              enum: [null]
+
+    GetSheetResponse:
+      type: object
+      required: [sheet, cells]
+      properties:
+        sheet:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              example: Sheet 1
+        cells:
+          type: array
+          items:
+            $ref: "#/components/schemas/Cell"
+
+    CellInput:
+      description: One changed cell to save. Pick by `kind`.
+      oneOf:
+        - $ref: "#/components/schemas/ManualInput"
+        - $ref: "#/components/schemas/JqlInput"
+        - $ref: "#/components/schemas/EmptyInput"
+      discriminator:
+        propertyName: kind
+        mapping:
+          manual: "#/components/schemas/ManualInput"
+          jql: "#/components/schemas/JqlInput"
+          empty: "#/components/schemas/EmptyInput"
+
+    Position:
+      type: object
+      required: [rowIdx, colIdx]
+      properties:
+        rowIdx:
+          type: integer
+          minimum: 0
+          maximum: 199
+        colIdx:
+          type: integer
+          minimum: 0
+          maximum: 25
+
+    ManualInput:
+      allOf:
+        - $ref: "#/components/schemas/Position"
+        - type: object
+          required: [kind, value]
+          properties:
+            kind:
+              type: string
+              enum: [manual]
+            value:
+              type: string
+              maxLength: 32767
+              description: An empty string clears the cell
+
+    JqlInput:
+      allOf:
+        - $ref: "#/components/schemas/Position"
+        - type: object
+          required: [kind, value]
+          properties:
+            kind:
+              type: string
+              enum: [jql]
+            value:
+              $ref: "#/components/schemas/JqlValue"
+
+    EmptyInput:
+      allOf:
+        - $ref: "#/components/schemas/Position"
+        - type: object
+          required: [kind, value]
+          properties:
+            kind:
+              type: string
+              enum: [empty]
+            value:
+              type: string
+              nullable: true
+              enum: [null]
+              description: Clears the cell (deletes its row)
+
+    SaveCellsRequest:
+      type: object
+      required: [sheetId, cells]
+      properties:
+        sheetId:
+          type: string
+          description: The `sheet.id` from `getSheet`
+        cells:
+          type: array
+          maxItems: 5200
+          items:
+            $ref: "#/components/schemas/CellInput"
+
+    SaveCellResult:
+      type: object
+      required: [rowIdx, colIdx, ok]
+      description: |
+        `rowIdx`/`colIdx` are -1 if the cell's position couldn't be read.
+        Possible `error` values: `Cell must be an object.`,
+        `Cell is outside the 200 × 26 sheet.`,
+        `Manual cell value must be text.`, `Cell value is too long.`,
+        `JQL is too long.`,
+        `Jira cell needs a JQL string and the Count metric.`,
+        `Cell kind "…" can't be saved.`
+      properties:
+        rowIdx:
+          type: integer
+          minimum: -1
+        colIdx:
+          type: integer
+          minimum: -1
+        ok:
+          type: boolean
+        error:
+          type: string
+          description: Only when `ok` is false
+          example: Cell value is too long.
+
+    SaveCellsResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/SaveCellResult"
+
+    RunQueryRequest:
+      type: object
+      required: [metric, jql]
+      properties:
+        metric:
+          type: string
+          enum: [count]
+        jql:
+          type: string
+          description: The filter only. Don't add `project = …`.
+          example: status = Done AND assignee = currentUser()
+
+    RunQueryResponse:
+      type: object
+      required: [metric, value, approximate]
+      properties:
+        metric:
+          type: string
+          enum: [count]
+        value:
+          type: integer
+          minimum: 0
+          example: 7
+        approximate:
+          type: boolean
+          enum: [true]
+          description: Jira's fast count isn't guaranteed exact
+
+    RefreshResult:
+      type: object
+      required: [cell, ok]
+      properties:
+        cell:
+          type: string
+          example: A1
+        ok:
+          type: boolean
+        count:
+          type: integer
+          description: Only when `ok` is true
+          example: 7
+        error:
+          type: string
+          description: Only when `ok` is false
+
+    RefreshSheetResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/RefreshResult"
+          example:
+            - { cell: A1, ok: true, count: 7 }
+            - { cell: A2, ok: true, count: 3 }

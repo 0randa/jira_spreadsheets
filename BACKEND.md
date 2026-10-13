@@ -1,46 +1,172 @@
-# Backend Decisions
+# Backend guide
 
+The backend (`src/`) runs on Atlassian's servers through **Forge**. It saves and loads spreadsheet cells, and asks Jira how many issues match a search. The page in Jira (the **frontend**, `frontend/`) can't reach the database or Jira's data itself, so it calls the backend by name with `invoke("getSheet")`. Frontend guide: [FRONTEND.md](FRONTEND.md).
 
-## Proposed Folder Organisation
-
-```txt
-src/
-  index.ts                 # resolver entry → manifest: index.handler
-  triggers.ts              # trigger entry → manifest: triggers.handler (Sprint 2 / -45)
-  resolvers/               # FORGE RESOLVER: read the request, call a service, return
-    host.ts                #   ping, getContext, countProjectIssues  (BE3)
-    sheet.ts               #   getSheet, saveCells                   (BE1)
-    query.ts               #   runQuery                              (BE2)
-    sync.ts                #   refreshSheet                          (BE3)
-  services/                # SERVICE LAYER: the logic, no Forge imports
-    sheet.ts
-    query.ts               #   adds the project restriction to JQL
-    sync.ts                #   refreshCells
-  repositories/            # DATA ACCESS: the only files that touch Forge SQL
-    sheet.ts
-  clients/                 # DATA ACCESS: the only files that call Jira
-    jira.ts                #   ← moved from services/
-    jiraResponse.ts        #   ← moved from utils/
-  db/
-    migrations.ts          #   CREATE TABLE statements (GZ, -44)
-  types/
-    cell.ts                #   Cell, Jira-backed cell shapes (the frozen contracts)
-  utils/
-    context.ts             #   getProjectContext
-test/                      # mirrors src/
-  services/sync.test.ts
-  clients/jiraResponse.test.ts
+```mermaid
+flowchart LR
+    F["Frontend<br/>invoke('getSheet')"] --> I["src/index.ts"]
+    I --> R["resolvers/<br/>front desk"]
+    R --> S["services/<br/>logic"]
+    S --> Rep["repositories/"] --> DB[("Forge SQL")]
+    S --> C["clients/"] --> J["Jira"]
 ```
 
-## Read Order
-1. [manifest.yml](manifest.yml): how Jira finds your app (the tab, the frontend, `handler: index.handler`, the permissions).
-2. [src/index.ts](src/index.ts): the entry point, where every resolver gets registered.
-3. [src/resolvers/host.ts](src/resolvers/host.ts): the three resolvers, `ping`, `getContext` and `countProjectIssues`.
-4. [src/utils/context.ts](src/utils/context.ts): how the project and user are read from Forge's trusted context.
-5. [src/clients/jira.ts](src/clients/jira.ts): calling Jira as the logged-in user.
-6. [src/clients/jiraResponse.ts](src/clients/jiraResponse.ts): turning Jira's reply into a count or an error.
-7. [test/clients/jiraResponse.test.ts](test/clients/jiraResponse.test.ts): the tests for step 6.
-8. [frontend/src/services/host.ts](frontend/src/services/host.ts): how the frontend calls all of the above.
+**Words:**
+- **Resolver**: a backend function the frontend may call.
+- **Payload**: what the frontend sends. Never trust it.
+- **Context**: the project and user Forge attaches to every call. Trusted.
+- **JQL**: Jira's search language.
+- **Migration**: a numbered step that creates a table.
 
-Optional: [tsconfig.json](tsconfig.json) is the TypeScript settings that Forge also uses when it deploys.
-Next: open [manifest.yml](manifest.yml).
+## Folders and the one rule
+
+> **Only `repositories/` (database) and `clients/` (Jira) may import `@forge/sql` or `@forge/api`.**
+
+Everything else is plain TypeScript. Resolvers pass the real database and Jira functions *into* services, so tests can pass fakes instead and run on your laptop.
+
+| Folder | Files | Job |
+|---|---|---|
+| `index.ts` | | Registers every export in `resolverModules`. **Export name = `invoke` name.** |
+| `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts` | Check the payload, get the project and user from context, call a service |
+| `services/` | `sheet.ts`, `query.ts`, `refresh.ts` | The logic |
+| `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL |
+| `clients/` | `jira.ts`, `jiraResponse.ts` | Jira's API, as the viewing user |
+| `utils/` | `context.ts` | `getProjectContext(req)` |
+| [`shared/api.ts`](shared/api.ts) | | Request and reply types for every `invoke`, shared with the frontend. Types only. |
+
+## API
+
+Full shapes: [`shared/api.ts`](shared/api.ts) (the source of truth) or the Swagger file [`openapi.yaml`](openapi.yaml). Never send the project or user. If a call fails, the `invoke` promise rejects. Forge may wrap the message, so don't match on exact text.
+
+| Call | Send | Get back | Fails when |
+|---|---|---|---|
+| `ping` | nothing | `{ ok: true }` | |
+| `getContext` | nothing | `{ projectId, projectKey, accountId }` | not on a project page |
+| `getSheet` | nothing | `{ sheet: { id, name }, cells }`, filled cells only | database error, broken stored cell |
+| `saveCells` | `{ sheetId, cells: CellInput[] }`, changed cells only | `{ results }`, one per cell in order | wrong shape, > 5,200 cells, sheet not this project's (`Sheet not found.`) |
+| `runQuery` | `{ metric: "count", jql }`, filter only | `{ metric, value, approximate: true }` | unbalanced brackets or quotes, Jira rejects the JQL |
+| `countProjectIssues` | nothing | `{ count }` | Jira error |
+| `refreshSheet` | nothing | `{ results: [{ cell: "A1", ok, count or error }] }`, one per saved JQL cell | Jira consent needed (the "Allow access" prompt). A bad search only fails its own cell. |
+
+## Saving and loading (`resolvers/sheet.ts` → `services/sheet.ts`)
+
+```mermaid
+sequenceDiagram
+    participant FE as Frontend
+    participant BE as Backend
+    participant DB as Forge SQL
+    FE->>BE: getSheet
+    BE->>DB: tables exist? (once per backend start)
+    BE->>DB: find project's sheet, or create "Sheet 1"
+    BE-->>FE: { sheet, cells }
+    FE->>BE: saveCells { sheetId, changed cells }
+    BE->>DB: sheet belongs to this project?
+    BE->>DB: delete cleared cells, upsert the rest
+    BE-->>FE: { results }
+```
+
+**The sheet**
+- One sheet per project, 200 rows × 26 columns, counted from 0 (A1 = row 0, column 0).
+- **Only filled cells are stored.** Clearing a cell deletes its row.
+- Cell kinds:
+  - `manual`: text, always stored as text, so `42` is `"42"`;
+  - `jql`: `{ jql, metric: "count" }`, stored as JSON text;
+  - `formula`: can be loaded but **not saved** yet;
+  - `empty`: means "clear this cell".
+
+**When a project is opened for the first time**
+- Only one request may create "Sheet 1". `claimFirstSheet` flips a counter in `projects` from 1 to 2, and only one request can do that.
+- The others wait 150 ms and check again, up to 3 times, then create it themselves.
+- Whoever created a sheet re-reads the first one, so everyone ends up on the same sheet.
+
+**Saving**
+- Each cell is checked on its own: inside the grid, a known kind, ≤ 32,767 characters.
+- A bad cell gets `ok: false` with a reason, and the rest still save.
+- If the same cell is sent twice, the last one wins.
+- Writes go in batches of 500. Each overwrite adds 1 to `version`, which is not used yet.
+
+## Jira counts (`resolvers/query.ts` → `services/query.ts` → `clients/jira.ts`)
+
+- **Locked to the project.** `status = Done` becomes `project = <id> AND (status = Done)`. The filter's brackets and quotes must balance, so it can't break out of the brackets.
+- **Asked as the viewer** (`api.asUser()`), so the count only includes issues they can see. Two people can see different numbers.
+- **No `try/catch` around Jira calls.** Forge needs the error to show its "Allow access" prompt.
+- **Jira checks the JQL.** Its own error message is passed straight to the frontend.
+- **`approximate: true`** because we use Jira's fast approximate-count API.
+
+## Refresh (`resolvers/refresh.ts` → `services/refresh.ts`)
+
+- `refreshProjectSheet` loads the **saved** sheet, keeps the JQL cells and names them A1-style (`toRefreshCells`). It then counts each one the same way `runQuery` does: locked to the project, as the viewer.
+- All searches run at the same time, and one bad search only fails its own cell.
+- **Except Jira's "Allow access" error.** `refreshCells` rethrows anything `needsConsent` (in `clients/jira.ts`) flags, so Forge can still show the prompt. Anything that catches Jira errors must do the same.
+- It only sees saved cells, so a JQL cell still waiting in the frontend's save queue isn't refreshed yet.
+
+## Database (`repositories/migrations.ts`)
+
+| Table | Used? | Holds |
+|---|---|---|
+| `projects` | only for the first-sheet claim | one row per project, `next_sheet_number` |
+| `sheets` | ✅ | one row per sheet |
+| `cells` | ✅ | one row per **filled** cell: kind, value, formatting (not written yet), `version`, `updated_by` |
+| `jira_cell_state` | ❌ not built yet | each user's own count for each JQL cell |
+| `sheet_user_state` | ❌ not built yet | when each user last looked at a sheet |
+
+- `ensureMigrated()` runs any steps not yet run, once per backend start. Each Forge environment has its own database.
+- **Never edit or rename a migration step once it's deployed.** Add a new one (`v006_…`).
+
+## Keeping data safe
+
+1. **Project and user only come from `getProjectContext(req)`, never the payload.** Store and search by `projectId`; `projectKey` is only for showing to people.
+2. **`saveCells` checks the sheet belongs to the project.** Both "doesn't exist" and "someone else's" give the same `Sheet not found.`, so sheet IDs can't be probed.
+3. **Every payload is checked** before it's used.
+4. **Jira is asked as the user**, not the app.
+5. **SQL uses `?` placeholders** (`bindParams`), so user text is never pasted into the query.
+
+## Adding a backend function
+
+1. Add the request and reply types to `shared/api.ts`.
+2. Put the logic in `services/`. Take any database or Jira function as a parameter.
+3. If needed, add the database or Jira access in `repositories/` or `clients/`. New table? Add a new migration step.
+4. Add the resolver in `resolvers/`:
+   - check the payload;
+   - call `getProjectContext(req)`;
+   - call `await ensureMigrated()` if it uses the database;
+   - declare its reply type, e.g. `Promise<GetSheetResponse>`.
+5. New file? Import it in `index.ts` and add it to `resolverModules`.
+6. Test the service with fakes in `test/services/`.
+7. Add the function to `openapi.yaml`.
+
+Triggers (things Jira starts, not the frontend) don't go through `index.ts`. They need their own entry in `manifest.yml`.
+
+## Commands
+
+Run `source ~/.nvm/nvm.sh && nvm use` first. Node 24 matches the Forge runtime.
+
+| What | Command |
+|---|---|
+| Tests | `npx vitest run` (`npm run test:backend` is **broken**: it uses Node's own test runner) |
+| Types | `npm run typecheck:backend` |
+| Manifest check | `forge lint` |
+| Deploy | `forge deploy -e <you>-dev` |
+| Live in Jira | `forge tunnel`. Backend logs show in that terminal. |
+| Deployed logs | `forge logs -e <you>-dev` |
+
+**Deploy vs install upgrade.** Code-only changes just need `forge deploy`. Adding permissions or the database to `manifest.yml` creates a new **major version**:
+- `forge lint` says so;
+- the deploy needs `--approve MAJOR_VERSION_RULE`;
+- a **site admin** (Jason) must then upgrade each environment:
+
+```bash
+forge install --upgrade --site one-atlas-qjml.atlassian.net --product Jira -e <env>
+```
+
+So keep manifest changes rare and agreed with the team.
+
+## Known gaps
+
+- **First-sheet claim not tested live:** `claimFirstSheet` relies on `affectedRows`. If Forge SQL doesn't return it, every first open waits about 450 ms, though the result is still correct.
+- **Length limit in characters, not bytes:** the 32,767 limit counts characters. Emoji or non-English text can pass it, then fail the whole save in SQL.
+- **Saves aren't all-or-nothing:** if one fails halfway, some cells may already be written. Resending is safe.
+- **Formulas can't be saved.**
+- **Planned but not built:** `jira_cell_state` and `sheet_user_state` aren't used yet, and there's only one sheet per project.
+- **Clearing a cell deletes its whole row,** so once formatting exists, clearing will lose it too.
+- **`npm run test:backend` is broken.** Use `npx vitest run`.

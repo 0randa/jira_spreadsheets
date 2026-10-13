@@ -1,0 +1,18 @@
+// The request/reply types come from shared/api.ts, the contract the backend
+// uses too. Only frontend-side values live here.
+// No @forge/bridge import here, so tests can load it outside Jira.
+
+export type {
+  Cell,
+  CellInput,
+  GetSheetResponse,
+  JqlCellValue as JqlValue,
+  SaveCellResult,
+  SaveCellsResponse,
+} from '../../../shared/api'
+
+// must match ROW_COUNT / COL_COUNT in src/services/sheet.ts
+export const ROW_COUNT = 200
+export const COL_COUNT = 26
+
+export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`

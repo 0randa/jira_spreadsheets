@@ -1,0 +1,96 @@
+/**
+ * The contract between the frontend and the backend.
+ * every request and reply that goes through invoke() is typed here, once.
+ * both sides import these with `import type`, so nothing here ends up in a
+ * bundle. keep it types only, no runtime code
+ */
+
+// ---- helpers (src/resolvers/host.ts) ----
+
+// invoke("ping")
+export type PingResponse = { ok: true };
+
+// invoke("getContext"), also what getProjectContext returns on the backend
+export type ProjectContext = {
+  projectId: string;
+  projectKey: string;
+  accountId: string | null;
+};
+
+// invoke("countProjectIssues")
+export type CountProjectIssuesResponse = { count: number };
+
+// ---- cells ----
+
+export type JqlCellValue = { jql: string; metric: "count" };
+
+export type CellBase = {
+  sheetId: string;
+  rowIdx: number;
+  colIdx: number;
+  isBold: boolean;
+  isItalic: boolean;
+  fontSize: number | null;
+  fontColor: string | null;
+  version: number;
+  updatedBy: string | null;
+  updatedAt: string;
+};
+
+// a saved cell, as getSheet returns it
+export type Cell =
+  | (CellBase & { kind: "empty"; value: null })
+  | (CellBase & { kind: "manual"; value: string })
+  | (CellBase & { kind: "formula"; value: string })
+  | (CellBase & { kind: "jql"; value: JqlCellValue });
+
+// one changed cell, as saveCells takes it
+export type CellInput =
+  | { rowIdx: number; colIdx: number; kind: "manual"; value: string }
+  | { rowIdx: number; colIdx: number; kind: "jql"; value: JqlCellValue }
+  | { rowIdx: number; colIdx: number; kind: "empty"; value: null };
+
+// ---- sheet (src/resolvers/sheet.ts) ----
+
+// invoke("getSheet")
+export type GetSheetResponse = {
+  sheet: { id: string; name: string };
+  cells: Cell[];
+};
+
+// invoke("saveCells", payload)
+export type SaveCellsRequest = {
+  sheetId: string;
+  cells: CellInput[];
+};
+
+export type SaveCellResult =
+  | { rowIdx: number; colIdx: number; ok: true }
+  | { rowIdx: number; colIdx: number; ok: false; error: string };
+
+export type SaveCellsResponse = {
+  results: SaveCellResult[];
+};
+
+// ---- jira counts (src/resolvers/query.ts) ----
+
+// invoke("runQuery", payload)
+export type RunQueryRequest = {
+  metric: "count";
+  jql: string;
+};
+
+export type RunQueryResponse = {
+  metric: "count";
+  value: number;
+  approximate: true;
+};
+
+// ---- refresh (src/resolvers/refresh.ts) ----
+
+export type RefreshResult =
+  | { cell: string; ok: true; count: number }
+  | { cell: string; ok: false; error: string };
+
+// invoke("refreshSheet")
+export type RefreshSheetResponse = { results: RefreshResult[] };

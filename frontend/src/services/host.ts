@@ -1,12 +1,5 @@
 import { invoke } from '@forge/bridge'
-
-export type PingResponse = { ok: true }
-
-export type ProjectContext = {
-  projectId: string
-  projectKey: string
-  accountId: string | null
-}
+import type { PingResponse, ProjectContext } from '../../../shared/api'
 
 export const ping = () => invoke<PingResponse>('ping') as Promise<PingResponse>
 

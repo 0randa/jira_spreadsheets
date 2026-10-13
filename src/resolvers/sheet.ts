@@ -1,4 +1,5 @@
 import type { Request } from "@forge/resolver";
+import type { GetSheetResponse, SaveCellsResponse } from "../../shared/api";
 import * as cells from "../repositories/cells";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
@@ -20,7 +21,7 @@ const repo: SheetRepo = { ...sheets, ...cells };
  * @param req the request forge passes in
  * @returns { sheet: { id, name }, cells }
  */
-export const getSheet = async (req: Request) => {
+export const getSheet = async (req: Request): Promise<GetSheetResponse> => {
   const { projectId } = getProjectContext(req);
   await ensureMigrated();
   return loadSheet(projectId, repo);
@@ -35,7 +36,9 @@ export const getSheet = async (req: Request) => {
  * @returns { results } one per cell, ok or with an error
  * @throws if the payload is the wrong shape or the sheet isn't this project's
  */
-export const saveCells = async (req: Request) => {
+export const saveCells = async (
+  req: Request,
+): Promise<SaveCellsResponse> => {
   const payload: unknown = req.payload;
 
   if (

@@ -15,6 +15,8 @@ import { Popup } from '@atlaskit/popup/popup';
 import { token } from '@atlaskit/tokens';
 import { refreshSheet } from './services/host';
 import sum from './assets/sum.png'
+import { ROW_COUNT, COL_COUNT } from './sheet/types'
+import { useSheet } from './sheet/useSheet'
 
 registerAllModules()
 
@@ -189,19 +191,50 @@ function App() {
           </div>
         )}
 
-      <HotTable
-        ref={hotRef}
-        data={gridData}
-        rowHeaders
-        colHeaders
-        width="100%"
-        height={"100%"}
-        colWidths={120}
-        licenseKey="non-commercial-and-evaluation"
-        afterSelection={(row, col, row2, col2) => {
-          console.log('Selected:', row, col, 'to', row2, col2);
-        }}
-      />
+      {sheet.saveError && (
+        <div className='saveError' role='alert'>
+          Couldn't save some changes: {sheet.saveError}
+          <Button appearance='subtle' spacing='compact' onClick={sheet.retrySave}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {sheet.load.state === 'loading' && (
+        <div className='sheetMessage'>Loading sheet…</div>
+      )}
+
+      {sheet.load.state === 'error' && (
+        <div className='sheetMessage' role='alert'>
+          Couldn't load the sheet: {sheet.load.message}
+          <Button appearance='subtle' spacing='compact' onClick={sheet.retryLoad}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {sheet.load.state === 'ready' && (
+        <HotTable
+          // made once on load, handsontable edits it in place
+          data={sheet.load.grid}
+          minRows={ROW_COUNT}
+          maxRows={ROW_COUNT}
+          minCols={COL_COUNT}
+          maxCols={COL_COUNT}
+          rowHeaders
+          colHeaders
+          width="100%"
+          height={"100%"}
+          colWidths={"120px"}
+          licenseKey="non-commercial-and-evaluation"
+          // jql cells stay read-only until -23 can edit them properly
+          cells={(row, col) => ({ readOnly: sheet.isJql(row, col) })}
+          afterChange={sheet.onAfterChange}
+          afterSelection={(row, col, row2, col2) => {
+            console.log('Selected:', row, col, 'to', row2, col2);
+          }}
+        />
+      )}
     </div>
 
   )
