@@ -1,10 +1,10 @@
-import type { Cell } from "../types/cell";
 import type {
+  Cell,
   CellInput,
   GetSheetResponse,
   SaveCellResult,
   SaveCellsResponse,
-} from "../types/sheet";
+} from "../../shared/api";
 
 export const ROW_COUNT = 200;
 export const COL_COUNT = 26;

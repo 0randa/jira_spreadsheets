@@ -1,10 +1,5 @@
 import type { Request } from "@forge/resolver";
-
-export type ProjectContext = {
-  projectId: string;
-  projectKey: string;
-  accountId: string | null;
-};
+import type { ProjectContext } from "../../shared/api";
 
 /**
  * Gets the project and user from Forge's context instead of the payload.

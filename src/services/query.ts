@@ -1,4 +1,4 @@
-import type { RunQueryResponse } from "../types/query";
+import type { RunQueryResponse } from "../../shared/api";
 
 export type CountIssues = (jql: string) => Promise<number>;
 

@@ -1,5 +1,6 @@
 {
-  // Backend only (src/ and test/). The frontend has its own tsconfig in frontend/.
+  // Backend (src/ and test/) plus the shared API types (shared/).
+  // The frontend has its own tsconfig in frontend/.
   // Forge's bundler also reads this file when it compiles src/ on deploy.
   "compilerOptions": {
     "target": "es2022",
@@ -12,5 +13,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "shared", "test"]
 }
