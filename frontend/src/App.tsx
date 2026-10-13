@@ -6,14 +6,11 @@ import Button from '@atlaskit/button/default/button';
 import paste from './assets/paste.png'
 import copy from './assets/copy.png'
 import ChevronDownIcon from '@atlaskit/icon/core/chevron-down';
-import Select, { PopupSelect } from '@atlaskit/select';
+import Select from '@atlaskit/select';
 import { useState } from 'react';
 import './App.css'
 import fontColour from './assets/font-colour.png'
-import FilterIcon from '@atlaskit/icon/core/filter';
-import { cssMap } from '@atlaskit/css';
 import { Popup } from '@atlaskit/popup/popup';
-import { Box } from '@atlaskit/primitives/compiled/box';
 import { token } from '@atlaskit/tokens';
 import sum from './assets/sum.png'
 
