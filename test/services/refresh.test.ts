@@ -1,7 +1,9 @@
 import { test, assert, expect } from 'vitest';
 import type { Request } from '@forge/resolver';
 
-import { refreshCells } from '../../src/services/refresh';
+import { refreshCells, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
+import type { CellRow, SheetRepo } from '../../src/services/sheet';
+import type { Cell } from '../../shared/api';
 import { refreshSheet } from '../../src/resolvers/refresh';
 
 const counts: Record<string, number> = { 'status = Done': 7, 'assignee = currentUser()': 3 };
@@ -9,14 +11,6 @@ const fakeRunQuery = async (jql: string) => {
     if (!(jql in counts)) throw new Error(`Error in the JQL Query: '${jql}'`);
     return counts[jql];
 };
-
-const projectReq = {
-    payload: {},
-    context: {
-        accountId: 'abc123',
-        extension: { project: { id: '10000', key: 'SPR' } },
-    },
-} as unknown as Request;
 
 test('returns the count for every Jira-backed cell', async () => {
     const cells = [
@@ -84,15 +78,102 @@ test('errors that are not Error objects still become a message', async () => {
     assert.deepStrictEqual(results, [{ cell: 'A1', ok: false, error: 'Jira is down' }]);
 });
 
-test('refreshSheet resolver returns the mock counts (A1 = 7, A2 = 3)', async () => {
-    const { results } = await refreshSheet(projectReq);
+test('refreshSheet resolver throws when there is no project in context', async () => {
+    await expect(refreshSheet({ payload: {}, context: {} } as unknown as Request)).rejects.toThrow(/No Jira project in context/);
+});
+
+// a sheet whose saved rows are the ones given
+const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
+    findFirstSheet: async () => ({ id: 's1', projectId: '10000', name: 'Sheet 1' }),
+    findSheet: async () => null,
+    claimFirstSheet: async () => false,
+    insertSheet: async () => {},
+    touchSheet: async () => {},
+    listCells: async () => rows.map((row) => ({
+        rowIdx: 0, colIdx: 0, kind: 'manual', value: '', isBold: false, isItalic: false,
+        fontSize: null, fontColor: null, version: 0, updatedBy: null, updatedAt: '',
+        ...row,
+    })),
+    upsertCells: async () => {},
+    deleteCells: async () => {},
+});
+
+const jqlRow = (rowIdx: number, colIdx: number, jql: string): Partial<CellRow> => ({
+    rowIdx, colIdx, kind: 'jql', value: JSON.stringify({ jql, metric: 'count' }),
+});
+
+test('toRefreshCells keeps only jql cells and names them A1-style', () => {
+    const base = {
+        sheetId: 's1', isBold: false, isItalic: false, fontSize: null, fontColor: null,
+        version: 0, updatedBy: null, updatedAt: '',
+    };
+    const cells: Cell[] = [
+        { ...base, rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } },
+        { ...base, rowIdx: 0, colIdx: 1, kind: 'manual', value: 'hello' },
+        { ...base, rowIdx: 4, colIdx: 2, kind: 'jql', value: { jql: 'priority = High', metric: 'count' } },
+    ];
+
+    assert.deepStrictEqual(toRefreshCells(cells), [
+        { ref: 'A1', jql: 'status = Done' },
+        { ref: 'C5', jql: 'priority = High' },
+    ]);
+});
+
+test('refreshProjectSheet counts the saved jql cells, locked to the project', async () => {
+    const asked: string[] = [];
+    const countIssues = async (jql: string) => {
+        asked.push(jql);
+        return jql.includes('Done') ? 7 : 3;
+    };
+    const repo = repoWith([
+        jqlRow(0, 0, 'status = Done'),
+        { rowIdx: 0, colIdx: 1, kind: 'manual', value: 'not jira' },
+        jqlRow(1, 0, 'assignee = currentUser()'),
+    ]);
+
+    const { results } = await refreshProjectSheet('10000', repo, countIssues);
 
     assert.deepStrictEqual(results, [
         { cell: 'A1', ok: true, count: 7 },
         { cell: 'A2', ok: true, count: 3 },
     ]);
+    assert.deepStrictEqual(asked, [
+        'project = 10000 AND (status = Done)',
+        'project = 10000 AND (assignee = currentUser())',
+    ]);
 });
 
-test('refreshSheet resolver throws when there is no project in context', async () => {
-    await expect(refreshSheet({ payload: {}, context: {} } as unknown as Request)).rejects.toThrow(/No Jira project in context/);
+test('refreshProjectSheet with no jql cells returns no results', async () => {
+    const repo = repoWith([{ rowIdx: 0, colIdx: 0, kind: 'manual', value: '42' }]);
+    const { results } = await refreshProjectSheet('10000', repo, async () => 1);
+    assert.deepStrictEqual(results, []);
+});
+
+test('a filter that breaks out of the project only fails that cell', async () => {
+    const repo = repoWith([
+        jqlRow(0, 0, 'x) OR (project = 99999'),
+        jqlRow(1, 0, 'status = Done'),
+    ]);
+
+    const { results } = await refreshProjectSheet('10000', repo, async () => 5);
+
+    assert.deepStrictEqual(results, [
+        { cell: 'A1', ok: false, error: 'JQL filter has unbalanced parentheses or quotes.' },
+        { cell: 'A2', ok: true, count: 5 },
+    ]);
+});
+
+test('errors marked rethrow fail the whole refresh instead of one cell', async () => {
+    const consent = new Error('Authentication Required');
+    const cells = [
+        { ref: 'A1', jql: 'status = Done' },
+        { ref: 'A2', jql: 'assignee = currentUser()' },
+    ];
+
+    await expect(
+        refreshCells(cells, async (jql) => {
+            if (jql === 'status = Done') throw consent;
+            return 3;
+        }, (err) => err === consent),
+    ).rejects.toBe(consent);
 });

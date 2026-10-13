@@ -1,4 +1,10 @@
-import type { RefreshResult, RefreshSheetResponse } from "../../shared/api";
+import type {
+  Cell,
+  RefreshResult,
+  RefreshSheetResponse,
+} from "../../shared/api";
+import { buildProjectScopedJql, type CountIssues } from "./query";
+import { loadSheet, type SheetRepo } from "./sheet";
 
 export type RefreshCell = { ref: string; jql?: string; value?: unknown };
 
@@ -7,11 +13,14 @@ export type RefreshCell = { ref: string; jql?: string; value?: unknown };
  *
  * @param cells all cells in the sheet
  * @param runQuery returns the count for a JQL query
+ * @param rethrow errors that should fail the whole refresh, not one cell
  * @returns one result per Jira-backed cell, ok or with an error message
+ * @throws the first error that rethrow says yes to
  */
 export const refreshCells = async (
   cells: RefreshCell[],
   runQuery: (jql: string) => Promise<number>,
+  rethrow: (err: unknown) => boolean = () => false,
 ): Promise<RefreshSheetResponse> => {
   // keep only the Jira-backed cells (the ones with a jql)
   const jiraCells = cells.filter(
@@ -23,6 +32,13 @@ export const refreshCells = async (
   const settled = await Promise.allSettled(
     jiraCells.map((cell) => runQuery(cell.jql)),
   );
+
+  // e.g. forge's consent error must reach forge, not become a cell error
+  for (const result of settled) {
+    if (result.status === "rejected" && rethrow(result.reason)) {
+      throw result.reason;
+    }
+  }
 
   // turn each settled result into
   //   { cell, ok: true, count }  if it worked
@@ -43,4 +59,48 @@ export const refreshCells = async (
   });
 
   return { results };
+};
+
+// row 0 col 0 -> "A1"
+const cellRef = (rowIdx: number, colIdx: number) =>
+  `${String.fromCharCode(65 + colIdx)}${rowIdx + 1}`;
+
+/**
+ * Keeps the jql cells and turns them into what refreshCells wants.
+ *
+ * @param cells the saved cells from loadSheet
+ * @returns one { ref, jql } per jql cell, e.g. { ref: "A1", jql: "status = Done" }
+ */
+export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
+  cells.flatMap((cell) =>
+    cell.kind === "jql"
+      ? [{ ref: cellRef(cell.rowIdx, cell.colIdx), jql: cell.value.jql }]
+      : [],
+  );
+
+/**
+ * Reruns every jql cell in the project's sheet.
+ * each query gets locked to the project the same way runQuery does it
+ *
+ * @param projectId the project from forge's context
+ * @param repo where sheets and cells are stored
+ * @param countIssues asks jira for a count, as the viewing user
+ * @param rethrow errors that should fail the whole refresh, e.g. consent
+ * @returns one result per jql cell, ok or with an error message
+ * @throws whatever rethrow says yes to
+ */
+export const refreshProjectSheet = async (
+  projectId: string,
+  repo: SheetRepo,
+  countIssues: CountIssues,
+  rethrow?: (err: unknown) => boolean,
+): Promise<RefreshSheetResponse> => {
+  const { cells } = await loadSheet(projectId, repo);
+
+  // async so a bad filter fails just that cell instead of the whole refresh
+  return refreshCells(
+    toRefreshCells(cells),
+    async (jql) => countIssues(buildProjectScopedJql(projectId, jql)),
+    rethrow,
+  );
 };
