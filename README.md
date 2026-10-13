@@ -352,6 +352,7 @@ Do not work directly on `main`.
   - validate before committing:
     - frontend: `npm run lint`, `npm run test`, `npm run build`
     - Forge: `forge lint`
+    - deploy to Jira (when needed): `forge deploy`
   - review changes:
     - `git status`
     - `git diff`
