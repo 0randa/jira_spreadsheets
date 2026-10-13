@@ -1,0 +1,137 @@
+import { test, expect } from 'vitest'
+import { createSaveQueue } from '../src/sheet/saveQueue'
+import type { SaveStatus } from '../src/sheet/saveQueue'
+import type { CellInput, SaveCellsResponse } from '../src/sheet/types'
+
+const manual = (rowIdx: number, colIdx: number, value: string): CellInput => ({
+  rowIdx,
+  colIdx,
+  kind: 'manual',
+  value,
+})
+
+const allOk = (inputs: CellInput[]): SaveCellsResponse => ({
+  results: inputs.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })),
+})
+
+// a fake save that we finish by hand, so we control the timing
+const fakeSave = () => {
+  const calls: {
+    inputs: CellInput[]
+    resolve: (res: SaveCellsResponse) => void
+    reject: (err: Error) => void
+  }[] = []
+  const save = (inputs: CellInput[]) =>
+    new Promise<SaveCellsResponse>((resolve, reject) => {
+      calls.push({ inputs, resolve, reject })
+    })
+  return { save, calls }
+}
+
+const settle = () => new Promise((done) => setTimeout(done, 0))
+
+test('sends the first edit straight away', () => {
+  const { save, calls } = fakeSave()
+  createSaveQueue(save).enqueue([manual(0, 0, 'a')])
+  expect(calls).toHaveLength(1)
+  expect(calls[0].inputs).toEqual([manual(0, 0, 'a')])
+})
+
+test('merges edits made during a save into one batch, last edit wins', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'a')])
+  queue.enqueue([manual(0, 1, 'b')])
+  queue.enqueue([manual(0, 1, 'c'), manual(0, 2, 'd')])
+  expect(calls).toHaveLength(1)
+
+  calls[0].resolve(allOk(calls[0].inputs))
+  await settle()
+
+  expect(calls).toHaveLength(2)
+  expect(calls[1].inputs).toEqual([manual(0, 1, 'c'), manual(0, 2, 'd')])
+})
+
+test('a failed save does not stop later saves', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'a')])
+  calls[0].reject(new Error('SQL down'))
+  await settle()
+
+  queue.enqueue([manual(1, 0, 'b')])
+  expect(calls).toHaveLength(2)
+  // the failed cell goes again with the new one
+  expect(calls[1].inputs).toEqual([manual(0, 0, 'a'), manual(1, 0, 'b')])
+})
+
+test('retry resends a failed batch', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'a')])
+  calls[0].reject(new Error('SQL down'))
+  await settle()
+  expect(calls).toHaveLength(1)
+
+  queue.retry()
+  expect(calls).toHaveLength(2)
+  expect(calls[1].inputs).toEqual([manual(0, 0, 'a')])
+})
+
+test('a retry never overwrites a newer edit to the same cell', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'old')])
+  queue.enqueue([manual(0, 0, 'new')])
+  calls[0].reject(new Error('SQL down'))
+  await settle()
+
+  queue.retry()
+  expect(calls[1].inputs).toEqual([manual(0, 0, 'new')])
+})
+
+test('reports the error until the failed cells save', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+  const statuses: SaveStatus[] = []
+  queue.onChange((status) => statuses.push(status))
+
+  queue.enqueue([manual(0, 0, 'a')])
+  calls[0].reject(new Error('SQL down'))
+  await settle()
+  expect(statuses.at(-1)).toEqual({ pending: true, error: 'SQL down' })
+
+  queue.retry()
+  calls[1].resolve(allOk(calls[1].inputs))
+  await settle()
+  expect(statuses.at(-1)).toEqual({ pending: false, error: null })
+})
+
+test('a cell the backend rejects keeps its error until it is fixed', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+  const statuses: SaveStatus[] = []
+  queue.onChange((status) => statuses.push(status))
+
+  queue.enqueue([manual(0, 0, 'too long')])
+  calls[0].resolve({
+    results: [{ rowIdx: 0, colIdx: 0, ok: false, error: 'Cell value is too long.' }],
+  })
+  await settle()
+  expect(statuses.at(-1)?.error).toBe('A1: Cell value is too long.')
+
+  // saving another cell doesn't clear A1's error
+  queue.enqueue([manual(1, 1, 'b')])
+  calls[1].resolve(allOk(calls[1].inputs))
+  await settle()
+  expect(statuses.at(-1)?.error).toBe('A1: Cell value is too long.')
+
+  queue.enqueue([manual(0, 0, 'short')])
+  calls[2].resolve(allOk(calls[2].inputs))
+  await settle()
+  expect(statuses.at(-1)).toEqual({ pending: false, error: null })
+})
