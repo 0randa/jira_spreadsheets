@@ -3,8 +3,8 @@ import {
   EMPTY_FILTER,
   buildFilterJql,
   countActiveFields,
-} from '../src/filter/fields'
-import type { FilterState } from '../src/filter/types'
+} from '../src/components/filter/fields'
+import type { FilterState } from '../src/components/filter/types'
 
 test('nothing ticked gives an empty filter', () => {
   expect(buildFilterJql(EMPTY_FILTER)).toBe('')

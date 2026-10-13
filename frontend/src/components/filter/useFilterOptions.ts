@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getFilterOptions } from '../services/filter'
+import { getFilterOptions } from '../../services/filter'
 import { FIELD_CONFIG } from './fields'
 import type { FilterField, FilterOption } from './types'
 
