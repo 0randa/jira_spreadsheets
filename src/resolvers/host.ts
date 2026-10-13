@@ -1,4 +1,9 @@
 import type { Request } from "@forge/resolver";
+import type {
+  CountProjectIssuesResponse,
+  PingResponse,
+  ProjectContext,
+} from "../../shared/api";
 import { getProjectContext } from "../utils/context";
 import { countIssues } from "../clients/jira";
 
@@ -8,7 +13,7 @@ import { countIssues } from "../clients/jira";
  *
  * @returns { ok: true }
  */
-export const ping = () => ({ ok: true });
+export const ping = (): PingResponse => ({ ok: true });
 
 /**
  * Gets the current project and user for the frontend.
@@ -17,7 +22,8 @@ export const ping = () => ({ ok: true });
  * @param req the request forge passes in
  * @returns { projectId, projectKey, accountId }
  */
-export const getContext = (req: Request) => getProjectContext(req);
+export const getContext = (req: Request): ProjectContext =>
+  getProjectContext(req);
 
 /**
  * Checks that the backend can query Jira for the current project only.
@@ -27,7 +33,9 @@ export const getContext = (req: Request) => getProjectContext(req);
  * @param req the request forge passes in
  * @returns { count } the number of issues in the current project
  */
-export const countProjectIssues = async (req: Request) => {
+export const countProjectIssues = async (
+  req: Request,
+): Promise<CountProjectIssuesResponse> => {
   const { projectId } = getProjectContext(req);
   return { count: await countIssues(`project = ${projectId}`) };
 };
