@@ -78,9 +78,11 @@ repo/
 │   │   ├── jira.ts               # Jira REST API, runs as the viewing user
 │   │   └── jiraResponse.ts       # turns Jira's reply into a value or an error
 │   ├── db/                       # TODO: Forge SQL migrations
-│   ├── types/                    # TODO: shared contracts (Cell etc.)
 │   └── utils/
 │       └── context.ts            # current project + user from Forge context
+│
+├── shared/
+│   └── api.ts                    # request/reply types for invoke(), used by frontend AND backend
 │
 ├── test/                         # backend tests, mirrors src/
 │   └── clients/
@@ -126,10 +128,13 @@ frontend → invoke("name")
 ```
 
 - Only `repositories/` and `clients/` import `@forge/sql` or `@forge/api`. Everything above them is plain TypeScript, so it can be tested locally with fake data.
+- Request and reply types for every `invoke()` live in `shared/api.ts`. The frontend and backend both use `import type` from it, and nothing else goes in it.
 - Always get the project and user from `getProjectContext(req)` in `utils/context.ts`, never from the payload.
 - New resolver file: export its functions, then add it to `resolverModules` in `src/index.ts`. The export name is the name the frontend passes to `invoke()`.
 - Forge triggers do not go through `index.ts`. They need their own function in `manifest.yml` pointing at `triggers.ts`.
 - Relative imports have no extension (`"./resolvers/host"`); Forge's bundler resolves `.ts`.
+
+For a plain-English guide to the backend, with diagrams, see [`src/docs/`](src/docs/README.md). The frontend has one too: [`frontend/docs/`](frontend/docs/README.md).
 
 
 # 2. Getting Started
