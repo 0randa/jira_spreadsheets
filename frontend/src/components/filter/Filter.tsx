@@ -8,7 +8,7 @@ import {
 } from './fields'
 import type { FilterField, FilterOption, FilterState } from './types'
 import { useFilterOptions } from './useFilterOptions'
-import './FilterPopup.css'
+import './Filter.css'
 
 type Props = {
   value: FilterState
