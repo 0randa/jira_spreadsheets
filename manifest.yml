@@ -18,7 +18,23 @@ resources:
       port: 5173
 permissions:
   scopes:
+    # Existing Blank Workbook: Jira issue data, JQL searches and worklogs.
+    # Also covers Jira issue and worklog Forge events for Strategy A.
     - read:jira-work
+
+    # Existing Blank Workbook: Jira user lookup for the Assignee picker.
+    - read:jira-user
+
+    # Sprint Capacity Planning: find Jira Software boards for the current project.
+    - read:board-scope:jira-software
+    - read:project:jira
+
+    # Sprint Capacity Planning: list and read available Jira sprints.
+    - read:sprint:jira-software
+
+    # Sprint Capacity Planning: retrieve issues belonging to the selected sprint.
+    - read:issue-details:jira
+    - read:jql:jira
   content:
     styles:
       - 'unsafe-inline'
