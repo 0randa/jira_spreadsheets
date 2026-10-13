@@ -1,8 +1,6 @@
-export type RefreshCell = { ref: string; jql?: string; value?: unknown };
+import type { RefreshResult, RefreshSheetResponse } from "../../shared/api";
 
-export type RefreshResult =
-  | { cell: string; ok: true; count: number }
-  | { cell: string; ok: false; error: string };
+export type RefreshCell = { ref: string; jql?: string; value?: unknown };
 
 /**
  * Reruns every Jira-backed cell and returns the new counts.
@@ -14,7 +12,7 @@ export type RefreshResult =
 export const refreshCells = async (
   cells: RefreshCell[],
   runQuery: (jql: string) => Promise<number>,
-): Promise<{ results: RefreshResult[] }> => {
+): Promise<RefreshSheetResponse> => {
   // keep only the Jira-backed cells (the ones with a jql)
   const jiraCells = cells.filter(
     (cell): cell is RefreshCell & { jql: string } => Boolean(cell.jql),

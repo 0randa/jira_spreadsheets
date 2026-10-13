@@ -1,8 +1,9 @@
 import type {
   CellInput,
   GetSheetResponse,
+  SaveCellsRequest,
   SaveCellsResponse,
-} from '../sheet/types'
+} from '../../../shared/api'
 
 // @forge/bridge throws when it loads outside Jira, so load it lazily.
 // that way a missing bridge is a rejected promise the UI can show
@@ -15,8 +16,8 @@ export const getSheet = async () => {
 
 export const saveCells = async (sheetId: string, cells: CellInput[]) => {
   const invoke = await loadInvoke()
-  return invoke<{ sheetId: string; cells: CellInput[] }, SaveCellsResponse>(
-    'saveCells',
-    { sheetId, cells },
-  ) as Promise<SaveCellsResponse>
+  return invoke<SaveCellsRequest, SaveCellsResponse>('saveCells', {
+    sheetId,
+    cells,
+  }) as Promise<SaveCellsResponse>
 }
