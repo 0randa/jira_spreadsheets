@@ -1,6 +1,6 @@
 # Backend guide
 
-The backend (`src/`) runs on Atlassian's servers through **Forge**. It saves and loads spreadsheet cells, and asks Jira how many issues match a search. The page in Jira (the **frontend**, `frontend/`) can't reach the database or Jira's data itself, so it calls the backend by name with `invoke("getSheet")`. Frontend guide: [FRONTEND.md](FRONTEND.md).
+The backend (`src/`) runs on Atlassian's servers through **Forge**. It saves and loads spreadsheet cells, asks Jira how many issues match a search, and lists the choices for the filter builder (statuses, people, labels, …). The page in Jira (the **frontend**, `frontend/`) can't reach the database or Jira's data itself, so it calls the backend by name with `invoke("getSheet")`. Frontend guide: [FRONTEND.md](FRONTEND.md).
 
 ```mermaid
 flowchart LR
@@ -27,10 +27,10 @@ Everything else is plain TypeScript. Resolvers pass the real database and Jira f
 | Folder | Files | Job |
 |---|---|---|
 | `index.ts` | | Registers every export in `resolverModules`. **Export name = `invoke` name.** |
-| `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts` | Check the payload, get the project and user from context, call a service |
-| `services/` | `sheet.ts`, `query.ts`, `refresh.ts` | The logic |
+| `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Check the payload, get the project and user from context, call a service |
+| `services/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | The logic |
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL |
-| `clients/` | `jira.ts`, `jiraResponse.ts` | Jira's API, as the viewing user |
+| `clients/` | `jira.ts`, `jiraResponse.ts` | Jira's API, as the viewing user: counts, plus the raw lookups behind the filter (`filterLookups`) |
 | `utils/` | `context.ts` | `getProjectContext(req)` |
 | [`shared/api.ts`](shared/api.ts) | | Request and reply types for every `invoke`, shared with the frontend. Types only. |
 
@@ -46,6 +46,7 @@ Full shapes: [`shared/api.ts`](shared/api.ts) (the source of truth) or the Swagg
 | `saveCells` | `{ sheetId, cells: CellInput[] }`, changed cells only | `{ results }`, one per cell in order | wrong shape, > 5,200 cells, sheet not this project's (`Sheet not found.`) |
 | `runQuery` | `{ metric: "count", jql }`, filter only | `{ metric, value, approximate: true }` | unbalanced brackets or quotes, Jira rejects the JQL |
 | `countProjectIssues` | nothing | `{ count }` | Jira error |
+| `getFilterOptions` | `{ field, query? }`, `field` is one of `parent`, `assignee`, `status`, `type`, `labels`, `priority`, `reporter`, `component`, `fixVersion` | `{ options: [{ value, label, category? }] }` | unknown field, Jira error |
 | `refreshSheet` | nothing | `{ results: [{ cell: "A1", ok, count or error }] }`, one per saved JQL cell | Jira consent needed (the "Allow access" prompt). A bad search only fails its own cell. |
 
 ## Saving and loading (`resolvers/sheet.ts` → `services/sheet.ts`)
@@ -99,6 +100,27 @@ sequenceDiagram
 - All searches run at the same time, and one bad search only fails its own cell.
 - **Except Jira's "Allow access" error.** `refreshCells` rethrows anything `needsConsent` (in `clients/jira.ts`) flags, so Forge can still show the prompt. Anything that catches Jira errors must do the same.
 - It only sees saved cells, so a JQL cell still waiting in the frontend's save queue isn't refreshed yet.
+- **Counts aren't stored.** The frontend's Refresh button shows them in the grid (see [FRONTEND.md](FRONTEND.md)). Saving per-user counts is the job of `jira_cell_state`, which isn't built yet.
+
+## Filter options (`resolvers/filter.ts` → `services/filter.ts` → `clients/jira.ts`)
+
+Backs the frontend's filter builder (-25). It only **lists choices**. Turning the ticked choices into JQL happens in the frontend.
+
+| Field | Jira lookup | `value` (goes in the JQL) | `label` (shown) |
+|---|---|---|---|
+| `status` | `/project/{id}/statuses` | status name, each listed once | name, plus `category` (`new` / `indeterminate` / `done`) |
+| `type` | `/project/{id}/statuses` | work type name | name |
+| `labels` | `/label` (up to 1,000) | label | label |
+| `priority` | `/priority` | name | name |
+| `component`, `fixVersion` | `/project/{id}/components`, `/versions` | name | name |
+| `assignee`, `reporter` | `/user/assignable/search?project={key}&query=…` (up to 50) | `accountId` | display name. App and bot accounts are skipped. |
+| `parent` | JQL search for `hierarchyLevel >= 1` in the project, newest first (up to 50) | issue key | `KEY summary` |
+
+- **`query` is only used by** `assignee`, `reporter` and `parent`, which search as you type. The others load their whole list once.
+- **The parent search can't break out of its quotes.** `buildParentJql` keeps only letters and numbers from the search text, and locks it to the project like `runQuery`.
+- **An unexpected Jira reply gives no options,** not a crash. A Jira **error** is passed on as Jira's own message: `bodyFromResponse` in `jiraResponse.ts` now handles any JSON reply, not just counts.
+- **Same rules as counts:** asked as the viewer, and no `try/catch`, so the consent prompt still works.
+- `FILTER_FIELDS` (the runtime list of fields) lives in `services/filter.ts`, because `shared/api.ts` is types only.
 
 ## Database (`repositories/migrations.ts`)
 
@@ -120,6 +142,7 @@ sequenceDiagram
 3. **Every payload is checked** before it's used.
 4. **Jira is asked as the user**, not the app.
 5. **SQL uses `?` placeholders** (`bindParams`), so user text is never pasted into the query.
+6. **User text that goes into JQL is cleaned or checked:** `runQuery` filters must balance their brackets and quotes, and the parent search keeps only letters and numbers.
 
 ## Adding a backend function
 
@@ -170,3 +193,4 @@ So keep manifest changes rare and agreed with the team.
 - **Planned but not built:** `jira_cell_state` and `sheet_user_state` aren't used yet, and there's only one sheet per project.
 - **Clearing a cell deletes its whole row,** so once formatting exists, clearing will lose it too.
 - **`npm run test:backend` is broken.** Use `npx vitest run`.
+- **`src/mocks/refresh.ts` is dead code.** -29 deleted it, but a merge brought it back. Nothing imports it; delete it.
