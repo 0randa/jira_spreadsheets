@@ -12,6 +12,7 @@ import './App.css'
 import fontColour from './assets/font-colour.png'
 import { Popup } from '@atlaskit/popup/popup';
 import { token } from '@atlaskit/tokens';
+import { refreshSheet } from './services/host';
 import sum from './assets/sum.png'
 
 registerAllModules()
@@ -35,6 +36,28 @@ console.log(ChevronDownIcon)
 function App() {
   const [filter, setFilter] = useState(false)
   const [sumOpen, setSumOpen] = useState(false)
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [refreshMessage, setRefreshMessage] = useState('')
+
+  const handleRefresh = async () => {
+    if (isRefreshing) return;
+
+    setIsRefreshing(true);
+    setRefreshMessage('');
+
+    try {
+      const response = await refreshSheet();
+
+      console.log('Refresh results:', response.results);
+
+      setRefreshMessage('Refresh completed.');
+    } catch (error) {
+      console.error('Failed to refresh sheet:', error);
+      setRefreshMessage('Refresh failed. Please try again.');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
   
   return (
     <div className=''style={{ height: "100vh", backgroundColor: "#F8F8F8", border: "solid 1px #e5e5e5" }}>
@@ -105,8 +128,22 @@ function App() {
           )}
           placement="bottom-start"
         />
-      </div>
 
+        <Button
+          appearance="primary"
+          isDisabled={isRefreshing}
+          onClick={handleRefresh}
+        >
+          {isRefreshing ? 'Refreshing...' : 'Refresh'}
+        </Button>
+
+
+        {refreshMessage && (
+          <div role="status" style={{ padding: '4px 10px', fontSize: '12px' }}>
+            {refreshMessage}
+          </div>
+        )}
+        </div>
 
       <HotTable
         data={Array.from({ length: 40 }, () => Array(20).fill(''))}
@@ -121,6 +158,7 @@ function App() {
         }}
       />
     </div>
+
   )
 }
 
