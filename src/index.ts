@@ -7,9 +7,10 @@ import * as host from "./resolvers/host";
 import * as query from "./resolvers/query";
 import * as sheet from "./resolvers/sheet";
 import * as refresh from "./resolvers/refresh";
+import * as filter from "./resolvers/filter";
 
 // todo: when u create a new file, add it here like how I did with host
-const resolverModules = [host, query, sheet, refresh];
+const resolverModules = [host, query, sheet, refresh, filter];
 
 // creates an empty directory using the Forge Resolver class
 const resolver = new Resolver();
