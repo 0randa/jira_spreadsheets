@@ -37,7 +37,7 @@ Everything else is plain TypeScript. Resolvers pass the real database and Jira f
 
 ## API
 
-Full shapes: [`shared/api.ts`](shared/api.ts) (the source of truth) or the Swagger file [`src/docs/openapi.yaml`](src/docs/openapi.yaml). Never send the project or user. If a call fails, the `invoke` promise rejects. Forge may wrap the message, so don't match on exact text.
+Full shapes: [`shared/api.ts`](shared/api.ts) (the source of truth) or the Swagger file [`openapi.yaml`](openapi.yaml). Never send the project or user. If a call fails, the `invoke` promise rejects. Forge may wrap the message, so don't match on exact text.
 
 | Call | Send | Get back | Fails when |
 |---|---|---|---|
@@ -131,7 +131,7 @@ sequenceDiagram
    - declare its reply type, e.g. `Promise<GetSheetResponse>`.
 5. New file? Import it in `index.ts` and add it to `resolverModules`.
 6. Test the service with fakes in `test/services/`.
-7. Add the function to `src/docs/openapi.yaml`.
+7. Add the function to `openapi.yaml`.
 
 Triggers (things Jira starts, not the frontend) don't go through `index.ts`. They need their own entry in `manifest.yml`.
 
