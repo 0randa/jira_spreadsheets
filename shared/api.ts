@@ -94,3 +94,36 @@ export type RefreshResult =
 
 // invoke("refreshSheet")
 export type RefreshSheetResponse = { results: RefreshResult[] };
+
+// ---- filter options (src/resolvers/filter.ts) ----
+
+export type FilterField =
+  | "parent"
+  | "assignee"
+  | "status"
+  | "type"
+  | "labels"
+  | "priority"
+  | "reporter"
+  | "component"
+  | "fixVersion";
+
+export type FilterOption = {
+  // what goes in the JQL, e.g. a status name, an accountId or an issue key
+  value: string;
+  // what the user sees
+  label: string;
+  // statuses only: Jira's status category key (new, indeterminate, done)
+  category?: string;
+};
+
+// invoke("getFilterOptions", payload)
+export type GetFilterOptionsRequest = {
+  field: FilterField;
+  // search text, only used by the user and parent fields
+  query?: string;
+};
+
+export type GetFilterOptionsResponse = {
+  options: FilterOption[];
+};
