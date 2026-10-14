@@ -5,7 +5,7 @@ import 'handsontable/styles/ht-theme-main.min.css'
 import Button from '@atlaskit/button/default/button';
 import paste from './assets/paste.png'
 import copy from './assets/copy.png'
-import ChevronDownIcon from '@atlaskit/icon/core/chevron-down';
+// import ChevronDownIcon from '@atlaskit/icon/core/chevron-down';
 // import RefreshIcon from '@atlaskit/icon/core/refresh';
 import Select from '@atlaskit/select';
 import { useRef, useState, useEffect } from 'react';
@@ -17,8 +17,9 @@ import { refreshSheet, runQuery } from './services/host';
 import sum from './assets/sum.png'
 import { ROW_COUNT, COL_COUNT } from './sheet/types'
 import { useSheet } from './sheet/useSheet'
-import { EMPTY_FILTER } from './components/filter/fields'
+import { buildFilterJql, EMPTY_FILTER } from './components/filter/fields'
 import { FilterPopup } from './components/filter/Filter'
+import type { RunQueryResponse } from '../../shared/api'
 
 
 registerAllModules()
@@ -28,30 +29,94 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
   value: size,
 }));
 
-// const contentStyles = cssMap({
-//   root: {
-//     paddingInlineStart: token('space.200'),
-//     paddingInlineEnd: token('space.200'),
-//     paddingBlockStart: token('space.200'),
-//     paddingBlockEnd: token('space.200'),
-//   },
-// });
-
-console.log(ChevronDownIcon)
+type FilterResult =
+  | { state: 'loading' }
+  | { state: 'success'; result: RunQueryResponse }
+  | { state: 'error'; message: string }
+  | null
 
 function App() {
   const [filter, setFilter] = useState(EMPTY_FILTER)
+  const [filterResult, setFilterResult] = useState<FilterResult>(null)
+  const filterRequestRef = useRef(0)
+  const selectedCellRef = useRef<{ rowIdx: number; colIdx: number } | null>(null)
   const [sumOpen, setSumOpen] = useState(false)
   const sheet = useSheet()
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshMessage, setRefreshMessage] = useState('')
   const hotRef = useRef<any>(null);
-  const selectedCellRef = useRef<{ row: number; col: number } | null>(null)
   const [selectedCell, setSelectedCell] = useState<{
     row: number
     col: number
   } | null>(null)
 
+  const handleFilterChange = (next: typeof filter) => {
+    filterRequestRef.current += 1
+    setFilter(next)
+    setFilterResult(null)
+  }
+
+  const handleApplyFilter = async () => {
+    const selected = selectedCellRef.current
+    const hot = hotRef.current?.hotInstance
+
+    if (!selected) {
+      setFilterResult({
+        state: 'error',
+        message: 'Select a spreadsheet cell first.',
+      })
+      return
+    }
+
+    if (!hot) {
+      setFilterResult({
+        state: 'error',
+        message: 'Spreadsheet is not ready.',
+      })
+      return
+    }
+
+    const requestId = ++filterRequestRef.current
+    const jql = buildFilterJql(filter)
+
+    setFilterResult({ state: 'loading' })
+
+    try {
+      const result = await runQuery({
+        metric: 'count',
+        jql,
+      })
+
+      // Ignore stale results if the filter changed during execution.
+      if (filterRequestRef.current !== requestId) return
+
+      hot.setDataAtCell(
+        selected.rowIdx,
+        selected.colIdx,
+        String(result.value),
+        'jql-result',
+      )
+
+      sheet.enqueue([
+        {
+          rowIdx: selected.rowIdx,
+          colIdx: selected.colIdx,
+          kind: 'jql',
+          value: { jql, metric: 'count' },
+        },
+      ])
+
+      setFilterResult({ state: 'success', result })
+    } catch (error) {
+      if (filterRequestRef.current === requestId) {
+        setFilterResult({
+          state: 'error',
+          message:
+            error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
@@ -118,22 +183,24 @@ function App() {
       )
     }
 
-    const { row, col } = selected
+    const { rowIdx, colIdx } = selected
 
-    // Run the query before modifying the spreadsheet.
     const response = await runQuery({
       metric: 'count',
       jql,
     })
 
-    // Display the count without treating it as a manual edit.
-    hot.setDataAtCell(row, col, String(response.value), 'jql-result')
+    hot.setDataAtCell(
+      rowIdx,
+      colIdx,
+      String(response.value),
+      'jql-result',
+    )
 
-    // Persist the JQL query so the cell remains Jira-backed.
     sheet.enqueue([
       {
-        rowIdx: row,
-        colIdx: col,
+        rowIdx,
+        colIdx,
         kind: 'jql',
         value: { jql, metric: 'count' },
       },
@@ -205,8 +272,10 @@ function App() {
         {/* <Button isSelected={filter} appearance='subtle' onClick={() => setFilter(!filter)}>Filter</Button> */}
         <FilterPopup
           value={filter}
-          onChange={setFilter}
+          onChange={handleFilterChange}
           onRunJql={handleRunJql}
+          isApplying={filterResult?.state === 'loading'}
+          onApply={handleApplyFilter}
         />
 
         <Popup
@@ -243,6 +312,18 @@ function App() {
             {refreshMessage}
           </div>
         )}
+
+      {filterResult?.state === 'loading' && (
+        <div role='status' style={{ padding: '4px 10px', fontSize: '12px' }}>
+          Running filter…
+        </div>
+      )}
+
+      {filterResult?.state === 'error' && (
+        <div role='alert' style={{ padding: '4px 10px', fontSize: '12px', color: '#ae2e24' }}>
+          Couldn't apply filter: {filterResult.message}
+        </div>
+      )}
 
       {sheet.saveError && (
         <div className='saveError' role='alert'>
@@ -292,9 +373,12 @@ function App() {
           afterChange={sheet.onAfterChange}
           afterSelection={(row, col) => {
             if (row >= 0 && col >= 0) {
-              const selected = { row, col }
-              selectedCellRef.current = selected
-              setSelectedCell(selected)
+              selectedCellRef.current = {
+                rowIdx: row,
+                colIdx: col,
+              }
+
+              setSelectedCell({ row, col })
             }
           }}
         />

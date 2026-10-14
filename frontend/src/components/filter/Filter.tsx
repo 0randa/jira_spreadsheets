@@ -3,7 +3,6 @@ import Button from '@atlaskit/button/default/button'
 import {
   EXTRA_FIELDS,
   FIELD_CONFIG,
-  buildFilterJql,
   countActiveFields,
 } from './fields'
 import type { FilterField, FilterOption, FilterState } from './types'
@@ -19,6 +18,10 @@ type JqlTabProps = {
   onRunJql: (jql: string) => Promise<void>
 }
 
+type PopupProps = Props & JqlTabProps & {
+  isApplying: boolean
+  onApply: () => void
+}
 
 type Tab = 'basic' | 'jql'
 
@@ -331,6 +334,7 @@ const JqlTab = ({ onRunJql }: JqlTabProps) => {
       <div className="filterJqlActions">
         <Button
           appearance="primary"
+          type='button'
           onClick={handleRun}
           isDisabled={isRunning || !jql.trim()}
         >
@@ -345,31 +349,37 @@ const FilterPanel = ({
   value,
   onChange,
   onRunJql,
-}: Props & JqlTabProps) => {
+  onTabChange,
+}: Props &
+  JqlTabProps & {
+    onTabChange: (tab: Tab) => void
+  }) => {
   const [tab, setTab] = useState<Tab>('basic')
 
   return (
-    <div className='filterPanel'>
-      <div className='filterHeader'>
-        <div className='filterTabs' role='tablist'>
+    <div className="filterPanel">
+      <div className="filterHeader">
+        <div className="filterTabs" role="tablist">
           {(['basic', 'jql'] as const).map((item) => (
             <button
-              type='button'
-              role='tab'
+              type="button"
+              role="tab"
               key={item}
               aria-selected={tab === item}
               className={`filterTab${tab === item ? ' isActive' : ''}`}
-              onClick={() => setTab(item)}
+              onClick={() => {
+                setTab(item)
+                onTabChange(item)
+              }}
             >
               {item === 'basic' ? 'Basic' : 'JQL'}
             </button>
           ))}
         </div>
 
-        {/* shown to match Jira, saved filters aren't hooked up yet */}
-        <button type='button' className='filterSaved' disabled>
+        <button type="button" className="filterSaved" disabled>
           Saved filters
-          <Icon name='chevronDown' />
+          <Icon name="chevronDown" />
         </button>
       </div>
 
@@ -383,51 +393,56 @@ const FilterPanel = ({
 }
 
 /** The toolbar's Filter button and the Jira-style filter builder it opens. */
+/** The toolbar's Filter button and the Jira-style filter builder it opens. */
 export const FilterPopup = ({
   value,
   onChange,
   onRunJql,
-}: Props & JqlTabProps) => {
+  isApplying,
+  onApply,
+}: PopupProps) => {
   const [isOpen, setIsOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const count = countActiveFields(value)
+  const [activeTab, setActiveTab] = useState<'basic' | 'jql'>('basic')
 
-  // close on a click outside or Escape, like a Jira popup
   useEffect(() => {
     if (!isOpen) return
 
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false)
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setIsOpen(false)
+      }
     }
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setIsOpen(false)
     }
 
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
+
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [isOpen])
 
-  // not @atlaskit/popup: under StrictMode in the dev server (and so in
-  // forge tunnel) its content never shows up
   return (
-    <div className='filterRoot' ref={rootRef}>
+    <div className="filterRoot" ref={rootRef}>
       <Button
-        appearance='subtle'
+        appearance="subtle"
         aria-expanded={isOpen}
-        aria-haspopup='dialog'
+        aria-haspopup="dialog"
         isSelected={isOpen || count > 0}
         onClick={() => setIsOpen(!isOpen)}
       >
         Filter
-        {count > 0 && <span className='filterCount'>{count}</span>}
+        {count > 0 && <span className="filterCount">{count}</span>}
       </Button>
 
       {isOpen && (
-        <div className='filterPopup' role='dialog' aria-label='Filter'>
+        <div className="filterPopup" role="dialog" aria-label="Filter">
           <FilterPanel
             value={value}
             onChange={onChange}
@@ -435,7 +450,20 @@ export const FilterPopup = ({
               await onRunJql(jql)
               setIsOpen(false)
             }}
+            onTabChange={setActiveTab}
           />
+
+          {activeTab === 'basic' && (
+            <div className="filterFooter">
+              <Button
+                appearance="primary"
+                isDisabled={isApplying}
+                onClick={onApply}
+              >
+                {isApplying ? 'Applying…' : 'Apply'}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>
