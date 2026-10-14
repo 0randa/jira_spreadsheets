@@ -150,6 +150,7 @@ flowchart LR
   - fields are AND'd;
   - real values are quoted, with `"` and `\` escaped;
   - there's no `project = …`, because the backend adds that.
+- **Applying a filter:** Apply sends the generated JQL to `runQuery`; the backend scopes it to the current project and returns Jira's approximate matching issue count. On success, the count is written to the selected editable spreadsheet cell and saved; an error is shown below the toolbar if no editable cell is selected or the request fails.
 - **Who holds the state:** `App.tsx` keeps the `FilterState` (`EMPTY_FILTER` to start), and the popup changes it through `onChange`.
 - **Why it's not an Atlaskit `Popup`:** under strict mode in the dev server (and so in `forge tunnel`), that `Popup`'s content never showed up. `FilterPopup` closes on an outside click or Escape.
 - **Not built yet:**
@@ -206,7 +207,7 @@ Run `source ~/.nvm/nvm.sh && nvm use` (Node 24) from the repo root first.
 - **Not tried in real Jira yet.** That needs Jason's `forge install --upgrade` first.
 - **No "Saving…" indicator,** so edits made just before a refresh can be lost.
 - **JQL cells:** they show their search, not a count, until Refresh is pressed, and can't be created from the UI yet.
-- **The filter's JQL goes nowhere yet.** It's only shown on the JQL tab. Saved filters are disabled.
+- **The JQL tab is read-only,** and Saved filters are disabled.
 - **Filter choices reload each time a field is reopened,** because the cache is per open field (see Filter builder).
 - **Most toolbar buttons do nothing** besides Refresh and Filter.
 - **Formulas are plain text.**

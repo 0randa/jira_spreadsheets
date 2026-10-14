@@ -15,6 +15,11 @@ type Props = {
   onChange: (next: FilterState) => void
 }
 
+type PopupProps = Props & {
+  isApplying: boolean
+  onApply: () => void
+}
+
 type Tab = 'basic' | 'jql'
 
 // glyphs copied from @atlaskit/icon/core. its components can't be imported
@@ -315,7 +320,7 @@ const FilterPanel = ({ value, onChange }: Props) => {
 }
 
 /** The toolbar's Filter button and the Jira-style filter builder it opens. */
-export const FilterPopup = ({ value, onChange }: Props) => {
+export const FilterPopup = ({ value, onChange, isApplying, onApply }: PopupProps) => {
   const [isOpen, setIsOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const count = countActiveFields(value)
@@ -357,6 +362,15 @@ export const FilterPopup = ({ value, onChange }: Props) => {
       {isOpen && (
         <div className='filterPopup' role='dialog' aria-label='Filter'>
           <FilterPanel value={value} onChange={onChange} />
+          <div className='filterFooter'>
+            <Button
+              appearance='primary'
+              isDisabled={isApplying}
+              onClick={onApply}
+            >
+              {isApplying ? 'Applying…' : 'Apply'}
+            </Button>
+          </div>
         </div>
       )}
     </div>

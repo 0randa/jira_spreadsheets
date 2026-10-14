@@ -5,7 +5,7 @@ import 'handsontable/styles/ht-theme-main.min.css'
 import Button from '@atlaskit/button/default/button';
 import paste from './assets/paste.png'
 import copy from './assets/copy.png'
-import ChevronDownIcon from '@atlaskit/icon/core/chevron-down';
+// import ChevronDownIcon from '@atlaskit/icon/core/chevron-down';
 // import RefreshIcon from '@atlaskit/icon/core/refresh';
 import Select from '@atlaskit/select';
 import { useRef, useState } from 'react';
@@ -17,8 +17,10 @@ import { refreshSheet } from './services/host';
 import sum from './assets/sum.png'
 import { ROW_COUNT, COL_COUNT } from './sheet/types'
 import { useSheet } from './sheet/useSheet'
-import { EMPTY_FILTER } from './components/filter/fields'
+import { buildFilterJql, EMPTY_FILTER } from './components/filter/fields'
 import { FilterPopup } from './components/filter/Filter'
+import { runQuery } from './services/query'
+import type { RunQueryResponse } from '../../shared/api'
 
 
 registerAllModules()
@@ -28,25 +30,73 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
   value: size,
 }));
 
-// const contentStyles = cssMap({
-//   root: {
-//     paddingInlineStart: token('space.200'),
-//     paddingInlineEnd: token('space.200'),
-//     paddingBlockStart: token('space.200'),
-//     paddingBlockEnd: token('space.200'),
-//   },
-// });
-
-console.log(ChevronDownIcon)
+type FilterResult =
+  | { state: 'loading' }
+  | { state: 'success'; result: RunQueryResponse }
+  | { state: 'error'; message: string }
+  | null
 
 function App() {
   const [filter, setFilter] = useState(EMPTY_FILTER)
+  const [filterResult, setFilterResult] = useState<FilterResult>(null)
+  const filterRequestRef = useRef(0)
+  const selectedCellRef = useRef<{ rowIdx: number; colIdx: number } | null>(null)
   const [sumOpen, setSumOpen] = useState(false)
   const sheet = useSheet()
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshMessage, setRefreshMessage] = useState('')
   const hotRef = useRef<any>(null);
 
+  const handleFilterChange = (next: typeof filter) => {
+    filterRequestRef.current += 1
+    setFilter(next)
+    setFilterResult(null)
+  }
+
+  const handleApplyFilter = async () => {
+    const selectedCell = selectedCellRef.current
+    const hot = hotRef.current?.hotInstance
+
+    if (!selectedCell) {
+      setFilterResult({ state: 'error', message: 'Select a spreadsheet cell first.' })
+      return
+    }
+    if (!hot) {
+      setFilterResult({ state: 'error', message: 'Spreadsheet is not ready.' })
+      return
+    }
+    if (sheet.isJql(selectedCell.rowIdx, selectedCell.colIdx)) {
+      setFilterResult({ state: 'error', message: 'Select an editable cell, not a JQL cell.' })
+      return
+    }
+
+    const requestId = ++filterRequestRef.current
+    setFilterResult({ state: 'loading' })
+
+    try {
+      const result = await runQuery(buildFilterJql(filter))
+      if (filterRequestRef.current === requestId) {
+        hot.setDataAtCell(
+          selectedCell.rowIdx,
+          selectedCell.colIdx,
+          result.value,
+          'filter',
+        )
+        sheet.enqueue([{
+          rowIdx: selectedCell.rowIdx,
+          colIdx: selectedCell.colIdx,
+          kind: 'manual',
+          value: String(result.value),
+        }])
+        setFilterResult({ state: 'success', result })
+      }
+    } catch (error) {
+      if (filterRequestRef.current === requestId) {
+        const message = error instanceof Error ? error.message : String(error)
+        setFilterResult({ state: 'error', message })
+      }
+    }
+  }
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
@@ -155,7 +205,12 @@ function App() {
         </div>
 
         {/* <Button isSelected={filter} appearance='subtle' onClick={() => setFilter(!filter)}>Filter</Button> */}
-        <FilterPopup value={filter} onChange={setFilter} />
+        <FilterPopup
+          value={filter}
+          onChange={handleFilterChange}
+          isApplying={filterResult?.state === 'loading'}
+          onApply={handleApplyFilter}
+        />
 
         <Popup
           // shouldRenderToParent
@@ -191,6 +246,18 @@ function App() {
             {refreshMessage}
           </div>
         )}
+
+      {filterResult?.state === 'loading' && (
+        <div role='status' style={{ padding: '4px 10px', fontSize: '12px' }}>
+          Running filter…
+        </div>
+      )}
+
+      {filterResult?.state === 'error' && (
+        <div role='alert' style={{ padding: '4px 10px', fontSize: '12px', color: '#ae2e24' }}>
+          Couldn't apply filter: {filterResult.message}
+        </div>
+      )}
 
       {sheet.saveError && (
         <div className='saveError' role='alert'>
@@ -232,8 +299,9 @@ function App() {
           // jql cells stay read-only until -23 can edit them properly
           cells={(row, col) => ({ readOnly: sheet.isJql(row, col) })}
           afterChange={sheet.onAfterChange}
-          afterSelection={(row, col, row2, col2) => {
-            console.log('Selected:', row, col, 'to', row2, col2);
+          afterSelection={(row, col) => {
+            selectedCellRef.current =
+              row >= 0 && col >= 0 ? { rowIdx: row, colIdx: col } : null
           }}
         />
       )}
