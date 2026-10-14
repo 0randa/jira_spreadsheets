@@ -362,9 +362,7 @@ function App() {
           height={"100%"}
           colWidths={"120px"}
           licenseKey="non-commercial-and-evaluation"
-          // jql cells stay read-only until -23 can edit them properly
           cells={(row, col) => ({
-            readOnly: sheet.isJql(row, col),
             className:
               selectedCell?.row === row && selectedCell?.col === col
                 ? 'query-target-cell'
