@@ -15,6 +15,11 @@ type Props = {
   onChange: (next: FilterState) => void
 }
 
+type JqlTabProps = {
+  onRunJql: (jql: string) => Promise<void>
+}
+
+
 type Tab = 'basic' | 'jql'
 
 // glyphs copied from @atlaskit/icon/core. its components can't be imported
@@ -261,23 +266,86 @@ const BasicTab = ({ value, onChange }: Props) => {
   )
 }
 
-const JqlTab = ({ value }: { value: FilterState }) => {
-  const jql = buildFilterJql(value)
+
+const JqlTab = ({ onRunJql }: JqlTabProps) => {
+  const [jql, setJql] = useState('')
+  const [isRunning, setIsRunning] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleRun = async () => {
+    const query = jql.trim()
+
+    if (!query) {
+      setError('Enter a JQL query before running it.')
+      return
+    }
+
+    setIsRunning(true)
+    setError(null)
+
+    try {
+      await onRunJql(query)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'The query could not be run. Please try again.',
+      )
+    } finally {
+      setIsRunning(false)
+    }
+  }
 
   return (
-    <div className='filterJql'>
-      {jql ? (
-        <code>{jql}</code>
-      ) : (
-        <div className='filterMessage'>
-          Nothing is filtered yet. Pick some fields in Basic to see the JQL here.
+    <div className="filterJql">
+      <label className="filterJqlLabel" htmlFor="raw-jql">
+        JQL query
+      </label>
+
+      <textarea
+        id="raw-jql"
+        className="filterJqlEditor"
+        value={jql}
+        onChange={(event) => {
+          setJql(event.target.value)
+          if (error) setError(null)
+        }}
+        placeholder="e.g. project = MYPROJECT AND status = Done"
+        rows={5}
+        spellCheck={false}
+        disabled={isRunning}
+      />
+
+      {error && (
+        <div className="filterMessage" role="alert">
+          {error}
         </div>
       )}
+
+      {isRunning && (
+        <div className="filterMessage" role="status">
+          Running query…
+        </div>
+      )}
+
+      <div className="filterJqlActions">
+        <Button
+          appearance="primary"
+          onClick={handleRun}
+          isDisabled={isRunning || !jql.trim()}
+        >
+          {isRunning ? 'Running…' : 'Run query'}
+        </Button>
+      </div>
     </div>
   )
 }
 
-const FilterPanel = ({ value, onChange }: Props) => {
+const FilterPanel = ({
+  value,
+  onChange,
+  onRunJql,
+}: Props & JqlTabProps) => {
   const [tab, setTab] = useState<Tab>('basic')
 
   return (
@@ -308,14 +376,18 @@ const FilterPanel = ({ value, onChange }: Props) => {
       {tab === 'basic' ? (
         <BasicTab value={value} onChange={onChange} />
       ) : (
-        <JqlTab value={value} />
+        <JqlTab onRunJql={onRunJql} />
       )}
     </div>
   )
 }
 
 /** The toolbar's Filter button and the Jira-style filter builder it opens. */
-export const FilterPopup = ({ value, onChange }: Props) => {
+export const FilterPopup = ({
+  value,
+  onChange,
+  onRunJql,
+}: Props & JqlTabProps) => {
   const [isOpen, setIsOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const count = countActiveFields(value)
@@ -356,7 +428,14 @@ export const FilterPopup = ({ value, onChange }: Props) => {
 
       {isOpen && (
         <div className='filterPopup' role='dialog' aria-label='Filter'>
-          <FilterPanel value={value} onChange={onChange} />
+          <FilterPanel
+            value={value}
+            onChange={onChange}
+            onRunJql={async (jql) => {
+              await onRunJql(jql)
+              setIsOpen(false)
+            }}
+          />
         </div>
       )}
     </div>

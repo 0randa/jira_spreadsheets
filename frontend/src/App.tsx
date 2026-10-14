@@ -13,7 +13,7 @@ import './App.css'
 import fontColour from './assets/font-colour.png'
 import { Popup } from '@atlaskit/popup/popup';
 import { token } from '@atlaskit/tokens';
-import { refreshSheet } from './services/host';
+import { refreshSheet, runQuery } from './services/host';
 import sum from './assets/sum.png'
 import { ROW_COUNT, COL_COUNT } from './sheet/types'
 import { useSheet } from './sheet/useSheet'
@@ -46,6 +46,7 @@ function App() {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshMessage, setRefreshMessage] = useState('')
   const hotRef = useRef<any>(null);
+  const selectedCellRef = useRef<{ row: number; col: number } | null>(null)
 
 
   const handleRefresh = async () => {
@@ -91,6 +92,42 @@ function App() {
       setIsRefreshing(false);
     }
   };
+
+  const handleRunJql = async (jql: string) => {
+    const hot = hotRef.current?.hotInstance
+    const selected = selectedCellRef.current
+
+    if (!hot) {
+      throw new Error('The spreadsheet is not ready yet.')
+    }
+
+    if (!selected) {
+      throw new Error(
+        'Please select a destination cell in the spreadsheet before running your query.',
+      )
+    }
+
+    const { row, col } = selected
+
+    // Run the query before modifying the spreadsheet.
+    const response = await runQuery({
+      metric: 'count',
+      jql,
+    })
+
+    // Display the count without treating it as a manual edit.
+    hot.setDataAtCell(row, col, String(response.value), 'jql-result')
+
+    // Persist the JQL query so the cell remains Jira-backed.
+    sheet.enqueue([
+      {
+        rowIdx: row,
+        colIdx: col,
+        kind: 'jql',
+        value: { jql, metric: 'count' },
+      },
+    ])
+  }
   
   return (
     <div
@@ -155,7 +192,11 @@ function App() {
         </div>
 
         {/* <Button isSelected={filter} appearance='subtle' onClick={() => setFilter(!filter)}>Filter</Button> */}
-        <FilterPopup value={filter} onChange={setFilter} />
+        <FilterPopup
+          value={filter}
+          onChange={setFilter}
+          onRunJql={handleRunJql}
+        />
 
         <Popup
           // shouldRenderToParent
@@ -233,7 +274,9 @@ function App() {
           cells={(row, col) => ({ readOnly: sheet.isJql(row, col) })}
           afterChange={sheet.onAfterChange}
           afterSelection={(row, col, row2, col2) => {
-            console.log('Selected:', row, col, 'to', row2, col2);
+            if (row >= 0 && col >= 0) {
+              selectedCellRef.current = { row, col }
+            }
           }}
         />
       )}

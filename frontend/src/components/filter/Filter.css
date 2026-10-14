@@ -318,12 +318,6 @@
   background: #b3df72;
 }
 
-.filterJql {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
 .filterJql code {
   display: block;
   margin: 12px;
@@ -334,4 +328,49 @@
   font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.filterJql {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.filterJqlLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text, #172b4d);
+}
+
+.filterJqlEditor {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border, #8590a2);
+  border-radius: 4px;
+  background: var(--ds-surface, #ffffff);
+  color: var(--ds-text, #172b4d);
+  font: 13px/1.5 monospace;
+  resize: vertical;
+}
+
+.filterJqlEditor:focus {
+  outline: 2px solid var(--ds-border-focused, #388bff);
+  outline-offset: 1px;
+}
+
+.filterJqlEditor:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.filterJqlActions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
 }
