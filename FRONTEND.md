@@ -150,7 +150,7 @@ flowchart LR
   - fields are AND'd;
   - real values are quoted, with `"` and `\` escaped;
   - there's no `project = …`, because the backend adds that.
-- **Applying a filter:** Apply sends the generated JQL to `runQuery`; the backend scopes it to the current project and returns Jira's approximate matching issue count. The result or an error is shown below the toolbar.
+- **Applying a filter:** Apply sends the generated JQL to `runQuery`; the backend scopes it to the current project and returns Jira's approximate matching issue count. On success, the count is written to the selected editable spreadsheet cell and saved; an error is shown below the toolbar if no editable cell is selected or the request fails.
 - **Who holds the state:** `App.tsx` keeps the `FilterState` (`EMPTY_FILTER` to start), and the popup changes it through `onChange`.
 - **Why it's not an Atlaskit `Popup`:** under strict mode in the dev server (and so in `forge tunnel`), that `Popup`'s content never showed up. `FilterPopup` closes on an outside click or Escape.
 - **Not built yet:**
