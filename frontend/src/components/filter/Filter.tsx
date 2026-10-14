@@ -364,11 +364,17 @@ export const FilterPopup = ({ value, onChange, isApplying, onApply }: PopupProps
           <FilterPanel value={value} onChange={onChange} />
           <div className='filterFooter'>
             <Button
+              appearance='subtle'
+              onClick={() => setIsOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
               appearance='primary'
               isDisabled={isApplying}
               onClick={onApply}
             >
-              {isApplying ? 'Applying…' : 'Apply'}
+              {isApplying ? 'Saving...' : 'Save'}
             </Button>
           </div>
         </div>
