@@ -372,11 +372,6 @@
   outline-offset: 1px;
 }
 
-.filterJqlEditor:disabled {
-  opacity: 0.7;
-  cursor: wait;
-}
-
 .filterJqlActions {
   display: flex;
   justify-content: flex-end;

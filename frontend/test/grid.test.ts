@@ -14,8 +14,6 @@ const base = {
   updatedAt: '2026-10-13T00:00:00Z',
 }
 
-const noJql = () => false
-
 test('cellsToGrid always makes a 200 x 26 grid', () => {
   const { data } = cellsToGrid([])
   expect(data).toHaveLength(200)
@@ -53,14 +51,14 @@ test('cellsToGrid skips cells outside the grid', () => {
 
 test('changesToInputs saves typed values as manual text', () => {
   const changes: CellChange[] = [[0, 0, '', 'hi']]
-  expect(changesToInputs(changes, 'edit', noJql)).toEqual([
+  expect(changesToInputs(changes, 'edit')).toEqual([
     { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hi' },
   ])
 })
 
 test('changesToInputs turns numbers into text', () => {
   const changes: CellChange[] = [[1, 2, '', 7]]
-  expect(changesToInputs(changes, 'edit', noJql)).toEqual([
+  expect(changesToInputs(changes, 'edit')).toEqual([
     { rowIdx: 1, colIdx: 2, kind: 'manual', value: '7' },
   ])
 })
@@ -70,7 +68,7 @@ test('changesToInputs clears a cell for null and empty string', () => {
     [0, 0, 'a', null],
     [0, 1, 'b', ''],
   ]
-  expect(changesToInputs(changes, 'edit', noJql)).toEqual([
+  expect(changesToInputs(changes, 'edit')).toEqual([
     { rowIdx: 0, colIdx: 0, kind: 'empty', value: null },
     { rowIdx: 0, colIdx: 1, kind: 'empty', value: null },
   ])
@@ -81,7 +79,7 @@ test('changesToInputs skips cells that did not change', () => {
     [0, 0, 'same', 'same'],
     [0, 1, '', null],
   ]
-  expect(changesToInputs(changes, 'edit', noJql)).toEqual([])
+  expect(changesToInputs(changes, 'edit')).toEqual([])
 })
 
 test('changesToInputs sends a whole paste as one batch', () => {
@@ -90,24 +88,20 @@ test('changesToInputs sends a whole paste as one batch', () => {
     [0, 1, '', 'b'],
     [1, 0, '', 'c'],
   ]
-  expect(changesToInputs(changes, 'CopyPaste.paste', noJql)).toHaveLength(3)
+  expect(changesToInputs(changes, 'CopyPaste.paste')).toHaveLength(3)
 })
 
 test('changesToInputs ignores loads and non-user writes', () => {
   const changes: CellChange[] = [[0, 0, '', 'a']]
-  expect(changesToInputs(null, 'loadData', noJql)).toEqual([])
-  expect(changesToInputs(changes, 'loadData', noJql)).toEqual([])
-  expect(changesToInputs(changes, 'updateData', noJql)).toEqual([])
-  expect(changesToInputs(changes, 'jqlCount', noJql)).toEqual([])
+  expect(changesToInputs(null, 'loadData')).toEqual([])
+  expect(changesToInputs(changes, 'loadData')).toEqual([])
+  expect(changesToInputs(changes, 'updateData')).toEqual([])
+  expect(changesToInputs(changes, 'jqlCount')).toEqual([])
 })
 
-test('changesToInputs never saves over a jql cell', () => {
-  const changes: CellChange[] = [
-    [2, 3, 'JQL: status = Done', '53'],
-    [2, 4, '', 'ok'],
-  ]
-  const isJql = (row: number, col: number) => row === 2 && col === 3
-  expect(changesToInputs(changes, 'edit', isJql)).toEqual([
-    { rowIdx: 2, colIdx: 4, kind: 'manual', value: 'ok' },
+test('changesToInputs saves edits to JQL cells as manual text', () => {
+  const changes: CellChange[] = [[2, 3, '53', 'Updated value']]
+  expect(changesToInputs(changes, 'edit')).toEqual([
+    { rowIdx: 2, colIdx: 3, kind: 'manual', value: 'Updated value' },
   ])
 })

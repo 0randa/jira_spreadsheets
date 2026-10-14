@@ -59,12 +59,6 @@ export const useSheet = () => {
 
   const retrySave = useCallback(() => queueRef.current?.retry(), [])
 
-  const isJql = useCallback(
-    (rowIdx: number, colIdx: number) =>
-      jqlRef.current.has(cellKey(rowIdx, colIdx)),
-    [],
-  )
-
   // for -23/-29: save cells (incl. jql ones) through the same ordered queue
   const enqueue = useCallback((inputs: CellInput[]) => {
     for (const input of inputs) {
@@ -77,10 +71,9 @@ export const useSheet = () => {
 
   const onAfterChange = useCallback(
     (changes: CellChange[] | null, source: ChangeSource) => {
-      const inputs = changesToInputs(changes, source, isJql)
-      if (inputs.length > 0) queueRef.current?.enqueue(inputs)
+      enqueue(changesToInputs(changes, source))
     },
-    [isJql],
+    [enqueue],
   )
 
   return {
@@ -88,7 +81,6 @@ export const useSheet = () => {
     saveError,
     retryLoad,
     retrySave,
-    isJql,
     enqueue,
     onAfterChange,
   }

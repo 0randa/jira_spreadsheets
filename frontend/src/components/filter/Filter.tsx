@@ -316,7 +316,6 @@ const JqlTab = ({ onRunJql }: JqlTabProps) => {
         placeholder="e.g. project = MYPROJECT AND status = Done"
         rows={5}
         spellCheck={false}
-        disabled={isRunning}
       />
 
       {error && (
@@ -349,11 +348,7 @@ const FilterPanel = ({
   value,
   onChange,
   onRunJql,
-  onTabChange,
-}: Props &
-  JqlTabProps & {
-    onTabChange: (tab: Tab) => void
-  }) => {
+}: Props & JqlTabProps) => {
   const [tab, setTab] = useState<Tab>('basic')
 
   return (
@@ -367,10 +362,7 @@ const FilterPanel = ({
               key={item}
               aria-selected={tab === item}
               className={`filterTab${tab === item ? ' isActive' : ''}`}
-              onClick={() => {
-                setTab(item)
-                onTabChange(item)
-              }}
+              onClick={() => setTab(item)}
             >
               {item === 'basic' ? 'Basic' : 'JQL'}
             </button>
@@ -404,7 +396,6 @@ export const FilterPopup = ({
   const [isOpen, setIsOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const count = countActiveFields(value)
-  const [activeTab, setActiveTab] = useState<'basic' | 'jql'>('basic')
 
   useEffect(() => {
     if (!isOpen) return
@@ -443,7 +434,7 @@ export const FilterPopup = ({
 
       {isOpen && (
         <div className='filterPopup' role='dialog' aria-label='Filter'>
-          <FilterPanel value={value} onChange={onChange} />
+          <FilterPanel value={value} onChange={onChange} onRunJql={onRunJql} />
           <div className='filterFooter'>
             <Button
               appearance='subtle'

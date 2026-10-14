@@ -61,7 +61,6 @@ const isBlank = (value: unknown) =>
 export const changesToInputs = (
   changes: CellChange[] | null,
   source: ChangeSource | string,
-  isJql: (rowIdx: number, colIdx: number) => boolean,
 ): CellInput[] => {
   if (!changes || !USER_SOURCES.has(source)) return []
 
@@ -70,7 +69,6 @@ export const changesToInputs = (
   for (const [rowIdx, prop, oldValue, newValue] of changes) {
     if (typeof prop !== 'number') continue
     const colIdx = prop
-    if (isJql(rowIdx, colIdx)) continue
     if (oldValue === newValue || (isBlank(oldValue) && isBlank(newValue))) {
       continue
     }
