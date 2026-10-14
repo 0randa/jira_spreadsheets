@@ -8,7 +8,7 @@ import copy from './assets/copy.png'
 import ChevronDownIcon from '@atlaskit/icon/core/chevron-down';
 // import RefreshIcon from '@atlaskit/icon/core/refresh';
 import Select from '@atlaskit/select';
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import './App.css'
 import fontColour from './assets/font-colour.png'
 import { Popup } from '@atlaskit/popup/popup';
@@ -47,6 +47,10 @@ function App() {
   const [refreshMessage, setRefreshMessage] = useState('')
   const hotRef = useRef<any>(null);
   const selectedCellRef = useRef<{ row: number; col: number } | null>(null)
+  const [selectedCell, setSelectedCell] = useState<{
+    row: number
+    col: number
+  } | null>(null)
 
 
   const handleRefresh = async () => {
@@ -92,6 +96,13 @@ function App() {
       setIsRefreshing(false);
     }
   };
+
+  useEffect(() => {
+    if (sheet.load.state !== 'ready') return
+
+    // Recalculate saved JQL cells when the sheet loads.
+    void handleRefresh()
+  }, [sheet.load.state])
 
   const handleRunJql = async (jql: string) => {
     const hot = hotRef.current?.hotInstance
@@ -271,11 +282,19 @@ function App() {
           colWidths={"120px"}
           licenseKey="non-commercial-and-evaluation"
           // jql cells stay read-only until -23 can edit them properly
-          cells={(row, col) => ({ readOnly: sheet.isJql(row, col) })}
+          cells={(row, col) => ({
+            readOnly: sheet.isJql(row, col),
+            className:
+              selectedCell?.row === row && selectedCell?.col === col
+                ? 'query-target-cell'
+                : '',
+          })}
           afterChange={sheet.onAfterChange}
-          afterSelection={(row, col, row2, col2) => {
+          afterSelection={(row, col) => {
             if (row >= 0 && col >= 0) {
-              selectedCellRef.current = { row, col }
+              const selected = { row, col }
+              selectedCellRef.current = selected
+              setSelectedCell(selected)
             }
           }}
         />
