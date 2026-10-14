@@ -3,7 +3,6 @@ import Button from '@atlaskit/button/default/button'
 import {
   EXTRA_FIELDS,
   FIELD_CONFIG,
-  buildFilterJql,
   countActiveFields,
 } from './fields'
 import type { FilterField, FilterOption, FilterState } from './types'
@@ -15,7 +14,11 @@ type Props = {
   onChange: (next: FilterState) => void
 }
 
-type PopupProps = Props & {
+type JqlTabProps = {
+  onRunJql: (jql: string) => Promise<void>
+}
+
+type PopupProps = Props & JqlTabProps & {
   isApplying: boolean
   onApply: () => void
 }
@@ -266,97 +269,176 @@ const BasicTab = ({ value, onChange }: Props) => {
   )
 }
 
-const JqlTab = ({ value }: { value: FilterState }) => {
-  const jql = buildFilterJql(value)
+
+const JqlTab = ({ onRunJql }: JqlTabProps) => {
+  const [jql, setJql] = useState('')
+  const [isRunning, setIsRunning] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleRun = async () => {
+    const query = jql.trim()
+
+    if (!query) {
+      setError('Enter a JQL query before running it.')
+      return
+    }
+
+    setIsRunning(true)
+    setError(null)
+
+    try {
+      await onRunJql(query)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'The query could not be run. Please try again.',
+      )
+    } finally {
+      setIsRunning(false)
+    }
+  }
 
   return (
-    <div className='filterJql'>
-      {jql ? (
-        <code>{jql}</code>
-      ) : (
-        <div className='filterMessage'>
-          Nothing is filtered yet. Pick some fields in Basic to see the JQL here.
+    <div className="filterJql">
+      <label className="filterJqlLabel" htmlFor="raw-jql">
+        JQL query
+      </label>
+
+      <textarea
+        id="raw-jql"
+        className="filterJqlEditor"
+        value={jql}
+        onChange={(event) => {
+          setJql(event.target.value)
+          if (error) setError(null)
+        }}
+        placeholder="e.g. project = MYPROJECT AND status = Done"
+        rows={5}
+        spellCheck={false}
+        disabled={isRunning}
+      />
+
+      {error && (
+        <div className="filterMessage" role="alert">
+          {error}
         </div>
       )}
+
+      {isRunning && (
+        <div className="filterMessage" role="status">
+          Running query…
+        </div>
+      )}
+
+      <div className="filterJqlActions">
+        <Button
+          appearance="primary"
+          type='button'
+          onClick={handleRun}
+          isDisabled={isRunning || !jql.trim()}
+        >
+          {isRunning ? 'Running…' : 'Run query'}
+        </Button>
+      </div>
     </div>
   )
 }
 
-const FilterPanel = ({ value, onChange }: Props) => {
+const FilterPanel = ({
+  value,
+  onChange,
+  onRunJql,
+  onTabChange,
+}: Props &
+  JqlTabProps & {
+    onTabChange: (tab: Tab) => void
+  }) => {
   const [tab, setTab] = useState<Tab>('basic')
 
   return (
-    <div className='filterPanel'>
-      <div className='filterHeader'>
-        <div className='filterTabs' role='tablist'>
+    <div className="filterPanel">
+      <div className="filterHeader">
+        <div className="filterTabs" role="tablist">
           {(['basic', 'jql'] as const).map((item) => (
             <button
-              type='button'
-              role='tab'
+              type="button"
+              role="tab"
               key={item}
               aria-selected={tab === item}
               className={`filterTab${tab === item ? ' isActive' : ''}`}
-              onClick={() => setTab(item)}
+              onClick={() => {
+                setTab(item)
+                onTabChange(item)
+              }}
             >
               {item === 'basic' ? 'Basic' : 'JQL'}
             </button>
           ))}
         </div>
 
-        {/* shown to match Jira, saved filters aren't hooked up yet */}
-        <button type='button' className='filterSaved' disabled>
+        <button type="button" className="filterSaved" disabled>
           Saved filters
-          <Icon name='chevronDown' />
+          <Icon name="chevronDown" />
         </button>
       </div>
 
       {tab === 'basic' ? (
         <BasicTab value={value} onChange={onChange} />
       ) : (
-        <JqlTab value={value} />
+        <JqlTab onRunJql={onRunJql} />
       )}
     </div>
   )
 }
 
 /** The toolbar's Filter button and the Jira-style filter builder it opens. */
-export const FilterPopup = ({ value, onChange, isApplying, onApply }: PopupProps) => {
+/** The toolbar's Filter button and the Jira-style filter builder it opens. */
+export const FilterPopup = ({
+  value,
+  onChange,
+  onRunJql,
+  isApplying,
+  onApply,
+}: PopupProps) => {
   const [isOpen, setIsOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const count = countActiveFields(value)
+  const [activeTab, setActiveTab] = useState<'basic' | 'jql'>('basic')
 
-  // close on a click outside or Escape, like a Jira popup
   useEffect(() => {
     if (!isOpen) return
 
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false)
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setIsOpen(false)
+      }
     }
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setIsOpen(false)
     }
 
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
+
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [isOpen])
 
-  // not @atlaskit/popup: under StrictMode in the dev server (and so in
-  // forge tunnel) its content never shows up
   return (
-    <div className='filterRoot' ref={rootRef}>
+    <div className="filterRoot" ref={rootRef}>
       <Button
-        appearance='subtle'
+        appearance="subtle"
         aria-expanded={isOpen}
-        aria-haspopup='dialog'
+        aria-haspopup="dialog"
         isSelected={isOpen || count > 0}
         onClick={() => setIsOpen(!isOpen)}
       >
         Filter
-        {count > 0 && <span className='filterCount'>{count}</span>}
+        {count > 0 && <span className="filterCount">{count}</span>}
       </Button>
 
       {isOpen && (
