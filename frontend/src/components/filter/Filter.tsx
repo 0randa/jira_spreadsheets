@@ -442,28 +442,23 @@ export const FilterPopup = ({
       </Button>
 
       {isOpen && (
-        <div className="filterPopup" role="dialog" aria-label="Filter">
-          <FilterPanel
-            value={value}
-            onChange={onChange}
-            onRunJql={async (jql) => {
-              await onRunJql(jql)
-              setIsOpen(false)
-            }}
-            onTabChange={setActiveTab}
-          />
-
-          {activeTab === 'basic' && (
-            <div className="filterFooter">
-              <Button
-                appearance="primary"
-                isDisabled={isApplying}
-                onClick={onApply}
-              >
-                {isApplying ? 'Applying…' : 'Apply'}
-              </Button>
-            </div>
-          )}
+        <div className='filterPopup' role='dialog' aria-label='Filter'>
+          <FilterPanel value={value} onChange={onChange} />
+          <div className='filterFooter'>
+            <Button
+              appearance='subtle'
+              onClick={() => setIsOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              appearance='primary'
+              isDisabled={isApplying}
+              onClick={onApply}
+            >
+              {isApplying ? 'Saving...' : 'Save'}
+            </Button>
+          </div>
         </div>
       )}
     </div>

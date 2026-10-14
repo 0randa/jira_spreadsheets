@@ -28,6 +28,14 @@
   color: #292a2e;
 }
 
+.filterFooter {
+  display: flex;
+  gap: 5px;
+  justify-content: flex-end;
+  padding: 10px 12px;
+  border-top: 1px solid #dddee1;
+}
+
 .filterPanel button {
   font: inherit;
   letter-spacing: inherit;
