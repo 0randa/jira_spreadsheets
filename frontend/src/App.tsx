@@ -153,7 +153,8 @@ function App() {
         }
       }
 
-      setRefreshMessage('Refresh completed.');
+      // setRefreshMessage('Refresh completed.');
+      setRefreshMessage("");
     } catch (error) {
       console.error('Failed to refresh sheet:', error);
       setRefreshMessage('Refresh failed. Please try again.');
