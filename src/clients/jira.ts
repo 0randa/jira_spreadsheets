@@ -1,5 +1,6 @@
 import api, { NeedsAuthenticationError, route } from "@forge/api";
-import { countFromResponse } from "./jiraResponse";
+import type { Route } from "@forge/api";
+import { bodyFromResponse, countFromResponse } from "./jiraResponse";
 
 /**
  * Counts how many Jira issues match the user's search.
@@ -35,3 +36,43 @@ export const countIssues = async (jql: string): Promise<number> => {
  */
 export const needsConsent = (err: unknown): boolean =>
   err instanceof NeedsAuthenticationError;
+
+// same rules as countIssues: runs as the user, no try/catch
+const requestJson = async (path: Route, body?: unknown): Promise<unknown> => {
+  const res = await api.asUser().requestJira(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+  return bodyFromResponse(res.status, await res.json().catch(() => ({})));
+};
+
+/**
+ * The raw Jira lookups behind the filter's option lists.
+ * services/filter.ts turns each reply into options
+ */
+export const filterLookups = {
+  // every work type in the project, each with its statuses
+  projectStatuses: (projectId: string) =>
+    requestJson(route`/rest/api/3/project/${projectId}/statuses`),
+  labels: () => requestJson(route`/rest/api/3/label?maxResults=1000`),
+  priorities: () => requestJson(route`/rest/api/3/priority`),
+  components: (projectId: string) =>
+    requestJson(route`/rest/api/3/project/${projectId}/components`),
+  versions: (projectId: string) =>
+    requestJson(route`/rest/api/3/project/${projectId}/versions`),
+  assignableUsers: (projectKey: string, query: string) =>
+    requestJson(
+      route`/rest/api/3/user/assignable/search?project=${projectKey}&query=${query}&maxResults=50`,
+    ),
+  searchIssues: (jql: string) =>
+    requestJson(route`/rest/api/3/search/jql`, {
+      jql,
+      maxResults: 50,
+      fields: ["summary"],
+    }),
+};

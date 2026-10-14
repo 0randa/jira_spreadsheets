@@ -17,6 +17,9 @@ import { refreshSheet } from './services/host';
 import sum from './assets/sum.png'
 import { ROW_COUNT, COL_COUNT } from './sheet/types'
 import { useSheet } from './sheet/useSheet'
+import { EMPTY_FILTER } from './components/filter/fields'
+import { FilterPopup } from './components/filter/Filter'
+
 
 registerAllModules()
 
@@ -37,7 +40,7 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 console.log(ChevronDownIcon)
 
 function App() {
-  const [filter, setFilter] = useState(false)
+  const [filter, setFilter] = useState(EMPTY_FILTER)
   const [sumOpen, setSumOpen] = useState(false)
   const sheet = useSheet()
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -151,7 +154,8 @@ function App() {
           </Button>
         </div>
 
-        <Button isSelected={filter} appearance='subtle' onClick={() => setFilter(!filter)}>Filter</Button>
+        {/* <Button isSelected={filter} appearance='subtle' onClick={() => setFilter(!filter)}>Filter</Button> */}
+        <FilterPopup value={filter} onChange={setFilter} />
 
         <Popup
           // shouldRenderToParent

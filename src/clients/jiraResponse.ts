@@ -1,7 +1,21 @@
-type JiraCountBody = {
-  count?: number;
+type JiraErrorBody = {
   errorMessages?: string[];
   errors?: Record<string, string>;
+};
+
+type JiraCountBody = JiraErrorBody & {
+  count?: number;
+};
+
+const errorFromResponse = (status: number, body: JiraErrorBody): Error => {
+  const messages = [
+    ...(body.errorMessages ?? []),
+    ...Object.values(body.errors ?? {}),
+  ];
+
+  return new Error(
+    messages.length > 0 ? messages.join(" ") : `Jira returned ${status}`,
+  );
 };
 
 /**
@@ -21,12 +35,22 @@ export const countFromResponse = (
     return body.count;
   }
 
-  const messages = [
-    ...(body.errorMessages ?? []),
-    ...Object.values(body.errors ?? {}),
-  ];
+  throw errorFromResponse(status, body);
+};
 
-  throw new Error(
-    messages.length > 0 ? messages.join(" ") : `Jira returned ${status}`,
+/**
+ * Hands back Jira's json if the request worked.
+ *
+ * @param status the http status jira sent back
+ * @param body the json jira sent back
+ * @returns the body untouched
+ * @throws jira's own error msg so the frontend can show it
+ */
+export const bodyFromResponse = (status: number, body: unknown): unknown => {
+  if (status >= 200 && status < 300) return body;
+
+  throw errorFromResponse(
+    status,
+    typeof body === "object" && body !== null ? body : {},
   );
 };
