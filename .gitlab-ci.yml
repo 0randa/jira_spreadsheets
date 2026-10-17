@@ -1,21 +1,29 @@
 image: node:24-alpine
 
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+
 stages:
   - build
   - test
 
 build-job:
   stage: build
+
   script:
-    - echo "Installing denpendcies"
+    - echo "Installing dependencies"
     - npm ci
-    - echo "Building frontend"
+    - npm ci --prefix frontend
     - npm run build:frontend
-    - echo "Building backend"
     - npm run typecheck:backend
 
 lint:
   stage: test
+
   script:
     - cd frontend
     - echo "Installing dependencies"
@@ -23,15 +31,25 @@ lint:
     - echo "Running frontend lint"
     - npm run lint
 
-test:
+frontend-test:
   stage: test
-  script:
-    - echo "Installing dependencies"
+
+  before_script:
     - npm ci
-    - echo "Running backend test"
-    - npm run test:backend
-    - echo "Running frontend test"
+    - npm ci --prefix frontend
+
+  script:
+    - echo "Running frontend tests"
     - npm run test:frontend
+
+backend-test:
+  stage: test
+
+  script:
+  - echo "Installing dependencies"
+  - npm ci
+  - echo "Running backend test"
+  - npm run test:backend
 
 # deploy-prod:
 #   stage: deploy
