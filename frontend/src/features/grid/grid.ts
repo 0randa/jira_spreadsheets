@@ -1,6 +1,9 @@
+// Handsontable: types describing cell changes and their sources
 import type { CellChange, ChangeSource } from 'handsontable'
-import type { Cell, CellInput, JqlValue } from './types'
+
+// Local grid definitions: cell types, dimensions, and coordinate keys
 import { COL_COUNT, ROW_COUNT, cellKey } from './types'
+import type { Cell, CellInput, CellPosition, JqlValue } from './types'
 
 export type LoadedGrid = {
   data: string[][]
@@ -56,7 +59,7 @@ const isBlank = (value: unknown) =>
 
 /**
  * Turns one Handsontable afterChange batch into the cells to save.
- * jql cells are never saved from here, so a stray write can't wipe a query
+ * User edits replace a query cell with manual text; programmatic writes are ignored.
  */
 export const changesToInputs = (
   changes: CellChange[] | null,
@@ -81,4 +84,16 @@ export const changesToInputs = (
   }
 
   return inputs
+}
+
+/** Convert a spreadsheet address (A1, Z200, AA1) into zero-based coordinates. */
+export const cellReferenceToPosition = (reference: string): CellPosition | null => {
+  const match = /^([A-Z]+)([1-9]\d*)$/.exec(reference)
+  if (!match) return null
+
+  let column = 0
+  for (const char of match[1]) column = column * 26 + char.charCodeAt(0) - 64
+  const row = Number(match[2])
+  if (!Number.isSafeInteger(column) || !Number.isSafeInteger(row)) return null
+  return { rowIdx: row - 1, colIdx: column - 1 }
 }

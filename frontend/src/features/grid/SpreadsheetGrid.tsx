@@ -1,0 +1,66 @@
+// React and Handsontable: render the grid and expose a small imperative handle
+import { HotTable } from '@handsontable/react-wrapper'
+import type { HotTableRef } from '@handsontable/react-wrapper'
+import type { CellChange, ChangeSource } from 'handsontable'
+import { registerAllModules } from 'handsontable/registry'
+import { forwardRef, useImperativeHandle, useRef } from 'react'
+
+// Local grid definitions: dimensions, selection coordinates, and handle types
+import { COL_COUNT, ROW_COUNT } from './types'
+import type { CellPosition, SpreadsheetGridHandle } from './types'
+
+// Grid styles: preserve base CSS → theme CSS → local overrides
+import 'handsontable/styles/handsontable.min.css'
+import 'handsontable/styles/ht-theme-main.min.css'
+import './SpreadsheetGrid.css'
+
+registerAllModules()
+
+type Props = {
+  data: string[][]
+  selectedCell: CellPosition | null
+  onSelection: (position: CellPosition) => void
+  onChange: (changes: CellChange[] | null, source: ChangeSource) => void
+}
+
+export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
+  function SpreadsheetGrid({ data, selectedCell, onSelection, onChange }, ref) {
+    const hotRef = useRef<HotTableRef>(null)
+
+    useImperativeHandle(ref, () => ({
+      isReady: () => Boolean(hotRef.current?.hotInstance),
+      writeCell: ({ rowIdx, colIdx }, value, source) => {
+        const hot = hotRef.current?.hotInstance
+        if (!hot) throw new Error('Spreadsheet is not ready.')
+        hot.setDataAtCell(rowIdx, colIdx, value, source)
+      },
+    }), [])
+
+    return (
+      <HotTable
+        ref={hotRef}
+        className="spreadsheet-grid"
+        data={data}
+        minRows={ROW_COUNT}
+        maxRows={ROW_COUNT}
+        minCols={COL_COUNT}
+        maxCols={COL_COUNT}
+        rowHeaders
+        colHeaders
+        width="100%"
+        height="100%"
+        colWidths="120px"
+        licenseKey="non-commercial-and-evaluation"
+        cells={(row, col) => ({
+          className: selectedCell?.rowIdx === row && selectedCell?.colIdx === col
+            ? 'query-target-cell'
+            : '',
+        })}
+        afterChange={onChange}
+        afterSelection={(rowIdx, colIdx) => {
+          if (rowIdx >= 0 && colIdx >= 0) onSelection({ rowIdx, colIdx })
+        }}
+      />
+    )
+  },
+)

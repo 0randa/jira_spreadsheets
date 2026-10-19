@@ -1,7 +1,10 @@
+// Vitest: assertions for ordered saves and retry handling
 import { test, expect } from 'vitest'
-import { createSaveQueue } from '../src/sheet/saveQueue'
-import type { SaveStatus } from '../src/sheet/saveQueue'
-import type { CellInput, SaveCellsResponse } from '../src/sheet/types'
+
+// Frontend save logic and types: exercise the queue with controlled requests
+import { createSaveQueue } from '@/features/grid/saveQueue'
+import type { SaveStatus } from '@/features/grid/saveQueue'
+import type { CellInput, SaveCellsResponse } from '@/features/grid/types'
 
 const manual = (rowIdx: number, colIdx: number, value: string): CellInput => ({
   rowIdx,

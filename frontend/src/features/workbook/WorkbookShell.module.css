@@ -1,0 +1,21 @@
+.workbook {
+  height: 100vh;
+  background-color: #f8f8f8;
+  border: solid 1px #e5e5e5;
+}
+
+.sheetMessage {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.error {
+  color: #ae2e24;
+}

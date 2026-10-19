@@ -1,10 +1,13 @@
+// Vitest: assertions for Basic-filter query generation
 import { test, expect } from 'vitest'
+
+// Frontend filter logic and types: build JQL from selected criteria
 import {
   EMPTY_FILTER,
-  buildFilterJql,
   countActiveFields,
-} from '../src/components/filter/fields'
-import type { FilterState } from '../src/components/filter/types'
+} from '@/features/jira-query/fields'
+import { buildFilterJql } from '@/features/jira-query/jql'
+import type { FilterState } from '@/features/jira-query/types'
 
 test('nothing ticked gives an empty filter', () => {
   expect(buildFilterJql(EMPTY_FILTER)).toBe('')

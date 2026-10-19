@@ -326,18 +326,6 @@
   background: #b3df72;
 }
 
-.filterJql code {
-  display: block;
-  margin: 12px;
-  padding: 8px 12px;
-  border: 1px solid #dddee1;
-  border-radius: 4px;
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 13px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .filterJql {
   flex: 1;
   min-height: 0;
@@ -376,11 +364,4 @@
   display: flex;
   justify-content: flex-end;
   padding-top: 4px;
-}
-
-.filterFooter {
-  display: flex;
-  justify-content: flex-end;
-  padding: 10px 12px;
-  border-top: 1px solid #dddee1;
 }

@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+// React and Handsontable: manage sheet state and type grid change events
 import type { CellChange, ChangeSource } from 'handsontable'
-import { getSheet, saveCells } from '../services/sheet'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+// Frontend APIs and local logic: load cells, convert edits, and queue ordered saves
+import { saveCells } from '@/api/cells'
+import { getSheet } from '@/api/sheets'
 import { cellsToGrid, changesToInputs } from './grid'
 import { createSaveQueue } from './saveQueue'
 import type { SaveQueue } from './saveQueue'
-import type { CellInput, JqlValue } from './types'
 import { cellKey } from './types'
+import type { CellInput, JqlValue } from './types'
 
 type LoadState =
   | { state: 'loading' }
@@ -59,7 +63,7 @@ export const useSheet = () => {
 
   const retrySave = useCallback(() => queueRef.current?.retry(), [])
 
-  // for -23/-29: save cells (incl. jql ones) through the same ordered queue
+  // Explicit query writes and user edits share the same ordered save queue.
   const enqueue = useCallback((inputs: CellInput[]) => {
     for (const input of inputs) {
       const key = cellKey(input.rowIdx, input.colIdx)
