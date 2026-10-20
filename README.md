@@ -40,20 +40,17 @@ repo/
 │   │   ├── favicon.svg
 │   │   └── icons.svg
 │   ├── src/
-│   │   ├── App.css
-│   │   ├── App.tsx
-│   │   ├── index.css
-│   │   ├── main.tsx
-│   │   │
-│   │   ├── components/           # TODO: reusable UI pieces
-│   │   ├── features/             # TODO: feature-specific code
-│   │   │   ├── spreadsheet/      # TODO
-│   │   │   ├── jql/              # TODO
-│   │   │   ├── export/           # TODO
-│   │   │   └── refresh/          # TODO
-│   │   ├── hooks/                # TODO
-│   │   ├── services/             # TODO: calls Forge bridge / resolvers
-│   │   └── types/                # TODO
+│   │   ├── main.tsx              # React entry point
+│   │   ├── app/                  # App composition and error boundary
+│   │   ├── api/                  # Typed Forge Bridge calls
+│   │   ├── features/
+│   │   │   ├── workbook/         # Current single-sheet screen and status
+│   │   │   ├── grid/             # Handsontable, load/save, refresh
+│   │   │   ├── toolbar/          # Existing toolbar controls
+│   │   │   └── jira-query/       # Basic/raw JQL interface and logic
+│   │   ├── styles/               # Global styles
+│   │   └── assets/               # Toolbar images
+│   ├── test/                     # Frontend Vitest tests
 │   │
 │   ├── tsconfig.app.json
 │   ├── tsconfig.json
@@ -174,7 +171,11 @@ Plain-English guides with diagrams: [BACKEND.md](BACKEND.md) and [FRONTEND.md](F
    - Root `package.json` scripts:
      - `install:all` → `npm ci && npm ci --prefix frontend`
      - `build:frontend` → `npm run build --prefix frontend`
-     - `test:backend` → `tsx --test "test/**/*.test.ts"`
+     - `build` → `npm run build:frontend`
+     - `lint` → `npm run lint --prefix frontend`
+     - `test` → backend and frontend Vitest suites
+     - `test:backend` → `vitest run test --exclude 'frontend/**'`
+     - `test:frontend` → `vitest run frontend/test`
      - `typecheck:backend` → `tsc --noEmit -p tsconfig.json`
 
 5. Build the frontend
@@ -355,7 +356,7 @@ Do not work directly on `main`.
         - terminal 2 from repo root: forge tunnel
     - open the Spreadsheets page on one-atlas-qjml and test the changes
   - validate before committing:
-    - frontend: `npm run lint`, `npm run test`, `npm run build`
+    - from repository root: `npm run lint`, `npm test`, `npm run build`, `npm run typecheck:backend`
     - Forge: `forge lint`
     - deploy to Jira (when needed): `forge deploy`
   - review changes:
@@ -443,50 +444,6 @@ Branch: `setup/initial-forge-app`
   - [ ] Run `npm run test`
   - [ ] Add Forge validation / deployment step if appropriate
   - [ ] Document required CI secrets
-
-## Sprint 1
-
-- Frontend
-
-  - [ ] Setup Atlassian Design System / Atlaskit for Jira-style controls
-  - [ ] TODO: Handsontable capability spike
-  - [ ] TODO: define Sprint 1 frontend implementation checklist
-
-- Backend
-
-  - [ ] TODO: define Sprint 1 backend implementation checklist
-
-- Integration
-
-  - [ ] TODO: define Sprint 1 frontend / backend integration checklist
-
-## Sprint 2
-
-- Frontend
-
-  - [ ] TODO
-
-- Backend
-
-  - [ ] TODO
-
-- Integration
-
-  - [ ] TODO
-
-## Sprint 3
-
-- Frontend
-
-  - [ ] TODO
-
-- Backend
-
-  - [ ] TODO
-
-- Integration
-
-  - [ ] TODO
 
 # 6. Contributors
 

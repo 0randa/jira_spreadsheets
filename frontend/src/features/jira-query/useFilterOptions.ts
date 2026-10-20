@@ -1,5 +1,8 @@
+// React: manage option requests, cached results, and retries
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getFilterOptions } from '../../services/filter'
+
+// Frontend API and local definitions: fetch choices using each field's search rules
+import { getFilterOptions } from '@/api/filters'
 import { FIELD_CONFIG } from './fields'
 import type { FilterField, FilterOption } from './types'
 
@@ -17,7 +20,7 @@ const SEARCH_DELAY_MS = 250
 
 /**
  * Loads the choices for the field that's open.
- * each list is fetched once and kept for as long as the filter is open
+ * Cached per mounted field: changing fields creates a fresh options hook.
  */
 export const useFilterOptions = (field: FilterField | null, search: string) => {
   const cache = useRef(new Map<string, FilterOption[]>())

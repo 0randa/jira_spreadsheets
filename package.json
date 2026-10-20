@@ -9,10 +9,13 @@
     "install:all": "npm ci && npm ci --prefix frontend",
     "build:frontend": "npm run build --prefix frontend",
     "test": "npm run test:backend && npm run test:frontend",
-    "test:backend": "node --import tsx --test test/**/*.test.ts",
+    "test:backend": "vitest run test --exclude 'frontend/**'",
     "test:frontend": "vitest run frontend/test",
     "typecheck:backend": "tsc --noEmit -p tsconfig.json",
-    "vitest": "vitest"
+    "typecheck:frontend": "npm run typecheck --prefix frontend",
+    "vitest": "vitest",
+    "build": "npm run build:frontend",
+    "lint": "npm run lint --prefix frontend"
   },
   "devDependencies": {
     "@types/node": "^24.19.1",

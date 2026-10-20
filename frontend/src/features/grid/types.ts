@@ -9,10 +9,20 @@ export type {
   JqlCellValue as JqlValue,
   SaveCellResult,
   SaveCellsResponse,
-} from '../../../shared/api'
+} from '../../../../shared/api'
 
 // must match ROW_COUNT / COL_COUNT in src/services/sheet.ts
 export const ROW_COUNT = 200
 export const COL_COUNT = 26
 
 export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
+
+export type CellPosition = { rowIdx: number; colIdx: number }
+
+export type GridWriteSource = 'jql-result' | 'refresh'
+
+/** The only imperative grid operations exposed outside the Handsontable wrapper. */
+export type SpreadsheetGridHandle = {
+  isReady: () => boolean
+  writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
+}

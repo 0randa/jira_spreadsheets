@@ -1,5 +1,6 @@
-import type { CellInput, SaveCellsResponse } from './types'
+// Local grid definitions: queued cell writes, save responses, and coordinate keys
 import { cellKey } from './types'
+import type { CellInput, SaveCellsResponse } from './types'
 
 export type SaveStatus = { pending: boolean; error: string | null }
 
