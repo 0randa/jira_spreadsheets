@@ -8,52 +8,14 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
 
 stages:
-  - build
-  - lint
-  - test
+  - validate
 
-build-job:
-  stage: build
-
-  script:
-    - echo "Installing dependencies"
-    - npm ci
-    - npm ci --prefix frontend
-    - npm run build:frontend
-    - npm run typecheck:backend
-
-lint:
-  stage: lint
-
-  script:
-    - cd frontend
-    - echo "Installing dependencies"
-    - npm ci
-    - echo "Running frontend lint"
-    - npm run lint
-
-frontend-test:
-  stage: test
-
+validate:
+  stage: validate
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
   before_script:
-    - npm ci
-    - npm ci --prefix frontend
-
+    - npm run install:all
   script:
-    - echo "Running frontend tests"
-    - npm run test:frontend
-
-backend-test:
-  stage: test
-
-  script:
-  - echo "Installing dependencies"
-  - npm ci
-  - echo "Running backend test"
-  - npm run test:backend
-
-# deploy-prod:
-#   stage: deploy
-#   script:
-#     - echo "This job deploys something from the $CI_COMMIT_BRANCH branch."
-#   environment: production
+    - npm run validate

@@ -15,7 +15,9 @@
     "typecheck:frontend": "npm run typecheck --prefix frontend",
     "vitest": "vitest",
     "build": "npm run build:frontend",
-    "lint": "npm run lint --prefix frontend"
+    "lint": "npm run lint --prefix frontend",
+    "validate": "npm run lint && npm run typecheck:backend && npm test && npm run build",
+    "validate:forge": "npm run validate && forge lint"
   },
   "devDependencies": {
     "@types/node": "^24.19.1",

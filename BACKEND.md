@@ -2,6 +2,8 @@
 
 The backend (`src/`) runs on Atlassian's servers through **Forge**. It saves and loads spreadsheet cells, asks Jira how many issues match a search, and lists the choices for the filter builder (statuses, people, labels, …). The page in Jira (the **frontend**, `frontend/`) can't reach the database or Jira's data itself, so it calls the backend by name with `invoke("getSheet")`. Frontend guide: [FRONTEND.md](FRONTEND.md).
 
+Setup, command references, validation, Docker, Git, and deployment workflows live in [README.md](README.md).
+
 ```mermaid
 flowchart LR
     F["Frontend<br/>invoke('getSheet')"] --> I["src/index.ts"]
@@ -160,29 +162,9 @@ Backs the frontend's filter builder (-25). It only **lists choices**. Turning th
 
 Triggers (things Jira starts, not the frontend) don't go through `index.ts`. They need their own entry in `manifest.yml`.
 
-## Commands
+## Tests and operational reference
 
-Run `source ~/.nvm/nvm.sh && nvm use` first. Node 24 matches the Forge runtime.
-
-| What | Command |
-|---|---|
-| Tests | `npx vitest run` (`npm run test:backend` is **broken**: it uses Node's own test runner) |
-| Types | `npm run typecheck:backend` |
-| Manifest check | `forge lint` |
-| Deploy | `forge deploy -e <you>-dev` |
-| Live in Jira | `forge tunnel`. Backend logs show in that terminal. |
-| Deployed logs | `forge logs -e <you>-dev` |
-
-**Deploy vs install upgrade.** Code-only changes just need `forge deploy`. Adding permissions or the database to `manifest.yml` creates a new **major version**:
-- `forge lint` says so;
-- the deploy needs `--approve MAJOR_VERSION_RULE`;
-- a **site admin** (Jason) must then upgrade each environment:
-
-```bash
-forge install --upgrade --site one-atlas-qjml.atlassian.net --product Jira -e <env>
-```
-
-So keep manifest changes rare and agreed with the team.
+Backend tests use Vitest, with service fakes and Jira-response fixtures. See the README for commands and test commands.
 
 ## Known gaps
 
@@ -192,5 +174,4 @@ So keep manifest changes rare and agreed with the team.
 - **Formulas can't be saved.**
 - **Planned but not built:** `jira_cell_state` and `sheet_user_state` aren't used yet, and there's only one sheet per project.
 - **Clearing a cell deletes its whole row,** so once formatting exists, clearing will lose it too.
-- **`npm run test:backend` is broken.** Use `npx vitest run`.
 - **`src/mocks/refresh.ts` is dead code.** -29 deleted it, but a merge brought it back. Nothing imports it; delete it.
