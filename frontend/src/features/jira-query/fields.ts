@@ -1,3 +1,4 @@
+// Local frontend types: field configuration, options, and filter selections
 import type { FilterField, FilterOption, FilterState } from './types'
 
 type FieldConfig = {
@@ -58,31 +59,6 @@ export const EXTRA_FIELDS: FilterField[] = [
 
 export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {} }
 
-const quote = (value: string) =>
-  `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
-
-const isPinned = (field: FilterField, value: string) =>
-  FIELD_CONFIG[field].pinned.some((option) => option.value === value)
-
 /** How many fields have something ticked, shown on the Filter button. */
 export const countActiveFields = ({ fields, selected }: FilterState) =>
   fields.filter((field) => (selected[field]?.length ?? 0) > 0).length
-
-/**
- * Turns what's ticked into a JQL filter, e.g.
- * assignee IN (currentUser(), EMPTY) AND status IN ("To Do").
- * choices in one field are OR'd, fields are AND'd. '' when nothing is ticked.
- * no project clause, the backend adds that
- */
-export const buildFilterJql = ({ fields, selected }: FilterState): string =>
-  fields
-    .flatMap((field) => {
-      const options = selected[field] ?? []
-      if (options.length === 0) return []
-
-      const values = options.map(({ value }) =>
-        isPinned(field, value) ? value : quote(value),
-      )
-      return [`${field} IN (${values.join(', ')})`]
-    })
-    .join(' AND ')

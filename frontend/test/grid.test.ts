@@ -1,7 +1,10 @@
-import { test, expect } from 'vitest'
+// Handsontable and Vitest: change-event types and conversion assertions
 import type { CellChange } from 'handsontable'
-import { cellsToGrid, changesToInputs } from '../src/sheet/grid'
-import type { Cell } from '../src/sheet/types'
+import { test, expect } from 'vitest'
+
+// Frontend grid logic: convert stored cells, edits, and spreadsheet coordinates
+import { cellsToGrid, changesToInputs, cellReferenceToPosition } from '@/features/grid/grid'
+import type { Cell } from '@/features/grid/types'
 
 const base = {
   sheetId: 's1',
@@ -104,4 +107,25 @@ test('changesToInputs saves edits to JQL cells as manual text', () => {
   expect(changesToInputs(changes, 'edit')).toEqual([
     { rowIdx: 2, colIdx: 3, kind: 'manual', value: 'Updated value' },
   ])
+})
+
+test.each([
+  ['A1', 0, 0],
+  ['Z200', 199, 25],
+  ['AA1', 0, 26],
+  ['AZ12', 11, 51],
+  ['BA2', 1, 52],
+])('refresh reference %s maps to row %i, column %i', (reference, rowIdx, colIdx) => {
+  expect(cellReferenceToPosition(reference)).toEqual({ rowIdx, colIdx })
+})
+
+test.each(['', 'A0', 'A-1', '1A', 'a1', 'A1extra', ' A1', 'A1.5', 'A999999999999999999']) (
+  'ignores malformed refresh reference %s',
+  (reference) => expect(cellReferenceToPosition(reference)).toBeNull(),
+)
+
+test.each(['jql-result', 'refresh'])('%s display writes never overwrite saved query definitions', (source) => {
+  const changes: CellChange[] = [[0, 0, 'JQL: status = Done', 7]]
+  expect(changesToInputs(changes, source)).toEqual([])
+  expect(changesToInputs([[0, 0, 7, '#ERROR: Invalid query']], source)).toEqual([])
 })
