@@ -1,0 +1,25 @@
+services:
+  dev:
+    build:
+      context: .
+      args:
+        DEV_UID: ${DEV_UID:-1000}
+        DEV_GID: ${DEV_GID:-1000}
+    init: true
+    working_dir: /workspace
+    stop_grace_period: 15s
+    ports:
+      - "127.0.0.1:5173:5173"
+    # Empty credentials are valid for installation and one-off code checks.
+    environment:
+      FORGE_EMAIL: ${FORGE_EMAIL:-}
+      FORGE_API_TOKEN: ${FORGE_API_TOKEN:-}
+      FORGE_ENVIRONMENT: ${FORGE_ENVIRONMENT:-}
+    volumes:
+      - .:/workspace
+      - root_dependencies:/workspace/node_modules
+      - frontend_dependencies:/workspace/frontend/node_modules
+
+volumes:
+  root_dependencies:
+  frontend_dependencies:

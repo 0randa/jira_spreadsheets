@@ -7,7 +7,7 @@ A Jira Forge app that adds a spreadsheet interface inside a Jira project.
 - Persistence: Forge SQL
 - Jira integration: Forge resolvers + Jira APIs
 
-> `npm run validate` and `npm run validate:forge` are implemented, and GitLab CI is configured to run code validation. Docker and CI/CD deployment are not implemented yet. Until Docker is implemented, use the Current Development Workflow. GitLab pipeline execution and merge enforcement still need verification on the server.
+> `npm run validate`, `npm run validate:forge`, and Docker development support are implemented. Use Section 4 for host tools or Section 5 for Docker. CI/CD deployment remains unimplemented. GitLab pipeline execution and merge enforcement still need verification on the server; Docker verification status is recorded in Section 5.
 
 ## Table of Contents
 
@@ -191,7 +191,7 @@ Use this once when setting up the project without Docker.
 
 # 4. Current Development Workflow
 
-Use this full workflow until Docker is implemented.
+Use this full workflow when developing with host tools. Section 5 provides the Docker equivalent.
 
 - `main` branch
   - `git switch main`
@@ -346,11 +346,25 @@ Use this full workflow until Docker is implemented.
 
 # 5. Docker Development Workflow
 
-> Docker is not implemented yet. Once implemented, this section should be enough for a teammate to develop without using Section 4.
+> One `dev` container runs Node 24, npm, Forge CLI 14.2.0, Vite, and the Forge tunnel. Jira and Forge SQL remain hosted by Atlassian. Live Jira/tunnel verification requires your private credentials and an already-installed personal development environment.
+
+`Dockerfile` uses `node:24-bookworm-slim` on your machine's native architecture. `compose.yaml` bind-mounts the current working tree and keeps Linux dependencies in separate named volumes for root and frontend `node_modules`. Host dependencies are not used inside the container. The container runs as a non-root user; its image contains no app source or credentials. Forge usage analytics are disabled in the container to avoid an interactive startup prompt.
+
+The default command runs `docker/start-dev.mjs`, which checks dependencies/settings, waits up to 30 seconds for Vite, then starts the personal Forge tunnel. Both processes stream logs to Terminal 1. If either exits unexpectedly, development stops with a failure status. Ctrl+C or Compose shutdown stops both process groups. One-off commands override this default, so installing dependencies and running code checks do not start Vite or Forge.
+
+Vite listens on `0.0.0.0` inside the container, with host access limited to `http://127.0.0.1:5173`. The existing Vite configuration and application behaviour are unchanged. Ordinary source edits are visible through the bind mount. Docker can stay running during commits and pushes; stop it before switching branches or integrating substantial file changes.
 
 ## Docker First-Time Setup
 
-Do this once. Stay on `main` until setup is complete.
+Do this once. Use `main` after the Docker changes are merged; before then, check out `chore/setup-docker` to test this setup. Do not switch to a revision without the Docker files and expect these commands to work.
+
+- prerequisites
+  - install Git and Docker Desktop on macOS/Windows, or Docker Engine with the Compose plugin on Linux; start Docker before running container commands
+  - no host Node, npm, or Forge CLI installation is required for this workflow
+  - Windows: enable Docker Desktop's WSL2 integration, clone inside the WSL2 Linux filesystem (for example `~/projects`, not `/mnt/c`), and edit using a WSL-connected editor so file watching works
+  - Linux/WSL2: run `id -u` and `id -g`, then set `DEV_UID` and `DEV_GID` in `.env` to those nonzero IDs before building; macOS Docker Desktop can keep the defaults
+  - obtain Jira site access, Forge contributor/deployment access, and your personal development environment from the maintainer
+  - dependencies require registry access; live Forge commands additionally need Atlassian/Cloudflare network access
 
 - **Terminal 2 — host, repository root**
   - clone/update `main`:
@@ -369,7 +383,9 @@ Do this once. Stay on `main` until setup is complete.
       - Andy → `andy-dev`
       - others → `<name>-dev`
     - never commit `.env`
-    - `FORGE_ENVIRONMENT` is a proposed project startup setting for the tunnel, not a Forge CLI default; use explicit `-e` targets for deployment and installation commands
+    - `FORGE_ENVIRONMENT` is the startup helper's tunnel target, not a Forge CLI default; use explicit `-e` targets for deployment and installation commands
+    - use personal credentials through environment variables, not `forge login` or a copied host keychain inside Docker
+    - `.env` is Git-ignored and excluded from image builds; never share its contents or a resolved Compose configuration containing tokens
   - build Docker:
     - `docker compose build`
   - install dependencies:
@@ -384,9 +400,10 @@ Do this once. Stay on `main` until setup is complete.
   - if your personal environment is not installed on `one-atlas-qjml`:
     - site admin installs it once
   - when setup is complete:
-    - stay on `main`
-    - `git pull`
+    - remain on your setup revision; use updated `main` once these changes are merged
     - continue to the task workflow below
+
+For credential-free setup and marking, omit `.env` entirely (or leave the Forge fields empty), then run `docker compose build`, `docker compose run --rm dev npm run install:all`, and `docker compose run --rm dev npm run validate`. Linux users with non-default IDs can set only `DEV_UID`/`DEV_GID`. All three Forge values are required only for default development startup; `production` and `staging` are rejected as tunnel targets. Startup never installs dependencies or deploys the app automatically.
 
 ## Docker End-to-End Task Workflow
 
@@ -399,8 +416,8 @@ Use two terminals so it is always obvious whether the development environment is
     - Vite frontend development server on port `5173`
     - Forge tunnel for your personal Forge development environment
   - this replaces manually running:
-    - `npm run dev`
-    - `forge tunnel`
+    - `npm run dev --prefix frontend`
+    - `forge tunnel -e <your-personal-dev-environment>`
   - leave Terminal 1 open while developing so Vite / Forge tunnel logs stay visible
   - if Terminal 1 stops, the Docker development environment is no longer running
   - stop it when needed with `Ctrl+C`
@@ -530,6 +547,8 @@ Do not work directly on `main`.
 
 Use this section when something changes outside the normal edit → test → validate → commit workflow.
 
+Dependency volumes survive `docker compose down` and image rebuilds. `docker compose up --build` alone does not refresh installed packages: after either root or frontend manifest/lockfile changes, stop development and run `docker compose run --rm dev npm run install:all`. If image inputs also changed, build first, reinstall dependencies second, then start. Set Linux UID/GID before the first build and volume creation; changing them later does not change ownership in existing volumes.
+
 - you changed normal application code only
   - this means you changed files such as:
     - frontend React / TypeScript files under `frontend/src/`
@@ -642,7 +661,7 @@ Use this section when something changes outside the normal edit → test → val
     - `docker compose up`
 
 - you changed the Docker Compose file
-  - this means you changed `compose.yml`, `compose.yaml`, `docker-compose.yml`, or `docker-compose.yaml`
+  - this project's Compose file is `compose.yaml`
   - examples:
     - changed ports
     - changed volumes
@@ -658,6 +677,7 @@ Use this section when something changes outside the normal edit → test → val
 
 - you changed `.nvmrc` or the Node version used by Docker
   - the existing Docker image may still contain the old Node version
+  - `.nvmrc` does not automatically change the Docker base image; intentionally align the Dockerfile's Node version before rebuilding
   - **Terminal 2**
     - `docker compose down`
     - `docker compose build`
@@ -780,6 +800,41 @@ Use this section when something changes outside the normal edit → test → val
     - **Terminal 1**
       - `docker compose up`
 
+## Docker Verification and Teammate Acceptance
+
+Local verification on 20 October 2026 used macOS with Docker Desktop and a native Linux/AMD64 container. These results cover this setup revision, not every supported host:
+
+| Check | Result |
+| --- | --- |
+| Compose configuration and image build | Passed; Node 24.22.0, npm 11.19.1, Forge CLI 14.2.0; development runs as UID/GID 1000 |
+| Fresh dependency volumes | Both installations completed through `npm run install:all` as the non-root user |
+| Credential-free `npm run validate` inside Docker | Passed: frontend lint, backend TypeScript, 44 backend tests, 54 frontend tests, frontend TypeScript and build |
+| `docker compose up` and `docker compose exec dev npm run validate:forge` | Passed with private credentials: Vite and the real Forge tunnel started; validation and Forge lint passed |
+| File watching | Host timestamp changes triggered a Vite WebSocket hot-reload update and real Forge backend rebundling; source contents were unchanged |
+| Dependency persistence and shutdown | Dependency volumes survived container removal/recreation; Compose shutdown stopped the tunnel and container |
+| Missing startup configuration/dependencies | Failed with actionable messages as intended, without printing credentials |
+| Startup-helper failure handling | 10 Node tests passed using simulated child processes, separately from the real tunnel checks |
+| Credential privacy | `.env` is Git-ignored; image build inputs allow only the Dockerfile and startup helper; credentials are supplied at runtime |
+| Jira browser interaction and second teammate | Pending; no browser session was available for end-to-end Jira checks |
+
+The existing large-bundle warning remains (main JavaScript chunk approximately 2.09 MB before gzip). Dependency installation also reported existing peer/deprecation warnings and audit findings: root 6 vulnerabilities (1 moderate, 5 high), frontend 25 (14 moderate, 11 high). These are separate install reports, not a deduplicated total. Dependencies and lockfiles were not changed by this Docker work.
+
+To rerun only the Docker helper's simulated-process tests from the repository root, use `docker compose run --rm dev node --test docker/check-start-dev.mjs`. They run separately from the unchanged application validation scripts.
+
+**Second-teammate acceptance remains pending.** On a fresh clone of this branch (or `main` after merge), another teammate should record their results:
+
+- [ ] Record OS, CPU architecture, Docker and Compose versions; on Windows use the WSL2 filesystem and a WSL-connected editor.
+- [ ] Build the image and install both dependency sets into fresh volumes; confirm generated files have usable ownership (set Linux UID/GID first).
+- [ ] Run `docker compose run --rm dev npm run validate` without Forge credentials.
+- [ ] Configure their own private credentials and installed personal Forge environment; confirm identity and Jira access.
+- [ ] Start `docker compose up`; confirm Vite and Forge tunnel stay running.
+- [ ] Open the personal environment in Jira, edit frontend code and verify hot reload; edit backend code and verify rebundling and the resulting Jira behaviour.
+- [ ] Run `docker compose exec dev npm run validate:forge` and relevant grid/query/save smoke checks in Jira.
+- [ ] Stop with Ctrl+C or `docker compose down`, restart without reinstalling, and confirm dependencies persist and development still works.
+- [ ] Stop the tunnel before checking any already-deployed snapshot; report failures and logs with credentials removed.
+
+Docker does not supply a local Jira or Forge SQL instance. Passing container checks does not establish that the app works in Jira, and this verification did not deploy anything.
+
 # 6. Production / Client Demo Release
 
 Production is separate from normal development.
@@ -812,7 +867,7 @@ Production is separate from normal development.
     - deploy:
       - `forge deploy -e production`
 
-- release with Docker after implementation
+- release with Docker
   - **Terminal 2 / repository root**
     - `docker compose down`
     - `git switch main`
@@ -874,7 +929,7 @@ Production is separate from normal development.
 - local validation before push
   - current host workflow:
     - `npm run validate:forge` (or `npm run validate` for code checks without Forge)
-  - Docker workflow after implementation:
+  - Docker workflow:
     - `docker compose exec dev npm run validate:forge`
 
 - production deployment
@@ -902,7 +957,7 @@ Simplest marking path.
   - `npm test`
   - `npm run build`
 
-- local validation with Docker after implementation
+- local validation with Docker (no Forge credentials or `.env` required)
   - `docker compose build`
   - `docker compose run --rm dev npm run install:all`
   - `docker compose run --rm dev npm run validate`
@@ -933,7 +988,7 @@ Use only if the tutor must reproduce their own Forge installation.
   - `forge deploy`
   - `forge install --demo-site`
 
-- with Docker after implementation
+- with Docker
   - create tutor's own ignored `.env`
   - `docker compose build`
   - `docker compose run --rm dev npm run install:all`
