@@ -4,7 +4,7 @@ The frontend is a React 18 + TypeScript application built with Vite and embedded
 
 The application loads saved cells, saves user edits, inserts Jira issue counts into selected cells, and refreshes saved queries automatically after loading or when Refresh is clicked. Multiple sheet tabs, spreadsheet calculations, and import/export are not implemented.
 
-This guide describes the code in this branch. Backend details are in [BACKEND.md](BACKEND.md); environment installation and deployment ownership are in [README.md](README.md#3-forge-workflow).
+This guide describes the implemented frontend. Backend details are in [BACKEND.md](BACKEND.md). Setup, command references, validation, Docker, Git, and deployment workflows live in [README.md](README.md).
 
 ## 1. Finding the code
 
@@ -65,6 +65,7 @@ src/
 └── assets/                          # Existing copy/paste/font-colour/sum PNGs
 
 test/
+├── cellQueryDialog.test.ts           # Basic/JQL tab-specific actions
 ├── grid.test.ts                     # Cell conversion, change sources, refresh references
 ├── saveQueue.test.ts                # Ordering, merging, retry, rejection handling
 ├── filter.test.ts                   # Basic filter → JQL generation
@@ -99,8 +100,9 @@ main.tsx
 | `useSheet` | Load state, retry attempt, save errors, the save queue, query-definition map |
 | `useCellQuery` | Basic filter selections, Basic request status, stale-request counter; executes both query modes |
 | `useSheetSync` | Refresh request state and automatic refresh for each loaded grid |
-| `CellQueryDialog` | Popup visibility and outside-click/Escape listeners |
-| `QueryBuilder` / `BasicFilter` | Active tab and open field pane |
+| `CellQueryDialog` | Popup visibility, active Basic/JQL tab, and outside-click/Escape listeners |
+| `QueryBuilder` | Renders the tab selected by the dialog |
+| `BasicFilter` | Owns the open field pane |
 | `FilterOptions` / `useFilterOptions` | Search text, fetched options, cache and lookup failures |
 | `JqlEditor` | Raw text, raw-query pending state, and raw-query errors |
 | `SpreadsheetToolbar` | Sum popup visibility; other actions come through props |
@@ -159,7 +161,7 @@ The **JQL** tab contains an independent text editor. **Run query** trims the inp
 Current interaction details:
 
 - Basic and raw JQL are not converted or synchronised with each other.
-- The footer Save still submits Basic selections even while the JQL tab is visible.
+- The footer Save appears only on the Basic tab. Empty Basic criteria are allowed and count the current project's issues; raw JQL uses its own Run query action.
 - Cancel closes the popup; it does not revert Basic selections already held by the query hook.
 - Closing the popup or switching away from raw JQL unmounts its editor and loses the unsaved raw text.
 - Opening a query popup does not restore the selected cell's saved query into the controls.
@@ -193,59 +195,13 @@ Only `api/bridge.ts` imports `@forge/bridge`. It imports lazily so bridge initia
 
 CSS Modules sit beside their owning components; query components share `QueryBuilder.module.css`. `SpreadsheetGrid.css` scopes the selected-cell highlight under the grid wrapper. `global.css` retains the existing active root styling. Toolbar PNGs and filter SVG glyphs remain in use. Host-theme integration and a visual redesign are not part of this refactor.
 
-## 7. Development and verification
+## 7. Test coverage
 
-Use Node 24 (`nvm use` from the repository root). There are separate root and frontend dependency installations; use `npm run install:all` for a clean setup.
-
-Run these commands from the repository root:
-
-```bash
-npm run lint
-npm run build
-npm test
-npm run typecheck:backend
-forge lint
-```
-
-- `lint` delegates to frontend ESLint.
-- `build` delegates to `build:frontend`, then frontend `tsc -b && vite build`.
-- `test` runs backend and frontend Vitest suites. `test:backend` excludes `frontend/**`; `test:frontend` selects `frontend/test`.
-- `typecheck:backend` checks backend and shared TypeScript.
-- `forge lint` requires a working Forge login. It does not replace the frontend checks.
-
-For local development, use separate terminals:
-
-```bash
-npm run dev --prefix frontend
-```
-
-```bash
-forge tunnel
-```
-
-Open the installed development app in Jira. Direct `localhost:5173` has no Jira bridge: it can exercise the shell and request-error UI, but cannot load real sheet data.
-
-After the checks pass, deploy this branch to the development environment:
-
-```bash
-forge deploy
-```
-
-Authentication, network access, and an installation on the Jira site are prerequisites. A successful build or deploy is not evidence that UI behaviour was exercised in Jira. Follow the [README Forge workflow](README.md#3-forge-workflow) for installation and other environments.
+See the README for commands and test commands.
 
 The unit tests cover grid conversion, change-source filtering, refresh references, save ordering/retries, and Basic JQL generation. Headless React tests exercise the extracted hooks with fake APIs and grid handles. They do not verify Handsontable rendering, CSS, or actual Forge/Jira integration.
 
-Browser smoke-check checklist:
-
-- Load the sheet and observe automatic query refresh.
-- Type, clear, paste, and reload to check persistence.
-- Select a cell and verify its highlight and Basic/raw query destinations.
-- Change a Basic filter while its request runs; the old result must be ignored.
-- Refresh manually; check both successful counts and failed-query messages.
-- Exercise load/save retry states.
-- Open/close the filter, change tabs/fields, and check toolbar and grid layout.
-
-Record browser and deployment results separately from automated test results.
+Dialog tests cover the tab-specific Save action; hook tests include project-wide Basic queries and blank raw-JQL protection. Actual browser rendering and Jira integration need separate verification.
 
 ## 8. Current boundaries
 
@@ -258,4 +214,4 @@ Record browser and deployment results separately from automated test results.
 - Pending saves live in memory; leaving or reloading the page can lose unfinished work.
 - The build can warn about the large Handsontable-containing bundle. The warning is not suppressed.
 
-When changing behaviour, update its owning section and relevant tests in the same change. Describe implemented behaviour here; keep proposed features in their own specifications.
+Update this guide when an implemented change materially affects how the frontend is understood; routine internal changes do not require documentation edits. Describe implemented behaviour here and keep proposed features in their own specifications.
