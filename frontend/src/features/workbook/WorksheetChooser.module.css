@@ -71,7 +71,7 @@
 }
 
 .cards > [data-card-colour="green"] {
-  --card-accent: var(--ds-background-accent-green-subtle, #4bce97); /* Green400 in light mode */
+  --card-accent: #82b536; /* Atlassian Lime500 */
 }
 
 .cards > [data-card-colour]:hover {
