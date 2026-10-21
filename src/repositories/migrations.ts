@@ -60,13 +60,117 @@ CREATE TABLE IF NOT EXISTS sheet_user_state (
   PRIMARY KEY (sheet_id, account_id)
 )`;
 
+const V3_CREATE_PROJECTS = `
+CREATE TABLE IF NOT EXISTS projects (
+  project_id          VARCHAR(64)     NOT NULL PRIMARY KEY,
+  next_sheet_number   INT             NOT NULL DEFAULT 1,
+  created_at          TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at          TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+                                      ON UPDATE CURRENT_TIMESTAMP(3)
+)`;
+
+const V3_CREATE_SHEETS = `
+CREATE TABLE IF NOT EXISTS sheets (
+  id                  VARCHAR(36)     NOT NULL PRIMARY KEY,
+  project_id          VARCHAR(64)     NOT NULL,
+  name                VARCHAR(255)    NOT NULL,
+  sheet_order         INT             NOT NULL DEFAULT 0,
+  sheet_type          VARCHAR(24)     NOT NULL DEFAULT 'blank',
+  config_json         TEXT            NULL,
+  last_synced_at      TIMESTAMP(3)    NULL,
+  jira_changed_at     TIMESTAMP(3)    NULL,
+  created_at          TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at          TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+                                      ON UPDATE CURRENT_TIMESTAMP(3),
+  INDEX idx_sheets_project_order (project_id, sheet_order)
+)`;
+
+const V3_CREATE_CELLS = `
+CREATE TABLE IF NOT EXISTS cells (
+  sheet_id            VARCHAR(36)     NOT NULL,
+  row_idx             INT             NOT NULL,
+  col_idx             INT             NOT NULL,
+  kind                VARCHAR(16)     NOT NULL DEFAULT 'manual',
+  value               TEXT            NULL,
+  value_type          VARCHAR(16)     NULL,
+  cached_result       TEXT            NULL,
+  jql_last_synced_at  TIMESTAMP(3)    NULL,
+  jql_changed_at      TIMESTAMP(3)    NULL,
+  is_bold             BOOLEAN         NOT NULL DEFAULT FALSE,
+  is_italic           BOOLEAN         NOT NULL DEFAULT FALSE,
+  font_size           SMALLINT        NULL,
+  font_color          VARCHAR(9)      NULL,
+  updated_by          VARCHAR(128)    NULL,
+  updated_at          TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+                                      ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (sheet_id, row_idx, col_idx)
+)`;
+
+const V3_CREATE_JIRA_ROWS = `
+CREATE TABLE IF NOT EXISTS jira_rows (
+  sheet_id            VARCHAR(36)     NOT NULL,
+  row_key             VARCHAR(192)    NOT NULL,
+  row_order           INT             NOT NULL DEFAULT 0,
+  jira_values_json    TEXT            NOT NULL,
+  updated_at          TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+                                      ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (sheet_id, row_key),
+  INDEX idx_jira_rows_order (sheet_id, row_order)
+)`;
+
+const V3_CREATE_JIRA_ROW_INPUTS = `
+CREATE TABLE IF NOT EXISTS jira_row_inputs (
+  sheet_id            VARCHAR(36)     NOT NULL,
+  row_key             VARCHAR(192)    NOT NULL,
+  column_key          VARCHAR(128)    NOT NULL,
+  kind                VARCHAR(16)     NOT NULL DEFAULT 'manual',
+  value               TEXT            NULL,
+  value_type          VARCHAR(16)     NULL,
+  is_bold             BOOLEAN         NOT NULL DEFAULT FALSE,
+  is_italic           BOOLEAN         NOT NULL DEFAULT FALSE,
+  font_size           SMALLINT        NULL,
+  font_color          VARCHAR(9)      NULL,
+  updated_by          VARCHAR(128)    NULL,
+  updated_at          TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+                                      ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (sheet_id, row_key, column_key)
+)`;
+
+const V3_CREATE_SHEET_USER_STATE = `
+CREATE TABLE IF NOT EXISTS sheet_user_state (
+  sheet_id            VARCHAR(36)     NOT NULL,
+  account_id          VARCHAR(128)    NOT NULL,
+  last_seen_at        TIMESTAMP(3)    NULL,
+  PRIMARY KEY (sheet_id, account_id)
+)`;
+
 // never rename or edit a step once deployed, add a new one instead
+// v001-v005 are the old v1 tables. the v3_000 steps drop them, so every env
+// loses its v1 data once, then v3 makes the new tables fresh
+// forge sql runs one statement per step, so one drop each
 migrationRunner
   .enqueue("v001_create_projects", CREATE_PROJECTS)
   .enqueue("v002_create_sheets", CREATE_SHEETS)
   .enqueue("v003_create_cells", CREATE_CELLS)
   .enqueue("v004_create_jira_cell_state", CREATE_JIRA_CELL_STATE)
-  .enqueue("v005_create_sheet_user_state", CREATE_SHEET_USER_STATE);
+  .enqueue("v005_create_sheet_user_state", CREATE_SHEET_USER_STATE)
+  .enqueue("v3_000a_drop_projects", "DROP TABLE IF EXISTS projects")
+  .enqueue("v3_000b_drop_sheets", "DROP TABLE IF EXISTS sheets")
+  .enqueue("v3_000c_drop_cells", "DROP TABLE IF EXISTS cells")
+  .enqueue(
+    "v3_000d_drop_jira_cell_state",
+    "DROP TABLE IF EXISTS jira_cell_state",
+  )
+  .enqueue(
+    "v3_000e_drop_sheet_user_state",
+    "DROP TABLE IF EXISTS sheet_user_state",
+  )
+  .enqueue("v3_001_projects", V3_CREATE_PROJECTS)
+  .enqueue("v3_002_sheets", V3_CREATE_SHEETS)
+  .enqueue("v3_003_cells", V3_CREATE_CELLS)
+  .enqueue("v3_004_jira_rows", V3_CREATE_JIRA_ROWS)
+  .enqueue("v3_005_jira_row_inputs", V3_CREATE_JIRA_ROW_INPUTS)
+  .enqueue("v3_006_sheet_user_state", V3_CREATE_SHEET_USER_STATE);
 
 let migrated: Promise<string[]> | null = null;
 
