@@ -1,4 +1,6 @@
 .navbar {
+  background: var(--ds-surface-sunken, #f4f5f7);
+  border-bottom: 1px solid var(--ds-border, #dfe1e6);
   display: flex;
   align-items: center;
   padding: var(--ds-space-150, 12px);
@@ -13,19 +15,6 @@
   width: 100%;
   height: 100%;
 }
-
-.refreshButtonContainer {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.refreshButtonContent {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ds-space-075, 6px);
-}
-
 
 .fontSize {
   width: 72px;

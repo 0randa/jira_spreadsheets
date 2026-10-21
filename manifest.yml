@@ -5,6 +5,7 @@ modules:
       resolver:
         function: resolver
       title: Spreadsheets
+      layout: blank
   function:
     - key: resolver
       handler: index.handler

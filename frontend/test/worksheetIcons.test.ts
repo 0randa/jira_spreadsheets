@@ -26,4 +26,8 @@ test('Vite browser bundles export renderable worksheet icons, not CommonJS modul
   const icons = await import(/* @vite-ignore */ url)
   expect(typeof icons.AddIcon).toBe('function')
   expect(typeof icons.ArrowLeftIcon).toBe('function')
+  expect(typeof icons.DownloadIcon).toBe('function')
+  expect(typeof icons.RefreshIcon).toBe('function')
+  expect(typeof icons.ChevronLeftIcon).toBe('function')
+  expect(typeof icons.ChevronRightIcon).toBe('function')
 })

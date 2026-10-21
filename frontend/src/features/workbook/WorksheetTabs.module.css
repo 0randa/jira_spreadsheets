@@ -1,8 +1,8 @@
 .bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--ds-space-200, 16px);
+  gap: var(--ds-space-100, 8px);
+  min-width: 0;
   padding: var(--ds-space-100, 8px) var(--ds-space-150, 12px);
   border-top: 1px solid var(--ds-border, #dddee1);
   background: var(--ds-surface, #ffffff);
@@ -12,11 +12,87 @@
   display: flex;
   align-items: center;
   gap: var(--ds-space-050, 4px);
+  width: max-content;
+  min-width: 100%;
+}
+
+.strip {
+  flex: 1;
   min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: var(--ds-space-025, 2px);
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--ds-space-050, 4px);
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: var(--ds-radius-medium, 6px);
+}
+
+.selectedTab {
+  position: relative;
+  background: var(--ds-background-selected, #e9f2ff);
+}
+
+.selectedTab::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 25%;
+  bottom: 25%;
+  width: 2px;
+  background: var(--ds-border-selected, #0c66e4);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.selectedTab > button,
+.selectedTab > button:hover,
+.selectedTab > button:focus,
+.selectedTab > button:active {
+  color: var(--ds-text-selected, #0c66e4);
+}
+
+.tab > button[aria-controls="worksheet-content"]:hover,
+.selectedTab > button[aria-controls="worksheet-content"]:active {
+  background: transparent;
+}
+
+.selectedTab > button[aria-haspopup="dialog"]:hover {
+  background: var(--ds-background-selected-hovered, #cce0ff);
+}
+
+.tab:not(.selectedTab):hover {
+  background: var(--ds-background-neutral, #0515240f);
+}
+
+.tab:not(.selectedTab) > button[aria-haspopup="dialog"]:hover {
+  background: var(--ds-background-neutral, #0515240f);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  padding: var(--ds-space-050, 4px);
 }
 
 .count {
   flex-shrink: 0;
+  white-space: nowrap;
   color: var(--ds-text-subtle, #505258);
   font: var(--ds-font-body-small, normal 400 12px/16px var(--ds-font-family-body, sans-serif));
 }

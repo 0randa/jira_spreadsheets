@@ -22,11 +22,9 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 
 type Props = {
   queryControl: ReactNode
-  isRefreshing: boolean
-  onRefresh: () => void
 }
 
-export function SpreadsheetToolbar({ queryControl, isRefreshing, onRefresh }: Props) {
+export function SpreadsheetToolbar({ queryControl }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
 
   return (
@@ -78,13 +76,6 @@ export function SpreadsheetToolbar({ queryControl, isRefreshing, onRefresh }: Pr
         )}
         placement="bottom-start"
       />
-      <div className={styles.refreshButtonContainer}>
-        <Button appearance="subtle" isDisabled={isRefreshing} onClick={onRefresh}>
-          <span className={styles.refreshButtonContent}>
-            ↻ {isRefreshing ? 'Refreshing...' : 'Refresh'}
-          </span>
-        </Button>
-      </div>
     </div>
   )
 }

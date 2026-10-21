@@ -356,6 +356,20 @@ Vite listens on `0.0.0.0` inside the container, with host access limited to `htt
 
 If Jira stays on a grey loading bar with an iframe bridge handshake timeout, check `curl --fail http://localhost:8000/` from the host after the tunnel is ready. It should return the app HTML containing `global-bridge.js`. After changing Compose port mappings, use `docker compose up -d dev` to recreate the service; `docker compose restart` does not apply new mappings. This checks iframe delivery, not browser execution or spreadsheet functionality.
 
+## Frontend-only worksheet preview
+
+For UI refinement while the backend is being rebuilt, create the Git-ignored file `frontend/.env.development.local` with:
+
+```dotenv
+VITE_WORKSPACE_PREVIEW=true
+```
+
+Stop development and restart it with `docker compose up` so Vite reads the flag. If npm dependency files changed, first synchronise them with `docker compose run --rm dev npm run install:all`, as described under Docker Special Cases. The preview flag alone requires neither dependency installation nor an image rebuild.
+
+Open Spreadsheets inside Jira to check native theme integration. Preview starts at the chooser and supports editable Blank Grids, tab switching, rename and confirmed deletion. Values remain independent across tabs; reloading clears all preview data. Basic/Raw JQL and toolbar UI remain accessible, but query execution, filter-option data and refresh are unavailable. No Forge data requests or simulated Jira results are used. The host theme still initialises inside Jira. Direct Vite access also works for the local preview but does not establish visual parity with Jira.
+
+Set the flag to `false` (or remove it) and restart development to return to the existing connected workspace. Connected data is never imported into or modified by preview. The flag is gated by development mode, so production builds always use connected mode. See [FRONTEND.md](FRONTEND.md#development-only-worksheet-preview) for behaviour and implementation boundaries.
+
 ## Docker First-Time Setup
 
 Do this once. Use `main` after the Docker changes are merged; before then, check out `chore/setup-docker` to test this setup. Do not switch to a revision without the Docker files and expect these commands to work.

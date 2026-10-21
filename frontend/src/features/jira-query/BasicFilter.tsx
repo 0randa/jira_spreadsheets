@@ -14,7 +14,7 @@ import styles from './QueryBuilder.module.css'
 
 type Pane = FilterField | 'add' | null
 
-export const BasicFilter = ({ value, onChange }: FilterProps) => {
+export const BasicFilter = ({ value, onChange, unavailableReason }: FilterProps) => {
   const [pane, setPane] = useState<Pane>(null)
   const addable = EXTRA_FIELDS.filter((field) => !value.fields.includes(field))
 
@@ -112,7 +112,7 @@ export const BasicFilter = ({ value, onChange }: FilterProps) => {
 
         {pane !== null && pane !== 'add' && (
           // keyed so the search box starts empty for each field
-          <FilterOptions key={pane} field={pane} value={value} onChange={onChange} />
+          <FilterOptions key={pane} field={pane} value={value} onChange={onChange} unavailableReason={unavailableReason} />
         )}
       </div>
     </div>

@@ -20,6 +20,7 @@ export const QueryBuilder = ({
   onRunJql,
   tab,
   onTabChange,
+  unavailableReason,
 }: Props) => {
 
   return (
@@ -47,9 +48,9 @@ export const QueryBuilder = ({
       </div>
 
       {tab === 'basic' ? (
-        <BasicFilter value={value} onChange={onChange} />
+        <BasicFilter value={value} onChange={onChange} unavailableReason={unavailableReason} />
       ) : (
-        <JqlEditor onRunJql={onRunJql} />
+        <JqlEditor onRunJql={onRunJql} unavailableReason={unavailableReason} />
       )}
     </div>
   )

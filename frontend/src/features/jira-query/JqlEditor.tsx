@@ -8,12 +8,13 @@ import type { JqlEditorProps } from './types'
 // Local styles: the JQL input and request feedback
 import styles from './QueryBuilder.module.css'
 
-export const JqlEditor = ({ onRunJql }: JqlEditorProps) => {
+export const JqlEditor = ({ onRunJql, unavailableReason }: JqlEditorProps) => {
   const [jql, setJql] = useState('')
   const [isRunning, setIsRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleRun = async () => {
+    if (unavailableReason) return
     const query = jql.trim()
 
     if (!query) {
@@ -73,7 +74,7 @@ export const JqlEditor = ({ onRunJql }: JqlEditorProps) => {
           appearance="primary"
           type='button'
           onClick={handleRun}
-          isDisabled={isRunning || !jql.trim()}
+          isDisabled={isRunning || !jql.trim() || Boolean(unavailableReason)}
         >
           {isRunning ? 'Running…' : 'Run query'}
         </Button>

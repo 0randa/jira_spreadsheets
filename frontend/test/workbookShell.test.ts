@@ -17,13 +17,20 @@ vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@atlaskit/icon/core/add', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/arrow-left', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/download', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/refresh', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/chevron-left', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
+vi.mock('@atlaskit/popup/popup', () => ({ Popup: () => null }))
 
 // Keep real sheet/query/refresh hooks; replace DOM-dependent rendering only.
 vi.mock('@atlaskit/button/default/button', () => ({
   default: forwardRef<HTMLButtonElement, {
     children: ReactNode; onClick: () => void; isSelected?: boolean; 'aria-current'?: string
+    isDisabled?: boolean; 'aria-label'?: string
   }>((props, ref) => createElement('button', {
     ref, onClick: props.onClick, 'aria-current': props['aria-current'],
+    disabled: props.isDisabled, 'aria-label': props['aria-label'],
   }, props.children)),
 }))
 vi.mock('@atlaskit/button/icon/button', () => ({
@@ -37,8 +44,8 @@ vi.mock('@atlaskit/primitives', () => ({
   }) => createElement('button', { onClick, 'aria-label': label }, children),
 }))
 vi.mock('@/features/toolbar/SpreadsheetToolbar', () => ({
-  SpreadsheetToolbar: ({ queryControl, onRefresh }: { queryControl: ReactNode; onRefresh: () => void }) =>
-    createElement('div', null, queryControl, createElement('button', { onClick: onRefresh }, 'Refresh')),
+  SpreadsheetToolbar: ({ queryControl }: { queryControl: ReactNode }) =>
+    createElement('div', null, queryControl),
 }))
 vi.mock('@/features/jira-query/CellQueryDialog', () => ({
   CellQueryDialog: ({ onRunJql }: { onRunJql: (jql: string) => Promise<void> }) =>
@@ -52,7 +59,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       grid.mounted()
       return () => { grid.unmounted() }
     }, [])
-    useImperativeHandle(ref, () => ({ isReady: () => true, writeCell: grid.write }), [])
+    useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, writeCell: grid.write }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),
 }))
@@ -94,19 +101,25 @@ function deferred<T>() {
 
 test('chooser cards and Back preserve the existing named sheet and mounted grid', async () => {
   const root = await openWorkbook()
+  expect(root.findByType('header').findByType('h2').children).toEqual(['Spreadsheets'])
+  expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
+  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Refresh').props.disabled).toBe(false)
   expect(button('Delivery summary').props['aria-current']).toBe('page')
-  expect(root.findAllByType('h1')).toHaveLength(0)
+  expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
   const originalData = root.findByProps({ 'data-testid': 'mock-grid' }).props.data
 
   act(() => button('Add worksheet').props.onClick())
+  expect(button('Refresh').props.disabled).toBe(true)
   for (const name of ['Blank Grid', 'From Jira', 'Sprint Capacity Planning', 'Import CSV']) {
     act(() => button(name).props.onClick())
-    expect(root.findByType('h1').children).toContain('Not yet available')
+    expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Not yet available')
     act(() => button('Back').props.onClick())
-    expect(root.findByType('h1').children).toContain('Start your spreadsheet')
+    expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Start your spreadsheet')
   }
   act(() => button('Back').props.onClick())
-  expect(root.findAllByType('h1')).toHaveLength(0)
+  expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
+  expect(button('Refresh').props.disabled).toBe(false)
   expect(root.findByProps({ 'data-testid': 'mock-grid' }).props.data).toBe(originalData)
   expect(grid.mounted).toHaveBeenCalledOnce()
   expect(grid.unmounted).not.toHaveBeenCalled()
@@ -162,11 +175,26 @@ test('refresh completes under the chooser without reloading the sheet', async ()
   vi.mocked(refreshSheet).mockReturnValueOnce(request.promise)
   act(() => {
     button('Refresh').props.onClick()
-    button('Add worksheet').props.onClick()
   })
+  expect(button('Refresh').props.disabled).toBe(true)
+  expect(button('Refresh').findByType('span').children.join('')).toContain('Refreshing...')
+  act(() => button('Add worksheet').props.onClick())
   await act(async () => { request.resolve({ results: [{ cell: 'A1', ok: true, count: 7 }] }) })
   act(() => button('Delivery summary').props.onClick())
+  expect(button('Refresh').props.disabled).toBe(false)
   expect(grid.write).toHaveBeenCalledWith({ rowIdx: 0, colIdx: 0 }, 7, 'refresh')
   expect(getSheet).toHaveBeenCalledOnce()
-  expect(root.findAllByType('h1')).toHaveLength(0)
+  expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
+})
+
+test('Refresh is hidden until the saved worksheet has loaded', async () => {
+  const request = deferred<GetSheetResponse>()
+  vi.mocked(getSheet).mockReturnValue(request.promise)
+  const root = await openWorkbook()
+  expect(root.findByType('header').findByType('h2').children).toEqual(['Spreadsheets'])
+  expect(root.findByType('header').findAllByType('button')).toHaveLength(0)
+  await act(async () => { request.resolve(emptySheet) })
+  expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
+  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Refresh').props.disabled).toBe(false)
 })

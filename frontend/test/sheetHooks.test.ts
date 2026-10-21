@@ -51,6 +51,7 @@ function deferred<T>() {
 const gridHandle = () => ({
   current: {
     isReady: vi.fn(() => true),
+    commitEdit: vi.fn(),
     writeCell: vi.fn<SpreadsheetGridHandle['writeCell']>(),
   },
 })

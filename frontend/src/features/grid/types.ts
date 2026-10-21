@@ -24,5 +24,6 @@ export type GridWriteSource = 'jql-result' | 'refresh'
 /** The only imperative grid operations exposed outside the Handsontable wrapper. */
 export type SpreadsheetGridHandle = {
   isReady: () => boolean
+  commitEdit: () => void
   writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
 }

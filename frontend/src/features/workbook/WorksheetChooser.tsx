@@ -6,10 +6,10 @@ import styles from './WorksheetChooser.module.css'
 
 // Keep the copy and preview colours together for easy UI refinement.
 const worksheetOptions = [
-  { id: 'blank', name: 'Blank Grid', description: 'Start with an empty spreadsheet.', colour: 'blue' },
-  { id: 'jira', name: 'From Jira', description: 'Create a table from work items in this project.', colour: 'purple' },
-  { id: 'sprint', name: 'Sprint Capacity Planning', description: 'Plan and track your team’s capacity.', colour: 'pink' },
-  { id: 'csv', name: 'Import CSV', description: 'Start from an existing CSV file.', colour: 'neutral' },
+  { id: 'blank', name: 'Blank Grid', description: 'Start with an empty spreadsheet.', colour: 'neutral' },
+  { id: 'jira', name: 'From Jira', description: 'Create a table from work items in this project.', colour: 'blue' },
+  { id: 'sprint', name: 'Sprint Capacity Planning', description: 'Plan and track your team’s capacity.', colour: 'purple' },
+  { id: 'csv', name: 'Import CSV', description: 'Start from an existing CSV file.', colour: 'green' },
 ] as const
 
 const cardStyles = xcss({
@@ -25,20 +25,21 @@ const cardStyles = xcss({
   borderWidth: 'border.width',
   borderColor: 'color.border',
   borderRadius: 'radius.large',
-  ':hover': {
-    backgroundColor: 'elevation.surface.hovered',
-    borderColor: 'color.border.selected',
-  },
   ':active': { backgroundColor: 'elevation.surface.pressed' },
 })
 
-export function WorksheetChooser({ onBack }: { onBack: () => void }) {
+type Props = {
+  onBack?: () => void
+  onCreateBlank?: () => void
+}
+
+export function WorksheetChooser({ onBack, onCreateBlank }: Props) {
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => { headingRef.current?.focus() }, [unavailable])
 
-  const back = () => unavailable ? setUnavailable(null) : onBack()
+  const back = () => unavailable ? setUnavailable(null) : onBack?.()
 
   return (
     <section
@@ -51,13 +52,13 @@ export function WorksheetChooser({ onBack }: { onBack: () => void }) {
         }
       }}
     >
-      <div className={styles.back}>
+      {(unavailable || onBack) && <div className={styles.back}>
         <Button appearance="subtle" iconBefore={ArrowLeftIcon} onClick={back}>Back</Button>
-      </div>
+      </div>}
       <div className={styles.content}>
-        <h1 id="worksheet-chooser-heading" ref={headingRef} tabIndex={-1} className={styles.heading}>
+        <h2 id="worksheet-chooser-heading" ref={headingRef} tabIndex={-1} className={styles.heading}>
           {unavailable ? 'Not yet available' : 'Start your spreadsheet'}
-        </h1>
+        </h2>
         <p className={styles.description}>
           {unavailable
             ? `${unavailable} creation is not yet available. Your existing worksheet is unchanged.`
@@ -69,9 +70,10 @@ export function WorksheetChooser({ onBack }: { onBack: () => void }) {
               <Pressable
                 key={option.id}
                 xcss={cardStyles}
+                data-card-colour={option.colour}
                 aria-label={option.name}
                 aria-describedby={`worksheet-description-${option.id}`}
-                onClick={() => setUnavailable(option.name)}
+                onClick={() => option.id === 'blank' && onCreateBlank ? onCreateBlank() : setUnavailable(option.name)}
               >
                 <span className={`${styles.preview} ${styles[option.colour]}`} aria-hidden="true">
                   {Array.from({ length: 9 }, (_, index) => <span key={index} />)}

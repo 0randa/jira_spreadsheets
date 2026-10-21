@@ -24,6 +24,7 @@ export const CellQueryDialog = ({
   onRunJql,
   isApplying,
   onApply,
+  unavailableReason,
 }: Props) => {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<QueryTab>('basic')
@@ -70,7 +71,8 @@ export const CellQueryDialog = ({
 
       {isOpen && (
         <div className={styles.filterPopup} role='dialog' aria-label='Filter'>
-          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} tab={tab} onTabChange={setTab} />
+          {unavailableReason && <div className={styles.filterMessage}>{unavailableReason}</div>}
+          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} tab={tab} onTabChange={setTab} unavailableReason={unavailableReason} />
           <div className={styles.filterFooter}>
             <Button
               appearance='subtle'
@@ -81,7 +83,7 @@ export const CellQueryDialog = ({
             {tab === 'basic' && (
               <Button
                 appearance='primary'
-                isDisabled={isApplying}
+                isDisabled={isApplying || Boolean(unavailableReason)}
                 onClick={onApply}
               >
                 {isApplying ? 'Saving...' : 'Save'}

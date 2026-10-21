@@ -52,9 +52,10 @@ export const FilterOptions = ({
   field,
   value,
   onChange,
+  unavailableReason,
 }: FilterProps & { field: FilterField }) => {
   const [search, setSearch] = useState('')
-  const { options, retry } = useFilterOptions(field, search)
+  const { options, retry } = useFilterOptions(unavailableReason ? null : field, search)
   const { label, pinned, remoteSearch } = FIELD_CONFIG[field]
   const selected = value.selected[field] ?? []
 
@@ -68,7 +69,7 @@ export const FilterOptions = ({
     onChange({ ...value, selected: { ...value.selected, [field]: next } })
   }
 
-  const loaded = options.state === 'ready' ? options.options : []
+  const loaded = !unavailableReason && options.state === 'ready' ? options.options : []
   const isPinned = (option: FilterOption) =>
     pinned.some((item) => item.value === option.value)
   // ticked earlier but not in the list right now, e.g. a person found by
@@ -109,11 +110,15 @@ export const FilterOptions = ({
           </label>
         ))}
 
-        {options.state === 'loading' && (
+        {unavailableReason && (
+          <div className={styles.filterMessage}>Jira field options are unavailable in preview.</div>
+        )}
+
+        {!unavailableReason && options.state === 'loading' && (
           <div className={styles.filterMessage}>Loading…</div>
         )}
 
-        {options.state === 'error' && (
+        {!unavailableReason && options.state === 'error' && (
           <div className={styles.filterMessage} role='alert'>
             Couldn't load {label.toLowerCase()}: {options.message}
             <Button appearance='subtle' spacing='compact' onClick={retry}>
@@ -122,7 +127,7 @@ export const FilterOptions = ({
           </div>
         )}
 
-        {options.state === 'ready' && visible.length === 0 && (
+        {!unavailableReason && options.state === 'ready' && visible.length === 0 && (
           <div className={styles.filterMessage}>No matches found.</div>
         )}
       </div>

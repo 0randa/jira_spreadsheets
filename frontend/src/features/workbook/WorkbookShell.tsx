@@ -14,6 +14,7 @@ import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetTabs } from './WorksheetTabs'
+import { WorkbookHeader } from './WorkbookHeader'
 
 // Local styles: workbook layout
 import styles from './WorkbookShell.module.css'
@@ -36,59 +37,61 @@ export function WorkbookShell() {
   }
 
   return (
-    <div className={styles.workbook}>
-      <div
-        className={isChoosing ? styles.inactiveToolbar : undefined}
-        ref={(element) => { if (element) element.inert = isChoosing }}
-      >
-        <SpreadsheetToolbar
-          isRefreshing={sync.isRefreshing}
-          onRefresh={sync.refresh}
-          queryControl={
-            <CellQueryDialog
-              value={query.filter}
-              onChange={query.handleFilterChange}
-              onRunJql={query.handleRunJql}
-              isApplying={query.filterResult?.state === 'loading'}
-              onApply={query.handleApplyFilter}
-            />
-          }
+    <>
+      <WorkbookHeader hasWorksheet={sheet.load.state === 'ready'}
+        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} isDisabled={isChoosing} />
+      <div className={styles.workbook}>
+        <div
+          className={isChoosing ? styles.inactiveToolbar : undefined}
+          ref={(element) => { if (element) element.inert = isChoosing }}
+        >
+          <SpreadsheetToolbar
+            queryControl={
+              <CellQueryDialog
+                value={query.filter}
+                onChange={query.handleFilterChange}
+                onRunJql={query.handleRunJql}
+                isApplying={query.filterResult?.state === 'loading'}
+                onApply={query.handleApplyFilter}
+              />
+            }
+          />
+        </div>
+        <SheetStatus
+          load={sheet.load}
+          saveError={sheet.saveError}
+          retryLoad={sheet.retryLoad}
+          retrySave={sheet.retrySave}
+          refreshMessage={sync.refreshMessage}
+          filterLoading={query.filterResult?.state === 'loading'}
+          filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null}
+        />
+        <div id="worksheet-content" className={styles.content}>
+          {/* Keep the grid's instance, data, size and pending work intact under the chooser. */}
+          <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}>
+            {data && (
+              <SpreadsheetGrid
+                ref={gridRef}
+                data={data}
+                selectedCell={selectedCell}
+                onChange={sheet.onAfterChange}
+                onSelection={(position) => {
+                  selectedCellRef.current = position
+                  setSelectedCell(position)
+                }}
+              />
+            )}
+          </div>
+          {isChoosing && <WorksheetChooser onBack={openSheet} />}
+        </div>
+        <WorksheetTabs
+          sheet={sheet.load.state === 'ready' ? sheet.load.sheet : null}
+          isChoosing={isChoosing}
+          onOpenSheet={openSheet}
+          onAdd={() => setIsChoosing(true)}
+          sheetButtonRef={sheetButtonRef}
         />
       </div>
-      <SheetStatus
-        load={sheet.load}
-        saveError={sheet.saveError}
-        retryLoad={sheet.retryLoad}
-        retrySave={sheet.retrySave}
-        refreshMessage={sync.refreshMessage}
-        filterLoading={query.filterResult?.state === 'loading'}
-        filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null}
-      />
-      <div id="worksheet-content" className={styles.content}>
-        {/* Keep the grid's instance, data, size and pending work intact under the chooser. */}
-        <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}>
-          {data && (
-            <SpreadsheetGrid
-              ref={gridRef}
-              data={data}
-              selectedCell={selectedCell}
-              onChange={sheet.onAfterChange}
-              onSelection={(position) => {
-                selectedCellRef.current = position
-                setSelectedCell(position)
-              }}
-            />
-          )}
-        </div>
-        {isChoosing && <WorksheetChooser onBack={openSheet} />}
-      </div>
-      <WorksheetTabs
-        sheet={sheet.load.state === 'ready' ? sheet.load.sheet : null}
-        isChoosing={isChoosing}
-        onOpenSheet={openSheet}
-        onAdd={() => setIsChoosing(true)}
-        sheetButtonRef={sheetButtonRef}
-      />
-    </div>
+    </>
   )
 }

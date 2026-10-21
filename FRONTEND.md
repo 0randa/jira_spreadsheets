@@ -1,8 +1,8 @@
 # Frontend guide
 
-The frontend is a React 18 + TypeScript application built with Vite and embedded in Jira through Forge Custom UI. It currently displays one project sheet: a fixed 200 × 26 Handsontable grid, a toolbar, a Basic/raw JQL filter popup, and a bottom worksheet bar. Atlaskit supplies controls such as buttons, selects, and the sum popup.
+The frontend is a React 18 + TypeScript application built with Vite and embedded in Jira through Forge Custom UI. Connected mode displays one project sheet: a fixed 200 × 26 Handsontable grid, a toolbar, a Basic/raw JQL filter popup, and a bottom worksheet bar. A development-only preview supports multiple editable Blank Grids in memory for UI refinement. Atlaskit supplies controls such as buttons, selects, modals and popups.
 
-The application loads saved cells, saves user edits, inserts Jira issue counts into selected cells, and refreshes saved queries automatically after loading or when Refresh is clicked. The worksheet bar shows the existing saved sheet and an Add button. The four-option chooser is UI only; creating additional worksheets, spreadsheet calculations, and import/export are not implemented.
+Connected mode loads saved cells, saves user edits, inserts Jira issue counts into selected cells, and refreshes saved queries automatically after loading or when Refresh is clicked. Its worksheet bar shows the existing saved sheet and an Add button; all four creation options remain placeholders. Preview mode implements local Blank Grid creation, switching, renaming and deletion without Forge data calls. Spreadsheet calculations, persistent multi-sheet management and import/export are not implemented.
 
 Sections 1–8 describe the implemented frontend. Section 9 records planned MVP behaviour; [Appendix A](#appendix-a-future-architecture-direction) gives the flexible longer-term folder structure. Backend details are in [BACKEND.md](BACKEND.md). Setup, command references, validation, Docker, Git, and deployment workflows live in [README.md](README.md).
 
@@ -21,7 +21,8 @@ Paths below are relative to `frontend/`:
 src/
 ├── main.tsx                         # STARTUP: mounts App in React StrictMode
 ├── app/
-│   ├── App.tsx                      # UI: error boundary and single-sheet screen
+│   ├── App.tsx                      # UI: error boundary and connected/preview selection
+│   ├── previewMode.ts               # CONFIG: development-only local preview flag
 │   └── ErrorBoundary.tsx            # UI: fallback for unexpected rendering errors
 ├── api/
 │   ├── bridge.ts                    # API: lazy Forge Bridge loading
@@ -34,11 +35,16 @@ src/
 ├── features/
 │   ├── workbook/
 │   │   ├── WorkbookShell.tsx         # UI: connects sheet, selection, query, and refresh
+│   │   ├── WorkbookHeader.tsx        # UI: React page heading and existing Refresh action
 │   │   ├── WorkbookShell.module.css # STYLE: screen and status-message layout
 │   │   ├── WorksheetChooser.tsx      # UI: creation cards and availability state
 │   │   ├── WorksheetChooser.module.css
 │   │   ├── WorksheetTabs.tsx         # UI: saved sheet, Add button and count
 │   │   ├── WorksheetTabs.module.css
+│   │   ├── PreviewWorkbook.tsx       # UI: local workspace, reusing grid/toolbar/query UI
+│   │   ├── PreviewWorkbook.module.css
+│   │   ├── usePreviewWorkbook.ts     # STATE: independent in-memory worksheets
+│   │   ├── WorksheetActionsDialog.tsx # UI: rename and deletion confirmation
 │   │   ├── icons.ts                 # Unwrap Atlaskit CommonJS icon exports for Vite 8
 │   │   └── SheetStatus.tsx           # UI: loading/errors, refresh message, retry buttons
 │   ├── grid/
@@ -50,7 +56,7 @@ src/
 │   │   ├── saveQueue.ts              # LOGIC: ordered saves, batching, and retries
 │   │   └── types.ts                  # TYPES: shared re-exports, grid handle, dimensions
 │   ├── toolbar/
-│   │   ├── SpreadsheetToolbar.tsx    # UI: controls, query slot, and Refresh callback
+│   │   ├── SpreadsheetToolbar.tsx    # UI: controls and query slot
 │   │   └── SpreadsheetToolbar.module.css
 │   └── jira-query/
 │       ├── CellQueryDialog.tsx       # UI: Filter trigger, popup dismissal, Save/Cancel
@@ -78,6 +84,7 @@ test/
 ├── bridgeTheme.test.ts              # Host theme initialisation and failure propagation
 ├── workbookShell.test.ts            # Chooser navigation preserves mounted sheet operations
 ├── worksheetComponents.test.ts      # Real Atlaskit component server rendering
+├── previewWorkbook.test.ts          # Local independence, navigation, no data requests, mode gate
 └── worksheetIcons.test.ts           # Vite browser bundle icon export regression
 ```
 
@@ -86,6 +93,8 @@ test/
 Root `src/` is the Forge backend. Root [shared/api.ts](shared/api.ts) defines request/response types used by both frontend and backend; frontend files import these with `import type`. Root `vitest.config.ts` configures the test runner.
 
 ## 2. Components and state ownership
+
+The following tree describes connected mode. In preview, `App` lazily mounts `PreviewWorkbook` instead of `WorkbookShell`; it never mounts the connected loading, saving, query-execution or refresh hooks.
 
 ```text
 main.tsx
@@ -210,17 +219,33 @@ CSS Modules sit beside their owning components; query components share `QueryBui
 
 `global.css` keeps a normal 100% root size and applies token-based body typography, text and surfaces. Workspace/query styles use design tokens, and Refresh uses Atlaskit's own appearance and interaction states. No custom font download is configured. The host's actual injected typography tokens and rendered font must be verified inside Jira; the presence of an Atlassian Sans font-family name alone does not prove that font was loaded.
 
-### Worksheet chooser (Phase 1 UI)
+### Worksheet chooser (connected mode)
 
 The initial view remains the saved Blank Grid. Its tab uses the name returned by `getSheet`. Add opens **Blank Grid**, **From Jira**, **Sprint Capacity Planning**, and **Import CSV** cards. Every card currently opens **Not yet available**; Back returns to the cards, then to the sheet. Clicking the saved tab returns directly to the sheet. Escape follows the same Back behaviour.
 
-The chooser covers the grid with its dimensions retained (`visibility: hidden`); it does not unmount or reload the grid, replace its data, or recreate the hooks/save queue. Toolbar interaction is disabled while choosing; save and query errors remain visible. Pending sheet operations continue. No creation resolver is called.
+The chooser covers the grid with its dimensions retained (`visibility: hidden`); it does not unmount or reload the grid, replace its data, or recreate the hooks/save queue. Toolbar interaction and the header's Refresh button are disabled while choosing; save and query errors remain visible. Pending sheet operations continue. No creation resolver is called.
 
-For manual refinement, card copy and Pressable interaction tokens live in `WorksheetChooser.tsx`; layout/illustrations live in its CSS Module. The card layout wraps from four to two to one column. `WorksheetTabs` uses Atlaskit Button/IconButton. Existing grid/query/toolbar functionality is retained; new metric, import, template and multi-sheet behaviours are deferred.
+For manual refinement, card copy and Pressable interaction tokens live in `WorksheetChooser.tsx`; layout/illustrations live in its CSS Module. The card layout wraps from four to two to one column. `WorksheetTabs` uses Atlaskit Button/IconButton. The bar orders fixed left-scroll/Add controls, a horizontally scrolling tab strip, then a fixed right-scroll control and live sheet count. Arrows scroll one strip width without selecting a worksheet and disable at the ends; trackpad scrolling and keyboard focus remain available. Selection/creation reveals the active tab, and resize observation updates overflow state. Only the strip scrolls; it does not call `scrollIntoView` or alter workbook sizing. The selected tab stays light blue with blue text in every interaction state and a 2px blue left-edge indicator; only its three-dot button darkens on hover. Inactive tabs turn light grey across the name and actions on hover, with a darker grey hover on the three-dot button. These styles use design tokens; no worksheet icon is added. Existing grid/query/toolbar functionality is retained; new metric, import, template and multi-sheet behaviours are deferred.
 
-The two worksheet icons are imported through local `icons.ts`. Their Atlaskit entry points use CommonJS; Vite 8 can expose `{ default: Icon }` to this ESM application, while Node tests return the component directly. The adapter accepts either form. The browser-bundle regression test checks the actual Vite output, since Node-only rendering did not catch the resulting `IconRenderer` crash.
+The worksheet icons are imported through local `icons.ts`. Their Atlaskit entry points use CommonJS; Vite 8 can expose `{ default: Icon }` to this ESM application, while Node tests return the component directly. The adapter accepts either form. The browser-bundle regression test checks the actual Vite output, since Node-only rendering did not catch the resulting `IconRenderer` crash.
+
+### Development-only worksheet preview
+
+Set `VITE_WORKSPACE_PREVIEW=true` in the Git-ignored `frontend/.env.development.local` and restart Vite (or `docker compose up` after stopping development). The flag also requires `import.meta.env.DEV`; production builds always use connected mode. See README for the full activation steps. No browser storage is used.
+
+Preview starts with zero worksheets and the chooser. Blank Grid immediately creates `Sheet 1`, `Sheet 2`, etc. and activates it. From Jira, Sprint Capacity Planning and Import CSV only display “Not yet available”; Back returns to the chooser without creating a sheet. With sheets present, Back returns to the last active sheet, and the bottom tabs provide Add and per-sheet Rename/Delete actions.
+
+`usePreviewWorkbook` owns a separate cell array and stable ID for every worksheet. Only the active Handsontable grid mounts, keyed by sheet ID; the chooser mounts no grid. Before navigation, the grid handle commits the current edit. Tab switches recreate the grid from that worksheet's array, preserving values and the selected-cell marker; undo/redo history may reset. Renaming trims whitespace and rejects empty or case-insensitively duplicate names. Deletion always requires an Atlaskit confirmation dialog. An inactive deletion preserves the active sheet; an active deletion selects the right neighbour, then the left, or returns to the empty chooser. Reload discards all preview worksheets.
+
+The existing toolbar and Basic/Raw JQL popup stay accessible, including while choosing a sheet. Query drafts are UI-only and are not saved as cell queries. Optional availability props disable Basic Save, Run query and Refresh; field/search UI and built-in pinned choices remain, with an explanation that Jira-backed choices are unavailable. `FilterOptions` passes a null field to the unchanged lookup hook, so it makes no request. Preview does not load/save sheets, execute queries, refresh, or fetch filter options, and never fabricates Jira results. Forge theme initialisation remains enabled inside Jira; it is host appearance integration, not a data request.
+
+For refinement, dialog styling is local to `PreviewWorkbook.module.css`; tab styling stays in `WorksheetTabs.module.css`. Rename/Delete use the existing installed versions of Atlaskit modal and textfield, now declared directly. Shared components retain connected defaults when optional preview props are omitted.
 
 ### Visual verification boundary
+
+The Forge project page uses `layout: blank`. The Spreadsheets heading is our own React heading in `WorkbookHeader`, with a bordered Refresh Jira data button and an icon-only Export button on the right. Export is a visual placeholder with no action; both buttons are hidden until a worksheet exists. Refresh is hidden until a worksheet exists, disabled in preview, and retains its connected callback and loading state. The chooser uses an `h2` beneath the page heading.
+
+`global.css` gives the root `height: 100vh` with `box-sizing: border-box` and 24px padding included in that height. The header and workbook form a flex column; toolbar, status messages and tabs retain their natural heights, while the grid area takes the remaining space with `min-height: 0`. Handsontable keeps its existing internal scrolling and configuration. The bottom padding reserves a 24px gap below the workbook. There are no JavaScript viewport calculations or iframe-resizer API calls. The temporary ruler/rectangle and sizing helper have been removed. The user verified that the blank-layout diagnostic fit inside Jira without outer scrolling; the restored full workspace still requires visual verification there.
 
 Automated tests cover navigation, persistence/request continuity, and theming startup. They do not establish visual parity with Jira. Compare reset-before/reset-after rendering inside Jira at the same viewport and zoom: actual font family/weights, control heights, spacing, popup position, grid selection/editing, hover/focus states, and host light/dark changes. Handsontable retains its existing theme and may differ from native Jira. No connected browser was available during this implementation, so these visual checks remain unverified.
 
@@ -243,7 +268,7 @@ Dialog tests cover the tab-specific Save action; hook tests include project-wide
 
 ## 8. Current boundaries
 
-- One fixed-size sheet with a presentation-only tab/chooser; no additional sheet creation, switching, renaming or deletion.
+- Connected mode has one fixed-size saved sheet and a presentation-only chooser. Development preview supports multiple Blank Grids only in memory; no persistent multi-sheet backend exists.
 - Copy/paste toolbar buttons, bold, italic, and font colour have no action handlers. Font size logs its selection; the sum popup displays “Content”. Grid clipboard handling remains Handsontable's responsibility.
 - Formula cells display text; no formula engine is configured.
 - Formatting fields exist in returned cell types, but this UI does not apply or save formatting.
@@ -254,7 +279,7 @@ Dialog tests cover the tab-specific Save action; hook tests include project-wide
 
 ## 9. Target multi-sheet workspace behaviour (MVP, not yet implemented)
 
-**Planned behaviour, not current functionality.** The current Phase 1 UI has one real saved Blank Grid and a presentation-only worksheet chooser/tab bar. The behaviours below describe the intended multi-sheet experience once the corresponding backend and frontend features are implemented. The four creation options are **Blank Grid**, **From Jira**, **Sprint Capacity Planning**, and **Import CSV**.
+**Target integrated behaviour, not a claim of backend completion.** Connected mode has one real saved Blank Grid and a presentation-only chooser/tab bar. The development preview implements the local creation, navigation, rename and deletion interactions for Blank Grids described above; reload persistence, async saves, Jira results and notifications remain unimplemented for multiple sheets. The table below remains the intended integrated experience. The four creation options are **Blank Grid**, **From Jira**, **Sprint Capacity Planning**, and **Import CSV**.
 
 | Scenario | Expected behaviour |
 |---|---|
@@ -290,7 +315,7 @@ Dialog tests cover the tab-specific Save action; hook tests include project-wide
 | Reload Jira | Restore all persisted worksheets and open the first worksheet in saved tab order. |
 | Jira data changes while a worksheet is closed | Store the updated Jira-derived data and show an updated-since-last-visit notification when the relevant user returns, per approved Strategy A. |
 
-**Scope:** Actual worksheet management, independent per-sheet state, supported templates and import, and Strategy A realtime/return notifications require later implementation work. This table does not assert those behaviours are already built.
+**Scope:** Persistent worksheet management, backend save/query coordination across sheets, supported templates and import, and Strategy A realtime/return notifications require later implementation work. Local Blank Grid management exists only in the development preview; this table does not assert the integrated behaviours are already built.
 
 Update this guide when an implemented change materially affects how the frontend is understood; routine internal changes do not require documentation edits. Keep planned behaviour and architecture clearly labelled, and update the architectural guidance when responsibilities or boundaries change.
 
