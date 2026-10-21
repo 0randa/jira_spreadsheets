@@ -33,7 +33,7 @@ Everything else is plain TypeScript. Resolvers pass the real database and Jira f
 | `services/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | The logic |
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL |
 | `clients/` | `jira.ts`, `jiraResponse.ts` | Jira's API, as the viewing user: counts, plus the raw lookups behind the filter (`filterLookups`) |
-| `utils/` | `context.ts` | `getProjectContext(req)` |
+| `utils/` | `context.ts`, `payload.ts` | `getProjectContext(req)`, and `readSheetId(payload)` for the optional `sheetId`. It lives here, not in `resolvers/`, because `index.ts` would register it as an `invoke` name. |
 | [`shared/api.ts`](shared/api.ts) | | Request and reply types for every `invoke`, shared with the frontend. Types only. |
 
 ## API
@@ -44,12 +44,14 @@ Full shapes: [`shared/api.ts`](shared/api.ts) (the source of truth) or the Swagg
 |---|---|---|---|
 | `ping` | nothing | `{ ok: true }` | |
 | `getContext` | nothing | `{ projectId, projectKey, accountId }` | not on a project page |
-| `getSheet` | nothing | `{ sheet: { id, name }, cells }`, filled cells only | database error, broken stored cell |
+| `listSheets` | nothing | `{ sheets: [{ id, name }] }`, in tab order. Makes "Sheet 1" if the project has none | database error |
+| `createSheet` | nothing | `{ sheet: { id, name } }`, the new tab, added last | database error |
+| `getSheet` | `{ sheetId? }`, no id opens the first tab | `{ sheet: { id, name }, cells }`, filled cells only | database error, broken stored cell, `sheetId` not text (`sheetId must be text.`), sheet not this project's (`Sheet not found.`) |
 | `saveCells` | `{ sheetId, cells: CellInput[] }`, changed cells only | `{ results }`, one per cell in order | wrong shape, > 5,200 cells, sheet not this project's (`Sheet not found.`) |
 | `runQuery` | `{ metric: "count", jql }`, filter only | `{ metric, value, approximate: true }` | unbalanced brackets or quotes, Jira rejects the JQL |
 | `countProjectIssues` | nothing | `{ count }` | Jira error |
 | `getFilterOptions` | `{ field, query? }`, `field` is one of `parent`, `assignee`, `status`, `type`, `labels`, `priority`, `reporter`, `component`, `fixVersion` | `{ options: [{ value, label, category? }] }` | unknown field, Jira error |
-| `refreshSheet` | nothing | `{ results: [{ cell: "A1", ok, count or error }] }`, one per saved JQL cell | Jira consent needed (the "Allow access" prompt). A bad search only fails its own cell. |
+| `refreshSheet` | `{ sheetId? }`, no id refreshes the first tab | `{ results: [{ cell: "A1", ok, count or error }] }`, one per saved JQL cell | Jira consent needed (the "Allow access" prompt), `sheetId` not text, sheet not this project's. A bad search only fails its own cell. |
 
 ## Saving and loading (`resolvers/sheet.ts` → `services/sheet.ts`)
 
@@ -58,9 +60,12 @@ sequenceDiagram
     participant FE as Frontend
     participant BE as Backend
     participant DB as Forge SQL
-    FE->>BE: getSheet
+    FE->>BE: listSheets
     BE->>DB: tables exist? (once per backend start)
-    BE->>DB: find project's sheet, or create "Sheet 1"
+    BE->>DB: find project's sheets, or create "Sheet 1"
+    BE-->>FE: { sheets }
+    FE->>BE: getSheet { sheetId }
+    BE->>DB: sheet belongs to this project?
     BE-->>FE: { sheet, cells }
     FE->>BE: saveCells { sheetId, changed cells }
     BE->>DB: sheet belongs to this project?
@@ -69,7 +74,7 @@ sequenceDiagram
 ```
 
 **The sheet**
-- One sheet per project, 200 rows × 26 columns, counted from 0 (A1 = row 0, column 0).
+- A project has one or more sheets (tabs), each 200 rows × 26 columns, counted from 0 (A1 = row 0, column 0).
 - **Only filled cells are stored.** Clearing a cell deletes its row.
 - Cell kinds:
   - `manual`: text, always stored as text, so `42` is `"42"`;
@@ -81,6 +86,15 @@ sequenceDiagram
 - Only one request may create "Sheet 1". `claimFirstSheet` flips a counter in `projects` from 1 to 2, and only one request can do that.
 - The others wait 150 ms and check again, up to 3 times, then create it themselves.
 - Whoever created a sheet re-reads the first one, so everyone ends up on the same sheet.
+
+**Tabs**
+- `listSheets` returns the tabs ordered by `sheet_order, created_at, id`.
+- `createSheet` adds a tab at the end. The name is "Sheet N" with N = number of tabs + 1, and `sheet_order` = number of tabs. `projects.next_sheet_number` isn't used.
+- Counting tabs only gives a duplicate name once tabs can be **deleted**. Delete isn't built. Use the counter when someone builds it.
+- Reordering isn't built. If it's added, renumber `sheet_order` to 0…N-1 and keep new tabs last.
+- `getSheet` and `refreshSheet` with a `sheetId` go through `findProjectSheet`, the same project check `saveCells` uses. Another project's id gives `Sheet not found.`
+- There are no transactions, so two clicks on **+** at the same moment can both make "Sheet 3". Each sheet has its own UUID, so nothing breaks.
+- Whoever calls `refreshSheet` or `saveCells` must send the **open tab's** id. No id means the first tab, so Refresh on Sheet 2 would rerun Sheet 1's cells.
 
 **Saving**
 - Each cell is checked on its own: inside the grid, a known kind, ≤ 32,767 characters.
@@ -98,7 +112,7 @@ sequenceDiagram
 
 ## Refresh (`resolvers/refresh.ts` → `services/refresh.ts`)
 
-- `refreshProjectSheet` loads the **saved** sheet, keeps the JQL cells and names them A1-style (`toRefreshCells`). It then counts each one the same way `runQuery` does: locked to the project, as the viewer.
+- `refreshProjectSheet` loads the **saved** sheet (the one in `sheetId`, or the first tab), keeps the JQL cells and names them A1-style (`toRefreshCells`). It then counts each one the same way `runQuery` does: locked to the project, as the viewer.
 - All searches run at the same time, and one bad search only fails its own cell.
 - **Except Jira's "Allow access" error.** `refreshCells` rethrows anything `needsConsent` (in `clients/jira.ts`) flags, so Forge can still show the prompt. Anything that catches Jira errors must do the same.
 - It only sees saved cells, so a JQL cell still waiting in the frontend's save queue isn't refreshed yet.
@@ -129,7 +143,7 @@ Backs the frontend's filter builder (-25). It only **lists choices**. Turning th
 | Table | Used? | Holds |
 |---|---|---|
 | `projects` | only for the first-sheet claim | one row per project, `next_sheet_number` |
-| `sheets` | ✅ | one row per sheet |
+| `sheets` | ✅ | one row per sheet (tab), with `sheet_order` |
 | `cells` | ✅ | one row per **filled** cell: kind, value, formatting (not written yet), `version`, `updated_by` |
 | `jira_cell_state` | ❌ not built yet | each user's own count for each JQL cell |
 | `sheet_user_state` | ❌ not built yet | when each user last looked at a sheet |
@@ -172,6 +186,7 @@ Backend tests use Vitest, with service fakes and Jira-response fixtures. See the
 - **Length limit in characters, not bytes:** the 32,767 limit counts characters. Emoji or non-English text can pass it, then fail the whole save in SQL.
 - **Saves aren't all-or-nothing:** if one fails halfway, some cells may already be written. Resending is safe.
 - **Formulas can't be saved.**
-- **Planned but not built:** `jira_cell_state` and `sheet_user_state` aren't used yet, and there's only one sheet per project.
+- **Planned but not built:** `jira_cell_state` and `sheet_user_state` aren't used yet. Sheet types, delete and reorder aren't built either, and "Sheet 1" is still auto-created.
+- **Tabs not tested on real Forge SQL yet:** `listSheets` and `createSheet` pass their service tests with fakes, but haven't been deployed and checked.
 - **Clearing a cell deletes its whole row,** so once formatting exists, clearing will lose it too.
 - **`src/mocks/refresh.ts` is dead code.** -29 deleted it, but a merge brought it back. Nothing imports it; delete it.
