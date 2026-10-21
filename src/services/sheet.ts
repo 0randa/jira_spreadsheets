@@ -23,7 +23,6 @@ export type CellRow = {
   isItalic: boolean;
   fontSize: number | null;
   fontColor: string | null;
-  version: number;
   updatedBy: string | null;
   updatedAt: string;
 };
@@ -76,7 +75,6 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     isItalic: row.isItalic,
     fontSize: row.fontSize,
     fontColor: row.fontColor,
-    version: row.version,
     updatedBy: row.updatedBy,
     updatedAt: row.updatedAt,
   };
