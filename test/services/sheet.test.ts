@@ -1,6 +1,8 @@
 import { assert, expect, test } from "vitest";
 
 import {
+  addSheet,
+  listProjectSheets,
   loadSheet,
   rowToCell,
   saveSheetCells,
@@ -21,6 +23,10 @@ const fakeRepo = () => {
       sheets.find((sheet) => sheet.projectId === projectId) ?? null,
     findSheet: async (sheetId) =>
       sheets.find((sheet) => sheet.id === sheetId) ?? null,
+    listSheets: async (projectId) =>
+      sheets
+        .filter((sheet) => sheet.projectId === projectId)
+        .sort((a, b) => a.order - b.order),
     claimFirstSheet: async (projectId) => {
       if (claimed.has(projectId)) return false;
       claimed.add(projectId);
@@ -119,6 +125,69 @@ test("if the claim winner never finishes, the sheet is still created", async () 
 
   assert.equal(result.sheet.name, "Sheet 1");
   assert.equal(sheets.length, 1);
+});
+
+test("listing a new project's tabs makes Sheet 1", async () => {
+  const { repo } = fakeRepo();
+
+  const { sheets } = await listProjectSheets("10000", repo);
+
+  assert.deepStrictEqual(
+    sheets.map((sheet) => sheet.name),
+    ["Sheet 1"],
+  );
+});
+
+test("added tabs are named in order and go last", async () => {
+  const { repo } = fakeRepo();
+
+  const second = await addSheet("10000", repo);
+  const third = await addSheet("10000", repo);
+  const { sheets } = await listProjectSheets("10000", repo);
+
+  assert.equal(second.sheet.name, "Sheet 2");
+  assert.equal(third.sheet.name, "Sheet 3");
+  assert.deepStrictEqual(
+    sheets.map((sheet) => sheet.name),
+    ["Sheet 1", "Sheet 2", "Sheet 3"],
+  );
+});
+
+test("tabs only list the project's own sheets", async () => {
+  const { repo } = fakeRepo();
+  await addSheet("20000", repo);
+
+  const { sheets } = await listProjectSheets("10000", repo);
+
+  assert.deepStrictEqual(
+    sheets.map((sheet) => sheet.name),
+    ["Sheet 1"],
+  );
+});
+
+test("loading by sheetId opens that tab's cells", async () => {
+  const { repo } = fakeRepo();
+  const { sheet } = await addSheet("10000", repo);
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "only in Sheet 2" },
+  ], repo);
+
+  const second = await loadSheet("10000", repo, sheet.id);
+  const first = await loadSheet("10000", repo);
+
+  assert.equal(second.sheet.name, "Sheet 2");
+  assert.equal(second.cells.length, 1);
+  assert.equal(first.sheet.name, "Sheet 1");
+  assert.equal(first.cells.length, 0);
+});
+
+test("can't load another project's sheet by id", async () => {
+  const { repo } = fakeRepo();
+  const other = await loadSheet("20000", repo);
+
+  await expect(
+    loadSheet("10000", repo, other.sheet.id),
+  ).rejects.toThrow("Sheet not found.");
 });
 
 test("text, numbers and jira cells come back after a reload", async () => {

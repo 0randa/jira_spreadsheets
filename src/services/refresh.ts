@@ -86,16 +86,18 @@ export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
  * @param repo where sheets and cells are stored
  * @param countIssues asks jira for a count, as the viewing user
  * @param rethrow errors that should fail the whole refresh, e.g. consent
+ * @param sheetId the tab to refresh, no id means the first tab
  * @returns one result per jql cell, ok or with an error message
- * @throws whatever rethrow says yes to
+ * @throws whatever rethrow says yes to, or if the sheet isn't this project's
  */
 export const refreshProjectSheet = async (
   projectId: string,
   repo: SheetRepo,
   countIssues: CountIssues,
   rethrow?: (err: unknown) => boolean,
+  sheetId?: string,
 ): Promise<RefreshSheetResponse> => {
-  const { cells } = await loadSheet(projectId, repo);
+  const { cells } = await loadSheet(projectId, repo, sheetId);
 
   // async so a bad filter fails just that cell instead of the whole refresh
   return refreshCells(

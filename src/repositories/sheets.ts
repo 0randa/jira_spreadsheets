@@ -26,6 +26,27 @@ export const findFirstSheet = async (
 };
 
 /**
+ * Gets all the project's sheets in tab order.
+ *
+ * @param projectId the jira project id
+ * @returns the sheets, first tab first
+ */
+export const listSheets = async (projectId: string): Promise<SheetRow[]> => {
+  const { rows } = await sql
+    // builds the query, each ? is a slot for a value
+    .prepare<SheetDbRow>(
+      `SELECT id, project_id AS projectId, name FROM sheets
+       WHERE project_id = ?
+       ORDER BY sheet_order, created_at, id`,
+    )
+    // fills the ? slots in order, safely, so values can't change the sql
+    .bindParams(projectId)
+    // sends it to the database and waits for the rows
+    .execute();
+  return rows;
+};
+
+/**
  * Gets one sheet by id.
  *
  * @param sheetId the sheet's uuid

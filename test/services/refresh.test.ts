@@ -86,6 +86,7 @@ test('refreshSheet resolver throws when there is no project in context', async (
 const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
     findFirstSheet: async () => ({ id: 's1', projectId: '10000', name: 'Sheet 1' }),
     findSheet: async () => null,
+    listSheets: async () => [],
     claimFirstSheet: async () => false,
     insertSheet: async () => {},
     touchSheet: async () => {},
