@@ -30,7 +30,7 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
       `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value,
               is_bold AS isBold, is_italic AS isItalic,
               font_size AS fontSize, font_color AS fontColor,
-              version, updated_by AS updatedBy, updated_at AS updatedAt
+              updated_by AS updatedBy, updated_at AS updatedAt
        FROM cells WHERE sheet_id = ?
        ORDER BY row_idx, col_idx`,
     )
@@ -51,7 +51,7 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
 
 /**
  * Saves cells, adding new ones and overwriting existing ones.
- * each overwrite bumps the version, formatting is left alone
+ * formatting is left alone
  *
  * @param sheetId the sheet's uuid
  * @param cells the cells to save
@@ -80,8 +80,7 @@ export const upsertCells = async (
          ON DUPLICATE KEY UPDATE
            kind = VALUES(kind),
            value = VALUES(value),
-           updated_by = VALUES(updated_by),
-           version = version + 1`,
+           updated_by = VALUES(updated_by)`,
       )
       .bindParams(...params)
       .execute();

@@ -40,7 +40,6 @@ const fakeRepo = () => {
       cells.set(sheetId, sheetCells);
       for (const write of writes) {
         const key = `${write.rowIdx}:${write.colIdx}`;
-        const old = sheetCells.get(key);
         sheetCells.set(key, {
           rowIdx: write.rowIdx,
           colIdx: write.colIdx,
@@ -50,7 +49,6 @@ const fakeRepo = () => {
           isItalic: false,
           fontSize: null,
           fontColor: null,
-          version: old ? old.version + 1 : 0,
           updatedBy: accountId,
           updatedAt: "2026-10-12T00:00:00.000Z",
         });
@@ -154,7 +152,7 @@ test("text, numbers and jira cells come back after a reload", async () => {
   assert.equal(reloaded.cells[0].updatedBy, "abc123");
 });
 
-test("editing a cell overwrites it and bumps the version", async () => {
+test("editing a cell overwrites it", async () => {
   const { repo } = fakeRepo();
   const { sheet } = await loadSheet("10000", repo);
 
@@ -168,7 +166,6 @@ test("editing a cell overwrites it and bumps the version", async () => {
   const { cells } = await loadSheet("10000", repo);
   assert.equal(cells.length, 1);
   assert.equal(cells[0].value, "new");
-  assert.equal(cells[0].version, 1);
 });
 
 test("clearing a cell deletes its row", async () => {
@@ -258,7 +255,6 @@ test("rowToCell parses booleans and jql json from the database", () => {
     isItalic: false,
     fontSize: null,
     fontColor: null,
-    version: 2,
     updatedBy: null,
     updatedAt: "2026-10-12T00:00:00.000Z",
   });

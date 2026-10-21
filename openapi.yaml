@@ -279,7 +279,6 @@ components:
         - isItalic
         - fontSize
         - fontColor
-        - version
         - updatedBy
         - updatedAt
       properties:
@@ -306,9 +305,6 @@ components:
         fontColor:
           type: string
           nullable: true
-        version:
-          type: integer
-          description: Goes up by 1 on every overwrite. Nothing uses it yet.
         updatedBy:
           type: string
           nullable: true
