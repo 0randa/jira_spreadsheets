@@ -52,7 +52,18 @@ export type CellInput =
 
 // ---- sheet (src/resolvers/sheet.ts) ----
 
-// invoke("getSheet")
+// one tab in the footer
+export type SheetSummary = { id: string; name: string };
+
+// invoke("listSheets"), the project's tabs in order
+export type ListSheetsResponse = { sheets: SheetSummary[] };
+
+// invoke("createSheet"), the new tab
+export type CreateSheetResponse = { sheet: SheetSummary };
+
+// invoke("getSheet", payload), no sheetId opens the first tab
+export type GetSheetRequest = { sheetId?: string };
+
 export type GetSheetResponse = {
   sheet: { id: string; name: string };
   cells: Cell[];
@@ -92,7 +103,11 @@ export type RefreshResult =
   | { cell: string; ok: true; count: number }
   | { cell: string; ok: false; error: string };
 
-// invoke("refreshSheet")
+// invoke("refreshSheet", payload)
+// todo(FE): send the open tab's id, e.g. { sheetId: "9b1c..." }, so refresh
+// reruns that tab's jql cells. no sheetId refreshes the first tab
+export type RefreshSheetRequest = { sheetId?: string };
+
 export type RefreshSheetResponse = { results: RefreshResult[] };
 
 // ---- filter options (src/resolvers/filter.ts) ----
