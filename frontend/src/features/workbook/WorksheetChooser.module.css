@@ -1,0 +1,101 @@
+.chooser {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--ds-space-300, 24px);
+  background: var(--ds-surface, #ffffff);
+}
+
+.back {
+  align-self: flex-start;
+}
+
+.content {
+  width: 100%;
+  max-width: 1080px;
+  margin: auto;
+  padding-block: var(--ds-space-500, 40px);
+}
+
+.heading {
+  margin: 0;
+  text-align: center;
+  font: var(--ds-font-heading-xlarge, normal 600 28px/32px var(--ds-font-family-body, sans-serif));
+  color: var(--ds-text, #292a2e);
+}
+
+.description {
+  margin: var(--ds-space-150, 12px) 0 0;
+  text-align: center;
+  font: var(--ds-font-body-large, normal 400 16px/24px var(--ds-font-family-body, sans-serif));
+  color: var(--ds-text-subtle, #505258);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ds-space-200, 16px);
+  margin-top: var(--ds-space-500, 40px);
+}
+
+.preview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-space-075, 6px);
+  align-self: stretch;
+  padding: var(--ds-space-300, 24px);
+}
+
+.preview > span {
+  height: 16px;
+  border-radius: var(--ds-radius-small, 4px);
+  background: var(--ds-background-neutral, #f1f2f4);
+}
+
+.blue > span:nth-child(-n + 3) {
+  background: var(--ds-background-accent-blue-subtler, #cce0ff);
+}
+
+.purple > span:nth-child(-n + 3) {
+  background: var(--ds-background-accent-purple-subtler, #dfd8fd);
+}
+
+.pink > span:nth-child(-n + 3) {
+  background: var(--ds-background-accent-magenta-subtler, #fdd0ec);
+}
+
+.neutral > span:nth-child(-n + 3) {
+  background: var(--ds-background-neutral-bold, #6b6e76);
+}
+
+.cardCopy {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--ds-space-100, 8px);
+  padding: var(--ds-space-250, 20px);
+  border-top: 1px solid var(--ds-border, #dddee1);
+}
+
+.cardTitle {
+  font: var(--ds-font-heading-xsmall, normal 600 14px/20px var(--ds-font-family-body, sans-serif));
+}
+
+.cardDescription {
+  font: var(--ds-font-body, normal 400 14px/20px var(--ds-font-family-body, sans-serif));
+  color: var(--ds-text-subtle, #505258);
+}
+
+@media (max-width: 900px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
+}

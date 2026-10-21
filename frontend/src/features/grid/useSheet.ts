@@ -14,7 +14,7 @@ import type { CellInput, JqlValue } from './types'
 type LoadState =
   | { state: 'loading' }
   | { state: 'error'; message: string }
-  | { state: 'ready'; grid: string[][] }
+  | { state: 'ready'; grid: string[][]; sheet: { id: string; name: string } }
 
 /**
  * Loads the project's sheet and saves edits back to it.
@@ -41,7 +41,7 @@ export const useSheet = () => {
         unsubscribe = queue.onChange((status) => setSaveError(status.error))
         jqlRef.current = jql
         queueRef.current = queue
-        setLoad({ state: 'ready', grid: data })
+        setLoad({ state: 'ready', grid: data, sheet })
       },
       (err: unknown) => {
         if (cancelled) return

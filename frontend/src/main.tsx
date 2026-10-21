@@ -2,14 +2,34 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
-// Global styles: load page defaults before component styles
+// The ADS reset must precede application and Handsontable styles.
+import '@atlaskit/css-reset'
 import '@/styles/global.css'
 
 // Application UI: the root component rendered into the page
 import App from '@/app/App'
+import { enableHostTheme } from '@/api/bridge'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+async function start() {
+  let themeFailed = false
+  try {
+    await enableHostTheme(import.meta.env.DEV && window.parent === window)
+  } catch (error) {
+    themeFailed = true
+    console.error('Unable to initialise Jira theming.', error)
+  }
+
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      {themeFailed && (
+        <div role="alert" className="themeWarning">
+          Jira appearance settings could not be loaded. You can still use the spreadsheet.
+          Reload the page to try again.
+        </div>
+      )}
+      <App />
+    </StrictMode>,
+  )
+}
+
+void start()

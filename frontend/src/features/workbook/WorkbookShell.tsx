@@ -12,35 +12,49 @@ import { SpreadsheetGrid } from '@/features/grid/SpreadsheetGrid'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
 import { SheetStatus } from './SheetStatus'
+import { WorksheetChooser } from './WorksheetChooser'
+import { WorksheetTabs } from './WorksheetTabs'
 
 // Local styles: workbook layout
 import styles from './WorkbookShell.module.css'
 
-/** Composes today's single sheet. Sheet tabs belong to a subsequent feature. */
+/** One real sheet, with a presentation-only worksheet chooser. */
 export function WorkbookShell() {
   const sheet = useSheet()
   const gridRef = useRef<SpreadsheetGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
   const [selectedCell, setSelectedCell] = useState<CellPosition | null>(null)
+  const [isChoosing, setIsChoosing] = useState(false)
+  const sheetButtonRef = useRef<HTMLButtonElement>(null)
   const data = sheet.load.state === 'ready' ? sheet.load.grid : null
   const sync = useSheetSync(data, gridRef)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.enqueue)
 
+  const openSheet = () => {
+    setIsChoosing(false)
+    sheetButtonRef.current?.focus()
+  }
+
   return (
     <div className={styles.workbook}>
-      <SpreadsheetToolbar
-        isRefreshing={sync.isRefreshing}
-        onRefresh={sync.refresh}
-        queryControl={
-          <CellQueryDialog
-            value={query.filter}
-            onChange={query.handleFilterChange}
-            onRunJql={query.handleRunJql}
-            isApplying={query.filterResult?.state === 'loading'}
-            onApply={query.handleApplyFilter}
-          />
-        }
-      />
+      <div
+        className={isChoosing ? styles.inactiveToolbar : undefined}
+        ref={(element) => { if (element) element.inert = isChoosing }}
+      >
+        <SpreadsheetToolbar
+          isRefreshing={sync.isRefreshing}
+          onRefresh={sync.refresh}
+          queryControl={
+            <CellQueryDialog
+              value={query.filter}
+              onChange={query.handleFilterChange}
+              onRunJql={query.handleRunJql}
+              isApplying={query.filterResult?.state === 'loading'}
+              onApply={query.handleApplyFilter}
+            />
+          }
+        />
+      </div>
       <SheetStatus
         load={sheet.load}
         saveError={sheet.saveError}
@@ -50,18 +64,31 @@ export function WorkbookShell() {
         filterLoading={query.filterResult?.state === 'loading'}
         filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null}
       />
-      {data && (
-        <SpreadsheetGrid
-          ref={gridRef}
-          data={data}
-          selectedCell={selectedCell}
-          onChange={sheet.onAfterChange}
-          onSelection={(position) => {
-            selectedCellRef.current = position
-            setSelectedCell(position)
-          }}
-        />
-      )}
+      <div id="worksheet-content" className={styles.content}>
+        {/* Keep the grid's instance, data, size and pending work intact under the chooser. */}
+        <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}>
+          {data && (
+            <SpreadsheetGrid
+              ref={gridRef}
+              data={data}
+              selectedCell={selectedCell}
+              onChange={sheet.onAfterChange}
+              onSelection={(position) => {
+                selectedCellRef.current = position
+                setSelectedCell(position)
+              }}
+            />
+          )}
+        </div>
+        {isChoosing && <WorksheetChooser onBack={openSheet} />}
+      </div>
+      <WorksheetTabs
+        sheet={sheet.load.state === 'ready' ? sheet.load.sheet : null}
+        isChoosing={isChoosing}
+        onOpenSheet={openSheet}
+        onAdd={() => setIsChoosing(true)}
+        sheetButtonRef={sheetButtonRef}
+      />
     </div>
   )
 }

@@ -1,21 +1,45 @@
 .workbook {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
   height: 100vh;
-  background-color: #f8f8f8;
-  border: solid 1px #e5e5e5;
+  min-height: 400px;
+  background-color: var(--ds-surface, #ffffff);
+  border: solid 1px var(--ds-border, #dddee1);
+}
+
+.content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.grid {
+  position: absolute;
+  inset: 0;
+}
+
+/* visibility retains the dimensions used by Handsontable's virtualisation. */
+.coveredGrid {
+  visibility: hidden;
+}
+
+.inactiveToolbar {
+  opacity: var(--ds-opacity-disabled, 0.4);
 }
 
 .sheetMessage {
-  padding: 8px 10px;
+  padding: var(--ds-space-100, 8px) var(--ds-space-150, 12px);
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ds-space-050, 4px);
 }
 
 .status {
-  padding: 4px 10px;
-  font-size: 12px;
+  padding: var(--ds-space-050, 4px) var(--ds-space-150, 12px);
+  font: var(--ds-font-body-small, normal 400 12px/16px var(--ds-font-family-body, sans-serif));
 }
 
 .error {
-  color: #ae2e24;
+  color: var(--ds-text-danger, #ae2e24);
 }

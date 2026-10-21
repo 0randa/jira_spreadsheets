@@ -1,8 +1,8 @@
 .navbar {
   display: flex;
   align-items: center;
-  padding: 10px;
-  gap: 5px;
+  padding: var(--ds-space-150, 12px);
+  gap: var(--ds-space-050, 4px);
   flex-direction: row;
 }
 
@@ -19,22 +19,11 @@
   flex-shrink: 0;
 }
 
-.refreshButtonContainer button {
-  background: #ffffff !important;
-  color: #1868db !important;
-  border: 1px solid #1868db !important;
-  border-radius: 6px !important;
-}
-
-.refreshButtonContainer button:hover {
-  background: #f0f6ff !important;
-}
-
 .refreshButtonContent {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--ds-space-075, 6px);
 }
 
 

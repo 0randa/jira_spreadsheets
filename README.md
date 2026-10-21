@@ -352,7 +352,9 @@ Use this full workflow when developing with host tools. Section 5 provides the D
 
 The default command runs `docker/start-dev.mjs`, which checks dependencies/settings, waits up to 30 seconds for Vite, then starts the personal Forge tunnel. Both processes stream logs to Terminal 1. If either exits unexpectedly, development stops with a failure status. Ctrl+C or Compose shutdown stops both process groups. One-off commands override this default, so installing dependencies and running code checks do not start Vite or Forge.
 
-Vite listens on `0.0.0.0` inside the container, with host access limited to `http://127.0.0.1:5173`. The existing Vite configuration and application behaviour are unchanged. Ordinary source edits are visible through the bind mount. Docker can stay running during commits and pushes; stop it before switching branches or integrating substantial file changes.
+Vite listens on `0.0.0.0` inside the container, with host access limited to `http://127.0.0.1:5173`. Forge CLI 14.2.0 serves the single `main` Custom UI resource on port `8000`, also published only on host loopback. Jira loads this Forge endpoint, which injects the iframe bridge and proxies Vite; publishing Vite alone leaves Jira unable to complete its iframe handshake. Keep port `8000` free for this service. The existing Vite configuration and application behaviour are unchanged. Ordinary source edits are visible through the bind mount. Docker can stay running during commits and pushes; stop it before switching branches or integrating substantial file changes.
+
+If Jira stays on a grey loading bar with an iframe bridge handshake timeout, check `curl --fail http://localhost:8000/` from the host after the tunnel is ready. It should return the app HTML containing `global-bridge.js`. After changing Compose port mappings, use `docker compose up -d dev` to recreate the service; `docker compose restart` does not apply new mappings. This checks iframe delivery, not browser execution or spreadsheet functionality.
 
 ## Docker First-Time Setup
 
@@ -487,10 +489,13 @@ Do not work directly on `main`.
     - **Terminal 1**
       - `docker compose up`
 
-- `<new-branch>`: final check before push
+- `<new-branch>`: forge deploy your environement for reviewer + final check before push on website
+  - **Terminal 1: Docker running**
   - **Terminal 2**
-    - `docker compose exec dev npm run validate:forge`
-    - `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
+    - Validate again
+      - `docker compose exec dev npm run validate:forge`
+    - Deploy your current branch
+      - `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
     - stop the tunnel before checking the deployed snapshot:
       - `docker compose down`
   - **Browser**
@@ -548,6 +553,18 @@ Do not work directly on `main`.
 Use this section when something changes outside the normal edit → test → validate → commit workflow.
 
 Dependency volumes survive `docker compose down` and image rebuilds. `docker compose up --build` alone does not refresh installed packages: after either root or frontend manifest/lockfile changes, stop development and run `docker compose run --rm dev npm run install:all`. If image inputs also changed, build first, reinstall dependencies second, then start. Set Linux UID/GID before the first build and volume creation; changing them later does not change ownership in existing volumes.
+
+Run the following **from the repository root containing `compose.yaml`** whenever `package.json`, `package-lock.json`, `frontend/package.json`, or `frontend/package-lock.json` changes:
+
+```sh
+docker compose down
+docker compose run --rm dev npm run install:all
+docker compose up
+```
+
+Run these in order and restart only if installation succeeds. The synchronisation command uses the actual Compose service `dev`, whose working directory is `/workspace`. The root `install:all` script runs `npm ci && npm ci --prefix frontend`, installing both lockfiles into the shared `root_dependencies` and `frontend_dependencies` volumes. The one-off container uses those same volumes; `--rm` removes the temporary container, not the dependency volumes. Do not add `-v` to `down`.
+
+This service/working-directory/script mapping was verified with a read-only one-off container on 21 October 2026. No install is performed automatically at startup. If `npm ci` reports a manifest/lockfile mismatch, resolve it explicitly before retrying; do not bypass the lockfile with an unreviewed install.
 
 - you changed normal application code only
   - this means you changed files such as:
