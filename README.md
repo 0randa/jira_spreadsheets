@@ -392,6 +392,8 @@ Do this once. Use `main` after the Docker changes are merged; before then, check
     - `docker compose build`
   - install dependencies:
     - `docker compose run --rm dev npm run install:all`
+    - after both installs succeed, this records the root and frontend dependency file hashes inside their dependency volumes; no Forge credentials are required
+    - existing Docker users adopting the dependency check must rebuild the image once, then run this install command to initialise the records
   - verify Forge:
     - `docker compose run --rm dev forge whoami`
     - `docker compose run --rm dev forge environments list`
@@ -552,19 +554,11 @@ Do not work directly on `main`.
 
 Use this section when something changes outside the normal edit → test → validate → commit workflow.
 
-Dependency volumes survive `docker compose down` and image rebuilds. `docker compose up --build` alone does not refresh installed packages: after either root or frontend manifest/lockfile changes, stop development and run `docker compose run --rm dev npm run install:all`. If image inputs also changed, build first, reinstall dependencies second, then start. Set Linux UID/GID before the first build and volume creation; changing them later does not change ownership in existing volumes.
+When a teammate changes either project's `package.json` or `package-lock.json` and you run `git pull`, your files update but Docker's installed packages remain in their persistent volumes. The next `docker compose up` compares all four files with the SHA-256 hashes recorded after the last successful `install:all`. If they differ, or either installation record is missing, startup stops before Vite and Forge and prints the recovery commands. Docker does not reinstall automatically. The same check applies after merges and branch switches; it does not monitor dependency changes while development is already running.
 
-Run the following **from the repository root containing `compose.yaml`** whenever `package.json`, `package-lock.json`, `frontend/package.json`, or `frontend/package-lock.json` changes:
+Dependency volumes and their records survive `docker compose down` and image rebuilds. Normal dependency changes require reinstalling, not rebuilding the image; `up --build` alone does not refresh packages. The root `install:all` helper still runs `npm ci` followed by `npm ci --prefix frontend`, then records both installations only if both succeed. Failed installs leave startup blocked. Direct `npm ci` commands do not create these records; use `install:all` for Docker recovery. Host development and CI use the same credential-free command.
 
-```sh
-docker compose down
-docker compose run --rm dev npm run install:all
-docker compose up
-```
-
-Run these in order and restart only if installation succeeds. The synchronisation command uses the actual Compose service `dev`, whose working directory is `/workspace`. The root `install:all` script runs `npm ci && npm ci --prefix frontend`, installing both lockfiles into the shared `root_dependencies` and `frontend_dependencies` volumes. The one-off container uses those same volumes; `--rm` removes the temporary container, not the dependency volumes. Do not add `-v` to `down`.
-
-This service/working-directory/script mapping was verified with a read-only one-off container on 21 October 2026. No install is performed automatically at startup. If `npm ci` reports a manifest/lockfile mismatch, resolve it explicitly before retrying; do not bypass the lockfile with an unreviewed install.
+The recovery steps below run from the repository root containing `compose.yaml`. The one-off `dev` container works in `/workspace` and shares both dependency volumes; `--rm` removes that container, not its dependencies. Do not add `-v` to `down`. If image inputs also changed, build first, reinstall second, then start. Set Linux UID/GID before the first build and volume creation; changing them later does not change ownership in existing volumes.
 
 - you changed normal application code only
   - this means you changed files such as:
@@ -592,14 +586,15 @@ This service/working-directory/script mapping was verified with a read-only one-
     - added or removed an npm package
     - changed a package version
     - changed an npm script
-    - pulled/merged another branch that changed either dependency file
-  - dependencies inside Docker may now be out of date
-  - **Terminal 2**
+    - pulled/merged another branch that changed either file in the repository root or `frontend/`
+  - Docker stops at startup if installed dependencies are outdated or unverified; no image rebuild is needed for these file changes
+  - **Terminal 2 — host, repository root**
     - stop Docker:
       - `docker compose down`
     - reinstall root + frontend dependencies:
       - `docker compose run --rm dev npm run install:all`
-  - **Terminal 1**
+    - continue only after installation succeeds; resolve any manifest/lockfile mismatch instead of bypassing the lockfile
+  - **Terminal 1 — host, repository root**
     - restart development:
       - `docker compose up`
 

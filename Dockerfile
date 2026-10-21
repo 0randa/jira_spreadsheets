@@ -17,7 +17,7 @@ RUN test "$DEV_UID" -gt 0 && test "$DEV_GID" -gt 0 \
     && mkdir -p /workspace/node_modules /workspace/frontend/node_modules \
     && chown -R "$DEV_UID:$DEV_GID" /home/node /workspace
 
-COPY docker/start-dev.mjs /usr/local/lib/forge-dev/start-dev.mjs
+COPY docker/start-dev.mjs docker/dependencies.mjs /usr/local/lib/forge-dev/
 
 USER node
 ENV HOME=/home/node

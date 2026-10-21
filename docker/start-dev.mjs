@@ -1,19 +1,15 @@
 // Node built-ins: dependency checks, readiness checks, and process supervision.
 import { spawn } from 'node:child_process'
-import { access } from 'node:fs/promises'
 import http from 'node:http'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
+// Shared dependency checks: verify both persistent volumes before starting tools.
+import { checkDependencies } from './dependencies.mjs'
+
 export async function checkStartup(cwd, env) {
-  for (const file of ['node_modules/typescript/bin/tsc', 'frontend/node_modules/vite/bin/vite.js']) {
-    try {
-      await access(path.join(cwd, file))
-    } catch {
-      throw new Error('Dependencies are missing. Run: docker compose run --rm dev npm run install:all')
-    }
-  }
+  await checkDependencies(cwd)
 
   const missing = ['FORGE_EMAIL', 'FORGE_API_TOKEN', 'FORGE_ENVIRONMENT']
     .filter(name => !env[name]?.trim())
