@@ -45,6 +45,8 @@
 
 .cards {
   display: grid;
+  max-width: 1000px;
+  margin-inline: auto;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--ds-space-200, 16px);
   margin-top: var(--ds-space-500, 40px);
@@ -113,7 +115,7 @@
 }
 
 .cardTitle {
-  font: var(--ds-font-heading-xsmall, normal 600 14px/20px var(--ds-font-family-body, sans-serif));
+  font: var(--ds-font-heading-small, normal 600 16px/20px var(--ds-font-family-body, sans-serif));
 }
 
 .cardDescription {

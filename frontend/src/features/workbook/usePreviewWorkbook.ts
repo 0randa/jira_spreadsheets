@@ -45,7 +45,7 @@ export function usePreviewWorkbook() {
     const trimmed = name.trim()
     if (!trimmed) return 'Enter a worksheet name.'
     if (workspace.sheets.some(sheet => sheet.id !== id && sheet.name.toLowerCase() === trimmed.toLowerCase())) {
-      return 'A worksheet with this name already exists.'
+      return `A sheet with the name ‘${trimmed}’ already exists. Please enter another name.`
     }
     return null
   }
@@ -80,9 +80,15 @@ export function usePreviewWorkbook() {
     }
   }
 
-  const selectCell = (id: string, selection: CellPosition) => setWorkspace(current => ({
-    ...current, sheets: current.sheets.map(sheet => sheet.id === id ? { ...sheet, selection } : sheet),
-  }))
+  const selectCell = (id: string, selection: CellPosition) => setWorkspace(current => {
+    const sheet = current.sheets.find(item => item.id === id)
+    // Handsontable can report the same selection while applying updated props.
+    // Avoid feeding that notification back into another grid update.
+    if (!sheet || (sheet.selection?.rowIdx === selection.rowIdx && sheet.selection?.colIdx === selection.colIdx)) {
+      return current
+    }
+    return { ...current, sheets: current.sheets.map(item => item.id === id ? { ...item, selection } : item) }
+  })
 
   return { ...workspace, activeSheet, createBlank, selectSheet, openChooser, closeChooser,
     renameError, renameSheet, deleteSheet, updateCells, selectCell }

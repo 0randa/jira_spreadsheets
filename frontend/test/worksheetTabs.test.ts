@@ -7,15 +7,23 @@ import { WorksheetTabs } from '@/features/workbook/WorksheetTabs'
 import styles from '@/features/workbook/WorksheetTabs.module.css'
 
 vi.mock('@atlaskit/button/default/button', () => ({
-  default: forwardRef<HTMLButtonElement, { children: ReactNode; onClick: () => void }>(
-    ({ children, onClick }, ref) => createElement('button', { ref, onClick }, children)),
+  default: forwardRef<HTMLButtonElement, { children: ReactNode; onClick: () => void; onDoubleClick?: () => void }>(
+    ({ children, onClick, onDoubleClick }, ref) => createElement('button', { ref, onClick, onDoubleClick }, children)),
+}))
+vi.mock('@atlaskit/textfield', () => ({
+  default: forwardRef<HTMLInputElement, Record<string, unknown>>((props, ref) => createElement('input', { ...props, ref })),
 }))
 vi.mock('@atlaskit/button/icon/button', () => ({
   default: ({ label, onClick, isDisabled }: { label: string; onClick: () => void; isDisabled?: boolean }) =>
     createElement('button', { 'aria-label': label, onClick, disabled: isDisabled }, label),
 }))
-vi.mock('@atlaskit/popup/popup', () => ({ Popup: () => null }))
-vi.mock('@/features/workbook/icons', () => ({ AddIcon: () => null, ChevronLeftIcon: () => null, ChevronRightIcon: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup', () => ({ Popup: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({ PopupTrigger: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup-content', () => ({ PopupContent: () => null }))
+vi.mock('@atlaskit/modal-dialog', () => ({
+  default: () => null, ModalHeader: () => null, ModalTitle: () => null, ModalBody: () => null, ModalFooter: () => null,
+}))
+vi.mock('@/features/workbook/icons', () => ({ AddIcon: () => null, ChevronLeftIcon: () => null, ChevronRightIcon: () => null, CrossIcon: () => null }))
 
 let renderer: ReactTestRenderer
 let resize: () => void
@@ -36,7 +44,10 @@ const strip = {
   getBoundingClientRect: () => ({ left: 50, right: 50 + width }),
 }
 const list = {}
+const focusTab = vi.fn()
+const focusInput = vi.fn()
 const tabNode = (index: number) => ({
+  querySelector: () => ({ focus: focusTab }),
   getBoundingClientRect: () => ({ left: 50 + index * 100 - scrollLeft, right: 50 + (index + 1) * 100 - scrollLeft }),
 })
 let props: ComponentProps<typeof WorksheetTabs>
@@ -63,6 +74,7 @@ function open() {
   act(() => {
     renderer = create(createElement(WorksheetTabs, props), {
       createNodeMock: element => {
+        if (element.type === 'input') return { focus: focusInput, select: vi.fn() }
         if (element.props.className === styles.strip) return strip
         if (element.props.className === styles.tabs) return list
         if (element.type === 'div' && element.props.className?.split(' ').includes(styles.tab)) {
@@ -81,12 +93,37 @@ function update(next: Partial<typeof props>) {
   act(() => renderer.update(createElement(WorksheetTabs, props)))
 }
 
+test('Enter finishes inline rename without focusing the tab and showing a new focus outline', () => {
+  props.onCommitRename = vi.fn(() => null)
+  open()
+  const startEditing = () => act(() => {
+    renderer.root.findAllByType('button').find(node => node.children.includes('Sheet 1'))!.props.onDoubleClick()
+  })
+  startEditing()
+  expect(focusInput).toHaveBeenCalledWith({ preventScroll: true })
+  act(() => renderer.root.findByType('input').props.onChange({ currentTarget: { value: 'Planning' } }))
+  const input = renderer.root.findByType('input').props
+  act(() => input.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() }))
+  act(() => input.onBlur())
+  expect(props.onCommitRename).toHaveBeenCalledExactlyOnceWith('0', 'Planning')
+  expect(renderer.root.findAllByType('input')).toHaveLength(0)
+  expect(focusTab).not.toHaveBeenCalled()
+
+  // Escape retains the existing keyboard focus restoration when cancelling.
+  startEditing()
+  act(() => renderer.root.findByType('input').props.onKeyDown({
+    key: 'Escape', nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn(),
+  }))
+  expect(focusTab).toHaveBeenCalledWith({ preventScroll: true })
+})
+
 test('fixed controls surround tabs; arrows page only the strip and stop at either end', () => {
   open()
   const buttons = renderer.root.findAllByType('button')
   expect(buttons.map(button => button.children.join(''))).toEqual([
     'Scroll worksheets left', 'Add worksheet', ...sheets.map(sheet => sheet.name), 'Scroll worksheets right',
   ])
+  expect(buttons.every(button => button.props.onDoubleClick === undefined)).toBe(true)
   expect(button('Scroll worksheets left').props.disabled).toBe(true)
   expect(button('Scroll worksheets right').props.disabled).toBe(false)
   click('Scroll worksheets right')

@@ -1,4 +1,7 @@
 .bar {
+  position: relative;
+  /* Place the entire tab/menu layer above the isolated worksheet content. */
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: var(--ds-space-100, 8px);
@@ -37,27 +40,20 @@
 }
 
 .tab {
+  position: relative;
   display: flex;
   align-items: center;
   flex-shrink: 0;
   border-radius: var(--ds-radius-medium, 6px);
 }
 
-.selectedTab {
-  position: relative;
-  background: var(--ds-background-selected, #e9f2ff);
+/* Parent-rendered popups need the same layer as Atlaskit's portal, above grid headers. */
+.tab > [data-placement] {
+  z-index: 400;
 }
 
-.selectedTab::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 25%;
-  bottom: 25%;
-  width: 2px;
-  background: var(--ds-border-selected, #0c66e4);
-  pointer-events: none;
-  z-index: 1;
+.selectedTab {
+  background: var(--ds-background-selected, #e9f2ff);
 }
 
 .selectedTab > button,
@@ -84,10 +80,36 @@
   background: var(--ds-background-neutral, #0515240f);
 }
 
+.renameField {
+  width: 120px;
+}
+
+.renameField input {
+  color: var(--ds-text-selected, #0c66e4);
+  font-weight: var(--ds-font-weight-semibold, 600);
+}
+
 .actions {
   display: flex;
   flex-direction: column;
+  min-width: 128px;
   padding: var(--ds-space-050, 4px);
+  border-radius: var(--ds-radius-large, 8px);
+}
+
+.actions > button {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.actions > button:hover {
+  background: var(--ds-background-neutral, #0515240f);
+}
+
+.actions > button[data-action="delete"],
+.actions > button[data-action="delete"]:hover,
+.actions > button[data-action="delete"]:active {
+  color: var(--ds-text-danger, #ae2e24);
 }
 
 .count {

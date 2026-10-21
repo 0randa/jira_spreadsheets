@@ -49,6 +49,8 @@
 
 .content {
   position: relative;
+  /* Keep Handsontable's header/overlay layers inside the worksheet content. */
+  isolation: isolate;
   flex: 1;
   min-height: 0;
 }

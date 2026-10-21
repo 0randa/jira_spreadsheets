@@ -1,3 +1,6 @@
+vi.mock('@atlaskit/modal-dialog', () => ({
+  default: () => null, ModalHeader: () => null, ModalTitle: () => null, ModalBody: () => null, ModalFooter: () => null,
+}))
 import { createElement, forwardRef, useEffect, useImperativeHandle } from 'react'
 import type { ReactNode } from 'react'
 import { act, create } from 'react-test-renderer'
@@ -21,7 +24,11 @@ vi.mock('@atlaskit/icon/core/download', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/refresh', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/chevron-left', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
-vi.mock('@atlaskit/popup/popup', () => ({ Popup: () => null }))
+vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup', () => ({ Popup: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({ PopupTrigger: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup-content', () => ({ PopupContent: () => null }))
 
 // Keep real sheet/query/refresh hooks; replace DOM-dependent rendering only.
 vi.mock('@atlaskit/button/default/button', () => ({
@@ -32,6 +39,9 @@ vi.mock('@atlaskit/button/default/button', () => ({
     ref, onClick: props.onClick, 'aria-current': props['aria-current'],
     disabled: props.isDisabled, 'aria-label': props['aria-label'],
   }, props.children)),
+}))
+vi.mock('@atlaskit/textfield', () => ({
+  default: forwardRef<HTMLInputElement, Record<string, unknown>>((props, ref) => createElement('input', { ...props, ref })),
 }))
 vi.mock('@atlaskit/button/icon/button', () => ({
   default: ({ label, onClick }: { label: string; onClick: () => void }) =>

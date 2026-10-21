@@ -21,7 +21,7 @@ export default function PreviewWorkbook() {
   const gridRef = useRef<SpreadsheetGridHandle>(null)
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
   const [filter, setFilter] = useState(EMPTY_FILTER)
-  const [dialog, setDialog] = useState<{ action: 'rename' | 'delete'; id: string } | null>(null)
+  const [dialog, setDialog] = useState<{ action: 'delete'; id: string } | null>(null)
   const dialogSheet = workbook.sheets.find(sheet => sheet.id === dialog?.id)
 
   const navigate = (action: () => void) => {
@@ -64,13 +64,13 @@ export default function PreviewWorkbook() {
             sheetButtonRef={sheetButtonRef} onOpenSheet={returnToSheet}
             onAdd={() => navigate(workbook.openChooser)}
             onSelectSheet={id => navigate(() => workbook.selectSheet(id))}
-            onRenameSheet={id => navigate(() => setDialog({ action: 'rename', id }))}
+            onCommitRename={workbook.renameSheet}
             onDeleteSheet={id => navigate(() => setDialog({ action: 'delete', id }))} />
         )}
         {dialog && dialogSheet && (
-          <WorksheetActionsDialog key={`${dialog.action}:${dialog.id}`} action={dialog.action} sheet={dialogSheet}
+          <WorksheetActionsDialog key={dialog.id} sheet={dialogSheet}
             returnFocusRef={sheetButtonRef}
-            onClose={() => setDialog(null)} onRename={workbook.renameSheet}
+            onClose={() => setDialog(null)}
             onDelete={id => navigate(() => workbook.deleteSheet(id))} />
         )}
       </div>
