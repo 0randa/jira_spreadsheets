@@ -51,9 +51,30 @@ export type CellInput =
 
 // ---- sheet (src/resolvers/sheet.ts) ----
 
-// invoke("getSheet")
+// only blank grids for now, the other types come later
+export type SheetType = "blank";
+
+// one tab in the footer, order is its position (0 = first)
+export type SheetSummary = {
+  id: string;
+  name: string;
+  type: SheetType;
+  order: number;
+};
+
+// invoke("listSheets"), the project's tabs in order, [] if there are none
+export type ListSheetsResponse = { sheets: SheetSummary[] };
+
+// invoke("createSheet", payload), the new tab, named "Sheet N"
+export type CreateSheetRequest = { type: SheetType };
+
+export type CreateSheetResponse = { sheet: SheetSummary };
+
+// invoke("getSheet", payload)
+export type GetSheetRequest = { sheetId: string };
+
 export type GetSheetResponse = {
-  sheet: { id: string; name: string };
+  sheet: SheetSummary;
   cells: Cell[];
 };
 
@@ -91,7 +112,9 @@ export type RefreshResult =
   | { cell: string; ok: true; count: number }
   | { cell: string; ok: false; error: string };
 
-// invoke("refreshSheet")
+// invoke("refreshSheet", payload), reruns that tab's jql cells
+export type RefreshSheetRequest = { sheetId: string };
+
 export type RefreshSheetResponse = { results: RefreshResult[] };
 
 // ---- filter options (src/resolvers/filter.ts) ----
