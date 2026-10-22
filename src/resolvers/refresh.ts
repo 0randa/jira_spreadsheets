@@ -14,11 +14,11 @@ const repo: SheetRepo = { ...sheets, ...cells };
 /**
  * Reruns every jql cell in one tab.
  * frontend calls: invoke("refreshSheet", { sheetId })
- * no sheetId refreshes the first tab
  * counts are per user, jira only counts what the viewer can see
  *
  * @param req the request forge passes in
  * @returns { results } one per jql cell, e.g. { cell: "A1", ok: true, count: 7 }
+ * @throws if sheetId is missing or the sheet isn't in this project
  */
 export const refreshSheet = async (
   req: Request,
@@ -29,9 +29,9 @@ export const refreshSheet = async (
   // consent errors must reach forge so it can show the "allow access" prompt
   return refreshProjectSheet(
     projectId,
+    sheetId,
     repo,
     countIssues,
     needsConsent,
-    sheetId,
   );
 };

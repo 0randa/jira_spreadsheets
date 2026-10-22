@@ -1,14 +1,13 @@
 /**
- * Pulls an optional sheetId out of a payload.
+ * Pulls the sheetId out of a payload.
  * lives here, not in resolvers/, since index.ts would register it
  *
  * @param payload whatever the frontend sent
- * @returns the sheetId, or undefined if there isn't one
- * @throws if sheetId is there but isn't text
+ * @returns the sheetId
+ * @throws if sheetId is missing or isn't text
  */
-export const readSheetId = (payload: unknown): string | undefined => {
+export const readSheetId = (payload: unknown): string => {
   const sheetId = (payload as { sheetId?: unknown } | null)?.sheetId;
-  if (sheetId === undefined) return undefined;
-  if (typeof sheetId !== "string") throw new Error("sheetId must be text.");
+  if (typeof sheetId !== "string") throw new Error("sheetId is required.");
   return sheetId;
 };

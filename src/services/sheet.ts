@@ -6,13 +6,21 @@ import type {
   ListSheetsResponse,
   SaveCellResult,
   SaveCellsResponse,
+  SheetSummary,
+  SheetType,
 } from "../../shared/api";
 
 export const ROW_COUNT = 200;
 export const COL_COUNT = 26;
 export const MAX_VALUE_LENGTH = 32767;
 
-export type SheetRow = { id: string; projectId: string; name: string };
+export type SheetRow = {
+  id: string;
+  projectId: string;
+  name: string;
+  type: SheetType;
+  order: number;
+};
 
 export type CellRow = {
   rowIdx: number;
@@ -37,11 +45,11 @@ export type CellWrite = {
 export type CellPosition = { rowIdx: number; colIdx: number };
 
 export type SheetRepo = {
-  findFirstSheet: (projectId: string) => Promise<SheetRow | null>;
   findSheet: (sheetId: string) => Promise<SheetRow | null>;
   listSheets: (projectId: string) => Promise<SheetRow[]>;
-  claimFirstSheet: (projectId: string) => Promise<boolean>;
-  insertSheet: (sheet: SheetRow, order: number) => Promise<void>;
+  readSheetNumber: (projectId: string) => Promise<number>;
+  claimSheetNumber: (projectId: string, number: number) => Promise<boolean>;
+  insertSheet: (sheet: SheetRow) => Promise<boolean>;
   touchSheet: (sheetId: string) => Promise<void>;
   listCells: (sheetId: string) => Promise<CellRow[]>;
   upsertCells: (
@@ -52,10 +60,15 @@ export type SheetRepo = {
   deleteCells: (sheetId: string, cells: CellPosition[]) => Promise<void>;
 };
 
-const CLAIM_RETRIES = 3;
-const CLAIM_WAIT_MS = 150;
+const NAME_RETRIES = 5;
 
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+// drops projectId, the frontend doesn't need it
+const toSummary = ({ id, name, type, order }: SheetRow): SheetSummary => ({
+  id,
+  name,
+  type,
+  order,
+});
 
 /**
  * Turns a saved cell row into the Cell shape the frontend gets.
@@ -170,42 +183,6 @@ export const parseCellInput = (
 };
 
 /**
- * Finds the project's sheet, or makes "Sheet 1" the first time.
- * only the request that wins the claim creates it, the rest wait for it
- *
- * @param projectId the project from forge's context
- * @param repo where sheets are stored
- * @returns the project's first sheet
- */
-const findOrCreateSheet = async (
-  projectId: string,
-  repo: SheetRepo,
-): Promise<SheetRow> => {
-  const existing = await repo.findFirstSheet(projectId);
-  if (existing) return existing;
-
-  if (!(await repo.claimFirstSheet(projectId))) {
-    // someone else is creating it, give them a moment
-    for (let attempt = 0; attempt < CLAIM_RETRIES; attempt++) {
-      await wait(CLAIM_WAIT_MS);
-      const created = await repo.findFirstSheet(projectId);
-      if (created) return created;
-    }
-    // they never finished, so make it ourselves
-  }
-
-  await repo.insertSheet(
-    { id: crypto.randomUUID(), projectId, name: "Sheet 1" },
-    0,
-  );
-
-  // re-read so two creators still end up on the same sheet
-  const sheet = await repo.findFirstSheet(projectId);
-  if (!sheet) throw new Error("Couldn't create the sheet.");
-  return sheet;
-};
-
-/**
  * Gets a sheet, but only if it's in this project.
  *
  * @param projectId the project from forge's context
@@ -230,68 +207,82 @@ const findProjectSheet = async (
 
 /**
  * Gets the project's tabs, in order.
- * makes "Sheet 1" first if the project has none yet
+ * never makes one, a new project just gets []
  *
  * @param projectId the project from forge's context
  * @param repo where sheets are stored
- * @returns { sheets } e.g. [{ id, name: "Sheet 1" }, { id, name: "Sheet 2" }]
+ * @returns { sheets } e.g. [{ id, name: "Sheet 1", type: "blank", order: 0 }]
  */
 export const listProjectSheets = async (
   projectId: string,
   repo: SheetRepo,
 ): Promise<ListSheetsResponse> => {
-  await findOrCreateSheet(projectId, repo);
   const rows = await repo.listSheets(projectId);
-  return { sheets: rows.map(({ id, name }) => ({ id, name })) };
+  return { sheets: rows.map(toSummary) };
 };
 
 /**
- * Adds a new empty tab at the end, named after how many tabs there are.
- * e.g. 2 tabs already -> "Sheet 3"
- * two clicks at the same moment can get the same name, that's fine
+ * Adds a new empty tab at the end, named "Sheet N".
+ * N comes from the project's counter, so it's never reused after a delete
+ * if someone already renamed a tab to "Sheet N", it moves on to the next N
  *
  * @param projectId the project from forge's context
+ * @param type what kind of sheet, from the payload
  * @param repo where sheets are stored
  * @returns { sheet } the new tab
+ * @throws if the type isn't "blank" or no free name turned up
  */
 export const addSheet = async (
   projectId: string,
+  type: unknown,
   repo: SheetRepo,
 ): Promise<CreateSheetResponse> => {
-  const { sheets } = await listProjectSheets(projectId, repo);
-  const sheet = {
-    id: crypto.randomUUID(),
-    projectId,
-    name: `Sheet ${sheets.length + 1}`,
-  };
+  if (type !== "blank") {
+    throw new Error("Only blank sheets can be made for now.");
+  }
 
-  // the new tab goes last
-  await repo.insertSheet(sheet, sheets.length);
-  return { sheet: { id: sheet.id, name: sheet.name } };
+  // the new tab goes after the last one
+  const existing = await repo.listSheets(projectId);
+  const last = existing[existing.length - 1];
+  const order = last ? last.order + 1 : 0;
+
+  for (let attempt = 0; attempt < NAME_RETRIES; attempt++) {
+    const number = await repo.readSheetNumber(projectId);
+    // someone else took this number first, read the next one
+    if (!(await repo.claimSheetNumber(projectId, number))) continue;
+
+    const sheet: SheetRow = {
+      id: crypto.randomUUID(),
+      projectId,
+      name: `Sheet ${number}`,
+      type,
+      order,
+    };
+    if (await repo.insertSheet(sheet)) return { sheet: toSummary(sheet) };
+  }
+
+  throw new Error("Couldn't name the new sheet, please try again.");
 };
 
 /**
  * Loads a sheet and all its filled cells.
- * no sheetId loads the first tab, making "Sheet 1" if there isn't one
  *
  * @param projectId the project from forge's context
  * @param repo where sheets and cells are stored
- * @param sheetId the tab to load, optional
+ * @param sheetId the tab to load
  * @returns { sheet, cells }
  * @throws if the sheet isn't in this project
  */
 export const loadSheet = async (
   projectId: string,
   repo: SheetRepo,
-  sheetId?: string,
+  sheetId: string,
 ): Promise<GetSheetResponse> => {
-  const sheet = sheetId
-    ? await findProjectSheet(projectId, sheetId, repo)
-    : await findOrCreateSheet(projectId, repo);
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
   const rows = await repo.listCells(sheet.id);
 
   return {
-    sheet: { id: sheet.id, name: sheet.name },
+    sheet: toSummary(sheet),
     cells: rows.map((row) => rowToCell(sheet.id, row)),
   };
 };

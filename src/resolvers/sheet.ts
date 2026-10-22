@@ -25,11 +25,10 @@ const repo: SheetRepo = { ...sheets, ...cells };
 /**
  * Loads one tab and its cells.
  * frontend calls: invoke("getSheet", { sheetId })
- * no sheetId loads the first tab, making "Sheet 1" the first time
  *
  * @param req the request forge passes in
- * @returns { sheet: { id, name }, cells }
- * @throws if the sheet isn't in this project
+ * @returns { sheet: { id, name, type, order }, cells }
+ * @throws if sheetId is missing or the sheet isn't in this project
  */
 export const getSheet = async (req: Request): Promise<GetSheetResponse> => {
   const { projectId } = getProjectContext(req);
@@ -40,9 +39,10 @@ export const getSheet = async (req: Request): Promise<GetSheetResponse> => {
 /**
  * Lists the project's tabs, in order.
  * frontend calls: invoke("listSheets")
+ * a project with no tabs gets [], this never makes one
  *
  * @param req the request forge passes in
- * @returns { sheets: [{ id, name }] }
+ * @returns { sheets: [{ id, name, type, order }] }
  */
 export const listSheets = async (req: Request): Promise<ListSheetsResponse> => {
   const { projectId } = getProjectContext(req);
@@ -52,17 +52,19 @@ export const listSheets = async (req: Request): Promise<ListSheetsResponse> => {
 
 /**
  * Adds a new empty tab at the end.
- * frontend calls: invoke("createSheet")
+ * frontend calls: invoke("createSheet", { type: "blank" })
  *
  * @param req the request forge passes in
- * @returns { sheet: { id, name } } the new tab
+ * @returns { sheet: { id, name, type, order } } the new tab
+ * @throws if the type isn't "blank"
  */
 export const createSheet = async (
   req: Request,
 ): Promise<CreateSheetResponse> => {
   const { projectId } = getProjectContext(req);
+  const type = (req.payload as { type?: unknown } | null)?.type;
   await ensureMigrated();
-  return addSheet(projectId, repo);
+  return addSheet(projectId, type, repo);
 };
 
 /**

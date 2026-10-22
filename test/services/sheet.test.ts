@@ -13,28 +13,34 @@ import {
 
 // in-memory stand-in for the forge sql repositories
 const fakeRepo = () => {
-  const sheets: (SheetRow & { order: number })[] = [];
+  const sheets: SheetRow[] = [];
   const cells = new Map<string, Map<string, CellRow>>();
-  const claimed = new Set<string>();
+  const counters = new Map<string, number>();
   const calls = { inserts: 0, touches: 0, upserts: 0, deletes: 0 };
 
   const repo: SheetRepo = {
-    findFirstSheet: async (projectId) =>
-      sheets.find((sheet) => sheet.projectId === projectId) ?? null,
     findSheet: async (sheetId) =>
       sheets.find((sheet) => sheet.id === sheetId) ?? null,
     listSheets: async (projectId) =>
       sheets
         .filter((sheet) => sheet.projectId === projectId)
         .sort((a, b) => a.order - b.order),
-    claimFirstSheet: async (projectId) => {
-      if (claimed.has(projectId)) return false;
-      claimed.add(projectId);
+    readSheetNumber: async (projectId) => counters.get(projectId) ?? 1,
+    claimSheetNumber: async (projectId, number) => {
+      if ((counters.get(projectId) ?? 1) !== number) return false;
+      counters.set(projectId, number + 1);
       return true;
     },
-    insertSheet: async (sheet, order) => {
+    // like the unique index on (project_id, name)
+    insertSheet: async (sheet) => {
       calls.inserts++;
-      sheets.push({ ...sheet, order });
+      const taken = sheets.some(
+        (other) =>
+          other.projectId === sheet.projectId && other.name === sheet.name,
+      );
+      if (taken) return false;
+      sheets.push(sheet);
+      return true;
     },
     touchSheet: async () => {
       calls.touches++;
@@ -68,92 +74,101 @@ const fakeRepo = () => {
     },
   };
 
-  return { repo, sheets, claimed, calls };
+  return { repo, sheets, counters, calls };
 };
 
-test("first open creates one empty sheet", async () => {
-  const { repo, sheets } = fakeRepo();
+// makes a blank tab and returns its id
+const newSheet = async (repo: SheetRepo, projectId = "10000") =>
+  (await addSheet(projectId, "blank", repo)).sheet.id;
 
-  const result = await loadSheet("10000", repo);
-
-  assert.equal(result.sheet.name, "Sheet 1");
-  assert.deepStrictEqual(result.cells, []);
-  assert.equal(sheets.length, 1);
-  assert.equal(sheets[0].projectId, "10000");
-});
-
-test("opening again reuses the same sheet", async () => {
-  const { repo, sheets } = fakeRepo();
-
-  const first = await loadSheet("10000", repo);
-  const second = await loadSheet("10000", repo);
-
-  assert.equal(second.sheet.id, first.sheet.id);
-  assert.equal(sheets.length, 1);
-});
-
-test("each project gets its own sheet", async () => {
-  const { repo } = fakeRepo();
-
-  const a = await loadSheet("10000", repo);
-  const b = await loadSheet("20000", repo);
-
-  assert.notEqual(a.sheet.id, b.sheet.id);
-});
-
-test("losing the claim waits for the other request's sheet", async () => {
-  const { repo, sheets, claimed, calls } = fakeRepo();
-  claimed.add("10000");
-  // the winner finishes creating it while we wait
-  setTimeout(() => {
-    sheets.push({ id: "winner", projectId: "10000", name: "Sheet 1", order: 0 });
-  }, 50);
-
-  const result = await loadSheet("10000", repo);
-
-  assert.equal(result.sheet.id, "winner");
-  assert.equal(calls.inserts, 0);
-});
-
-test("if the claim winner never finishes, the sheet is still created", async () => {
-  const { repo, claimed, sheets } = fakeRepo();
-  claimed.add("10000");
-
-  const result = await loadSheet("10000", repo);
-
-  assert.equal(result.sheet.name, "Sheet 1");
-  assert.equal(sheets.length, 1);
-});
-
-test("listing a new project's tabs makes Sheet 1", async () => {
-  const { repo } = fakeRepo();
+test("a new project lists no tabs and listing makes none", async () => {
+  const { repo, calls } = fakeRepo();
 
   const { sheets } = await listProjectSheets("10000", repo);
 
-  assert.deepStrictEqual(
-    sheets.map((sheet) => sheet.name),
-    ["Sheet 1"],
-  );
+  assert.deepStrictEqual(sheets, []);
+  assert.equal(calls.inserts, 0);
 });
 
 test("added tabs are named in order and go last", async () => {
   const { repo } = fakeRepo();
 
-  const second = await addSheet("10000", repo);
-  const third = await addSheet("10000", repo);
+  const first = await addSheet("10000", "blank", repo);
+  const second = await addSheet("10000", "blank", repo);
   const { sheets } = await listProjectSheets("10000", repo);
 
+  assert.deepStrictEqual(first.sheet, {
+    id: first.sheet.id,
+    name: "Sheet 1",
+    type: "blank",
+    order: 0,
+  });
   assert.equal(second.sheet.name, "Sheet 2");
-  assert.equal(third.sheet.name, "Sheet 3");
   assert.deepStrictEqual(
-    sheets.map((sheet) => sheet.name),
-    ["Sheet 1", "Sheet 2", "Sheet 3"],
+    sheets.map((sheet) => [sheet.name, sheet.type, sheet.order]),
+    [
+      ["Sheet 1", "blank", 0],
+      ["Sheet 2", "blank", 1],
+    ],
   );
+});
+
+test("sheet numbers are never reused after a tab is gone", async () => {
+  const { repo, sheets } = fakeRepo();
+  await newSheet(repo);
+  await newSheet(repo);
+  // Sheet 2 is deleted
+  sheets.splice(1, 1);
+
+  const { sheet } = await addSheet("10000", "blank", repo);
+
+  assert.equal(sheet.name, "Sheet 3");
+  assert.equal(sheet.order, 1);
+});
+
+test("a name someone already picked is skipped", async () => {
+  const { repo, sheets } = fakeRepo();
+  sheets.push({
+    id: "renamed",
+    projectId: "10000",
+    name: "Sheet 1",
+    type: "blank",
+    order: 0,
+  });
+
+  const { sheet } = await addSheet("10000", "blank", repo);
+
+  assert.equal(sheet.name, "Sheet 2");
+});
+
+test("losing the number to another request takes the next one", async () => {
+  const { repo, counters } = fakeRepo();
+  const claim = repo.claimSheetNumber;
+  // another request grabs 1 between our read and our claim
+  repo.claimSheetNumber = async (projectId, number) => {
+    repo.claimSheetNumber = claim;
+    counters.set(projectId, 2);
+    return false;
+  };
+
+  const { sheet } = await addSheet("10000", "blank", repo);
+
+  assert.equal(sheet.name, "Sheet 2");
+});
+
+test("only blank sheets can be added", async () => {
+  const { repo, calls } = fakeRepo();
+
+  await expect(addSheet("10000", "jira", repo)).rejects.toThrow(
+    "Only blank sheets can be made for now.",
+  );
+  assert.equal(calls.inserts, 0);
 });
 
 test("tabs only list the project's own sheets", async () => {
   const { repo } = fakeRepo();
-  await addSheet("20000", repo);
+  await newSheet(repo, "20000");
+  await newSheet(repo);
 
   const { sheets } = await listProjectSheets("10000", repo);
 
@@ -165,13 +180,14 @@ test("tabs only list the project's own sheets", async () => {
 
 test("loading by sheetId opens that tab's cells", async () => {
   const { repo } = fakeRepo();
-  const { sheet } = await addSheet("10000", repo);
-  await saveSheetCells("10000", null, sheet.id, [
+  const firstId = await newSheet(repo);
+  const secondId = await newSheet(repo);
+  await saveSheetCells("10000", null, secondId, [
     { rowIdx: 0, colIdx: 0, kind: "manual", value: "only in Sheet 2" },
   ], repo);
 
-  const second = await loadSheet("10000", repo, sheet.id);
-  const first = await loadSheet("10000", repo);
+  const second = await loadSheet("10000", repo, secondId);
+  const first = await loadSheet("10000", repo, firstId);
 
   assert.equal(second.sheet.name, "Sheet 2");
   assert.equal(second.cells.length, 1);
@@ -181,16 +197,16 @@ test("loading by sheetId opens that tab's cells", async () => {
 
 test("can't load another project's sheet by id", async () => {
   const { repo } = fakeRepo();
-  const other = await loadSheet("20000", repo);
+  const otherId = await newSheet(repo, "20000");
 
-  await expect(
-    loadSheet("10000", repo, other.sheet.id),
-  ).rejects.toThrow("Sheet not found.");
+  await expect(loadSheet("10000", repo, otherId)).rejects.toThrow(
+    "Sheet not found.",
+  );
 });
 
 test("text, numbers and jira cells come back after a reload", async () => {
   const { repo } = fakeRepo();
-  const { sheet } = await loadSheet("10000", repo);
+  const sheet = { id: await newSheet(repo) };
 
   const { results } = await saveSheetCells("10000", "abc123", sheet.id, [
     { rowIdx: 0, colIdx: 0, kind: "manual", value: "Sprint 1" },
@@ -205,7 +221,7 @@ test("text, numbers and jira cells come back after a reload", async () => {
 
   assert.isTrue(results.every((result) => result.ok));
 
-  const reloaded = await loadSheet("10000", repo);
+  const reloaded = await loadSheet("10000", repo, sheet.id);
   const values = reloaded.cells.map((cell) => [
     cell.rowIdx,
     cell.colIdx,
@@ -223,7 +239,7 @@ test("text, numbers and jira cells come back after a reload", async () => {
 
 test("editing a cell overwrites it", async () => {
   const { repo } = fakeRepo();
-  const { sheet } = await loadSheet("10000", repo);
+  const sheet = { id: await newSheet(repo) };
 
   await saveSheetCells("10000", "abc123", sheet.id, [
     { rowIdx: 0, colIdx: 0, kind: "manual", value: "old" },
@@ -232,14 +248,14 @@ test("editing a cell overwrites it", async () => {
     { rowIdx: 0, colIdx: 0, kind: "manual", value: "new" },
   ], repo);
 
-  const { cells } = await loadSheet("10000", repo);
+  const { cells } = await loadSheet("10000", repo, sheet.id);
   assert.equal(cells.length, 1);
   assert.equal(cells[0].value, "new");
 });
 
 test("clearing a cell deletes its row", async () => {
   const { repo } = fakeRepo();
-  const { sheet } = await loadSheet("10000", repo);
+  const sheet = { id: await newSheet(repo) };
   await saveSheetCells("10000", null, sheet.id, [
     { rowIdx: 0, colIdx: 0, kind: "manual", value: "a" },
     { rowIdx: 0, colIdx: 1, kind: "manual", value: "b" },
@@ -250,13 +266,13 @@ test("clearing a cell deletes its row", async () => {
     { rowIdx: 0, colIdx: 1, kind: "manual", value: "" },
   ], repo);
 
-  const { cells } = await loadSheet("10000", repo);
+  const { cells } = await loadSheet("10000", repo, sheet.id);
   assert.deepStrictEqual(cells, []);
 });
 
 test("bad cells are rejected one by one, the rest still save", async () => {
   const { repo } = fakeRepo();
-  const { sheet } = await loadSheet("10000", repo);
+  const sheet = { id: await newSheet(repo) };
 
   const { results } = await saveSheetCells("10000", null, sheet.id, [
     { rowIdx: 0, colIdx: 0, kind: "manual", value: "ok" },
@@ -273,26 +289,26 @@ test("bad cells are rejected one by one, the rest still save", async () => {
     [true, false, false, false, false, false, false],
   );
 
-  const { cells } = await loadSheet("10000", repo);
+  const { cells } = await loadSheet("10000", repo, sheet.id);
   assert.deepStrictEqual(cells.map((cell) => cell.value), ["ok"]);
 });
 
 test("the last edit to the same cell in one save wins", async () => {
   const { repo } = fakeRepo();
-  const { sheet } = await loadSheet("10000", repo);
+  const sheet = { id: await newSheet(repo) };
 
   await saveSheetCells("10000", null, sheet.id, [
     { rowIdx: 0, colIdx: 0, kind: "manual", value: "first" },
     { rowIdx: 0, colIdx: 0, kind: "manual", value: "second" },
   ], repo);
 
-  const { cells } = await loadSheet("10000", repo);
+  const { cells } = await loadSheet("10000", repo, sheet.id);
   assert.deepStrictEqual(cells.map((cell) => cell.value), ["second"]);
 });
 
 test("saving nothing valid doesn't touch the database", async () => {
   const { repo, calls } = fakeRepo();
-  const { sheet } = await loadSheet("10000", repo);
+  const sheet = { id: await newSheet(repo) };
 
   await saveSheetCells("10000", null, sheet.id, [{ kind: "nope" }], repo);
 
@@ -304,10 +320,10 @@ test("saving nothing valid doesn't touch the database", async () => {
 
 test("can't save to another project's sheet", async () => {
   const { repo } = fakeRepo();
-  const other = await loadSheet("20000", repo);
+  const otherId = await newSheet(repo, "20000");
 
   await expect(
-    saveSheetCells("10000", null, other.sheet.id, [], repo),
+    saveSheetCells("10000", null, otherId, [], repo),
   ).rejects.toThrow("Sheet not found.");
   await expect(
     saveSheetCells("10000", null, "missing", [], repo),
