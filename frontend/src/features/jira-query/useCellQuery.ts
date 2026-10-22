@@ -66,6 +66,13 @@ export function createQueryController(cells: CellState) {
         if (basicTicket === ticket) basicTicket = null
       }
     },
+    cancelPending() {
+      requestId++
+      pending.forEach(ticket => cells.cancelQuery(ticket))
+      pending.clear()
+      basicTicket = null
+      update({ ...state, filterResult: null, rawError: null })
+    },
     dispose() {
       alive = false
       pending.forEach(ticket => cells.cancelQuery(ticket))

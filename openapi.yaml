@@ -136,6 +136,75 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /renameSheet:
+    post:
+      tags: [Sheet]
+      operationId: renameSheet
+      summary: Rename one worksheet in the trusted project
+      description: |
+        Trims the name, checks 1–255 characters and case-insensitive duplicates.
+        Updates metadata only. Expected failures are typed response data;
+        unexpected failures reject the invoke promise.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, name]
+              properties:
+                sheetId:
+                  type: string
+                name:
+                  type: string
+      responses:
+        "200":
+          description: Updated worksheet or a typed mutation failure
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [sheet]
+                    properties:
+                      sheet:
+                        $ref: "#/components/schemas/SheetSummary"
+                  - $ref: "#/components/schemas/SheetMutationError"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /deleteSheet:
+    post:
+      tags: [Sheet]
+      operationId: deleteSheet
+      summary: Delete one worksheet and its dependent data
+      description: |
+        Checks trusted project ownership, deletes child rows, then the worksheet.
+        Cleanup is not atomic: DELETE_INCOMPLETE means some data may already be
+        removed. Retry after coordinating saves; do not claim rollback.
+        NOT_FOUND also covers worksheets outside the trusted project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetIdRequest"
+      responses:
+        "200":
+          description: Confirmed deletion or a typed mutation failure
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [deletedSheetId]
+                    properties:
+                      deletedSheetId:
+                        type: string
+                  - $ref: "#/components/schemas/SheetMutationError"
+        default:
+          $ref: "#/components/responses/Failed"
+
   /getSheet:
     post:
       tags: [Sheet]
@@ -456,6 +525,20 @@ components:
               type: string
               nullable: true
               enum: [null]
+
+    SheetMutationError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [INVALID_NAME, NAME_CONFLICT, NOT_FOUND, DELETE_INCOMPLETE]
+            message:
+              type: string
 
     SheetIdRequest:
       type: object

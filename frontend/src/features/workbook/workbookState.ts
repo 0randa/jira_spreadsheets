@@ -1,5 +1,5 @@
 import type { SheetSummary } from '../../../../shared/api'
-import { createSheet, getSheet, listSheets } from '@/api/sheets'
+import { createSheet, getSheet, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { createCellState } from '@/features/grid/cellState'
 import type { CellState } from '@/features/grid/cellState'
@@ -27,7 +27,11 @@ export type WorksheetSession = {
   sync: RefreshController | null
   cleanup: (() => void)[]
 }
+export type RenameFailure = { kind: 'conflict' | 'error'; message: string }
 type Workspace = {
+  mutating: boolean
+  deletionErrors: Record<string, string>
+
   state: 'loading' | 'ready' | 'error'
   error: string
   sheets: SheetSummary[]
@@ -42,7 +46,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 /** Workbook-lifetime ownership. A tab switch detaches a grid, never its pending work. */
 export function createWorkbookState() {
-  let state: Workspace = { state: 'loading', error: '', sheets: [], activeId: null,
+  let state: Workspace = { mutating: false, deletionErrors: {}, state: 'loading', error: '', sheets: [], activeId: null,
     isChoosing: false, creating: false, createError: '', needsReconcile: false, revision: 0 }
   const sessions = new Map<string, WorksheetSession>()
   const listeners = new Set<() => void>()
@@ -60,7 +64,7 @@ export function createWorkbookState() {
     publish()
     try {
       const response = await getSheet(session.id)
-      if (!alive || generationAtStart !== generation) return
+      if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session || state.deletionErrors[session.id]) return
       if (response.sheet.id !== session.id) throw new Error('The server returned a different worksheet.')
       const { data, jql } = cellsToGrid(response.cells)
       const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
@@ -71,16 +75,16 @@ export function createWorkbookState() {
       session.sync = createRefreshController(session.id, cells)
       session.cleanup.push(queue.onChange(status => { session.saveStatus = status; publish() }),
         session.query.subscribe(publish), session.sync.subscribe(publish))
-      session.load = { state: 'ready', grid: data, sheet: response.sheet }
+      session.load = { state: 'ready', grid: data, sheet: state.sheets.find(sheet => sheet.id === session.id) ?? response.sheet }
       publish()
     } catch (error) {
-      if (!alive || generationAtStart !== generation) return
+      if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session) return
       session.load = { state: 'error', message: message(error) }
       publish()
     }
   }
   const ensureSession = (id: string) => {
-    if (sessions.has(id)) return
+    if (sessions.has(id) || state.deletionErrors[id]) return
     const session: WorksheetSession = { id, load: { state: 'loading' }, cells: null, queue: null,
       saveStatus: SAVED_STATUS, selection: null, query: null, sync: null, cleanup: [] }
     sessions.set(id, session)
@@ -115,6 +119,37 @@ export function createWorkbookState() {
       if (alive && generationAtStart === generation) publish({ creating: false })
     }
   }
+  const disposeSession = (id: string) => {
+    const session = sessions.get(id)
+    if (!session) return
+    session.cleanup.forEach(cleanup => cleanup())
+    session.query?.dispose()
+    session.sync?.dispose()
+    session.cells?.dispose()
+    sessions.delete(id)
+  }
+  const remove = (id: string) => {
+    const index = state.sheets.findIndex(sheet => sheet.id === id)
+    const sheets = state.sheets.filter(sheet => sheet.id !== id)
+    const activeId = state.activeId === id ? (sheets[index] ?? sheets[index - 1])?.id ?? null : state.activeId
+    const deletionErrors = { ...state.deletionErrors }
+    delete deletionErrors[id]
+    disposeSession(id)
+    publish({ sheets, activeId, deletionErrors,
+      isChoosing: !activeId || (state.activeId !== id && state.isChoosing) })
+    if (activeId) ensureSession(activeId)
+  }
+  const updateMetadata = (sheet: SheetSummary) => {
+    const session = sessions.get(sheet.id)
+    if (session?.load.state === 'ready') session.load = { ...session.load, sheet }
+    publish({ sheets: state.sheets.map(item => item.id === sheet.id ? sheet : item) })
+  }
+  // Reconcile only metadata for this operation: never replace retained cell sessions.
+  const reconcileTarget = async (id: string) => {
+    const { sheets } = await listSheets()
+    return sheets.find(sheet => sheet.id === id)
+  }
+  const uncertainRenames = new Set<string>()
   return {
     getSnapshot: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
@@ -124,10 +159,10 @@ export function createWorkbookState() {
     retryList: list,
     retryLoad(id: string) {
       const session = sessions.get(id)
-      if (session?.load.state === 'error') void load(session)
+      if (session?.load.state === 'error' && !state.deletionErrors[id]) void load(session)
     },
     select(id: string) {
-      if (!alive || state.creating || !state.sheets.some(sheet => sheet.id === id)) return
+      if (!alive || state.creating || state.mutating || !state.sheets.some(sheet => sheet.id === id)) return
       publish({ activeId: id, isChoosing: false })
       ensureSession(id)
     },
@@ -137,11 +172,11 @@ export function createWorkbookState() {
       session.selection = selection
       publish()
     },
-    openChooser() { if (state.state === 'ready' && !state.creating) publish({ isChoosing: true, createError: state.needsReconcile ? state.createError : '' }) },
-    closeChooser() { if (state.activeId && !state.creating) publish({ isChoosing: false }) },
+    openChooser() { if (state.state === 'ready' && !state.creating && !state.mutating) publish({ isChoosing: true, createError: state.needsReconcile ? state.createError : '' }) },
+    closeChooser() { if (state.activeId && !state.creating && !state.mutating) publish({ isChoosing: false }) },
     reconcile,
     async createBlank() {
-      if (!alive || state.state !== 'ready' || state.creating || state.needsReconcile) return
+      if (!alive || state.state !== 'ready' || state.creating || state.mutating || state.needsReconcile) return
       const generationAtStart = generation
       publish({ creating: true, createError: '' })
       try {
@@ -157,15 +192,105 @@ export function createWorkbookState() {
         await reconcile()
       }
     },
+    async rename(id: string, input: string): Promise<RenameFailure | null> {
+      if (!alive || state.mutating || state.creating || state.deletionErrors[id]) return { kind: 'error', message: 'Finish the current worksheet operation first.' }
+      const name = input.trim()
+      if (!name) return null
+      if ([...name].length > 255) return { kind: 'error', message: 'Use no more than 255 characters.' }
+      const generationAtStart = generation
+      publish({ mutating: true })
+      try {
+        if (uncertainRenames.has(id)) {
+          const current = await reconcileTarget(id)
+          if (!alive || generation !== generationAtStart) return null
+          uncertainRenames.delete(id)
+          if (!current) return { kind: 'error', message: 'Sheet no longer exists. Reload the workbook.' }
+          updateMetadata(current)
+        }
+        if (state.sheets.find(sheet => sheet.id === id)?.name === name) return null
+        uncertainRenames.add(id)
+        const response = await renameSheet({ sheetId: id, name })
+        if (!alive || generation !== generationAtStart) return null
+        uncertainRenames.delete(id)
+        if ('error' in response) return { kind: response.error.code === 'NAME_CONFLICT' ? 'conflict' : 'error', message: response.error.message }
+        if (response.sheet.id !== id) throw new Error('Unexpected worksheet response.')
+        updateMetadata(response.sheet)
+        return null
+      } catch {
+        if (!alive || generation !== generationAtStart) return null
+        uncertainRenames.add(id)
+        try {
+          const current = await reconcileTarget(id)
+          if (!alive || generation !== generationAtStart) return null
+          uncertainRenames.delete(id)
+          if (current) {
+            updateMetadata(current)
+            if (current.name === name) return null
+          }
+        } catch { /* Keep the reconciliation requirement before another mutation. */ }
+        return { kind: 'error', message: 'Could not confirm the rename. Your entry is retained; press Enter to check and retry.' }
+      } finally {
+        if (alive && generation === generationAtStart) publish({ mutating: false })
+      }
+    },
+    async delete(id: string): Promise<boolean> {
+      if (!alive || state.mutating || state.creating || !state.sheets.some(sheet => sheet.id === id)) return false
+      const generationAtStart = generation
+      const session = sessions.get(id)
+      const previouslyBlocked = Boolean(state.deletionErrors[id])
+      publish({ mutating: true })
+      session?.cells?.suspend(true)
+      session?.query?.cancelPending()
+      session?.sync?.cancelPending()
+      try {
+        try { await session?.queue?.whenSaved() } catch {
+          if (alive && generation === generationAtStart) {
+            session?.cells?.suspend(false)
+            return false
+          }
+          return false
+        }
+        if (!alive || generation !== generationAtStart) return false
+        publish({ deletionErrors: { ...state.deletionErrors, [id]: 'Deletion is pending. This worksheet is read-only.' } })
+        // Retry always checks whether the earlier request already removed the parent.
+        if (previouslyBlocked) {
+          const current = await reconcileTarget(id)
+          if (!alive || generation !== generationAtStart) return false
+          if (!current) { remove(id); return true }
+        }
+        const response = await deleteSheet(id)
+        if (!alive || generation !== generationAtStart) return false
+        if ('error' in response) {
+          if (response.error.code === 'NOT_FOUND') {
+            const current = await reconcileTarget(id)
+            if (!alive || generation !== generationAtStart) return false
+            if (!current) { remove(id); return true }
+          }
+          publish({ deletionErrors: { ...state.deletionErrors, [id]: response.error.message } })
+          return false
+        }
+        if (response.deletedSheetId !== id) throw new Error('Unexpected worksheet response.')
+        remove(id)
+        return true
+      } catch {
+        if (!alive || generation !== generationAtStart) return false
+        try {
+          const current = await reconcileTarget(id)
+          if (!alive || generation !== generationAtStart) return false
+          if (!current) { remove(id); return true }
+        } catch { /* An uncertain deletion remains read-only until a successful retry. */ }
+        if (alive && generation === generationAtStart) publish({ deletionErrors: { ...state.deletionErrors,
+          [id]: 'Could not confirm deletion. Some data may have been removed. Retry deletion to check and finish cleanup.' } })
+        return false
+      } finally {
+        if (alive && generation === generationAtStart) publish({ mutating: false })
+      }
+    },
     dispose() {
       alive = false
       generation++
-      for (const session of sessions.values()) {
-        session.cleanup.forEach(cleanup => cleanup())
-        session.query?.dispose()
-        session.sync?.dispose()
-        session.cells?.dispose()
-      }
+      for (const id of sessions.keys()) disposeSession(id)
+      uncertainRenames.clear()
       sessions.clear()
     },
   }

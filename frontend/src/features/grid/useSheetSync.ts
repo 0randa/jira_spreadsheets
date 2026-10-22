@@ -14,6 +14,7 @@ export function createRefreshController(sheetId: string, cells: CellState) {
   let state = idle
   let alive = true
   let started = false
+  let generation = 0
   const listeners = new Set<() => void>()
   const update = (next: typeof state) => {
     if (!alive) return
@@ -22,14 +23,15 @@ export function createRefreshController(sheetId: string, cells: CellState) {
   }
   const refresh = async () => {
     if (!alive || state.isRefreshing) return
+    const ticket = ++generation
     started = true
     update({ isRefreshing: true, refreshMessage: '' })
     let message = ''
     try {
       const tickets = await cells.prepareRefresh()
-      if (!alive) return
+      if (!alive || ticket !== generation) return
       const response = await refreshSheet(sheetId)
-      if (!alive) return
+      if (!alive || ticket !== generation) return
       for (const result of response.results) {
         const position = cellReferenceToPosition(result.cell)
         if (!position) continue
@@ -39,10 +41,11 @@ export function createRefreshController(sheetId: string, cells: CellState) {
     } catch {
       message = 'Refresh failed. Please try again.'
     } finally {
-      update({ isRefreshing: false, refreshMessage: message })
+      if (ticket === generation) update({ isRefreshing: false, refreshMessage: message })
     }
   }
   return {
+    cancelPending: () => { generation++; update({ isRefreshing: false, refreshMessage: '' }) },
     refresh,
     start: () => { if (!started) void refresh() },
     getSnapshot: () => state,

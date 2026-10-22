@@ -289,7 +289,10 @@ test('delete confirmation names its target; Cancel, close and Escape preserve bo
     expect(dialog.props['data-testid']).toBe('worksheet-delete')
     expect(dialog.props['data-close-on-overlay']).toBe(false)
     expect(dialog.findByType('h1').children.join('')).toBe('Delete Sheet 1?')
-    expect(dialog.findByType('p').children.join('')).toBe('Are you sure you want to delete this sheet?')
+    expect(dialog.findAllByType('p').map(node => node.children.join(''))).toEqual([
+      'Are you sure you want to delete this sheet?',
+      'This permanently deletes the sheet and its data and cannot be undone.',
+    ])
     expect(dialog.findAllByType('button').map(node => node.props['aria-label'] || node.children.join('')))
       .toEqual(['Close delete confirmation', 'Cancel', 'Delete'])
     expect(button('Sheet 1')).toBeDefined()

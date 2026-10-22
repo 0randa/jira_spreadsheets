@@ -14,7 +14,7 @@ This living document combines the multi-sheet target scenarios formerly in `FRON
 - **❌ Not fully implemented** means some functionality exists but the described capability remains incomplete.
 - **✅ No backend work required** means the action is frontend-only, not that a backend operation exists. Details beside each status explain the remaining gaps.
 
-**Current integration boundary:** Saved Blank Grid listing, creation, loading, switching, saves and Count query/refresh are now connected using explicit worksheet IDs. One active grid uses retained per-sheet sessions. Rename/delete remain preview-only; the other three creation workflows remain placeholders. Local preview is still enabled at the user’s request until the database duplicate-position preflight is complete. Connected behaviour is verified with mocked Forge tests; hosted SQL and Jira visual verification remain pending. See [BACKEND.md](BACKEND.md) for migration prerequisites.
+**Current integration boundary:** Saved Blank Grid listing, creation, loading, switching, saves and Count query/refresh are now connected using explicit worksheet IDs. One active grid uses retained per-sheet sessions. Persisted rename/delete are implemented with typed errors and pending-save coordination; their basic flow passed the user-run Jira checks. The other three creation workflows remain placeholders. Jason's development database migration/index/empty-data checks passed on 23 October 2026, and local preview is disabled for connected testing. In addition to mocked Forge tests, the user confirmed creation of two Blank Grids, appended tab order, independent saved values, switching and reload inside Jira through the tunnel. The user also confirmed unfinished-edit switching and persistence after reload. The user also confirmed query targeting and persistence after reload, with response timing unmeasured. JQL UI issues and a reported bug are deferred to another branch. The user also confirmed refresh targeting with unrelated manual values preserved; completion timing was not measured. Concurrent hosted creation, deployed-build verification and teammate database preparation remain pending. See [BACKEND.md](BACKEND.md) for migration prerequisites.
 
 **References and ownership:**
 - [FRONTEND.md](FRONTEND.md) describes frontend structure
@@ -226,55 +226,57 @@ One shared chooser has two states, determined by whether any worksheets exist. B
 
 ### 6.4 Renaming worksheets
 
+The user confirmed the personal development Jira checks through the tunnel: two disposable Blank Grids with separate saved values, double-click rename surviving reload, duplicate-name conflict feedback, cancelled deletion preserving data, and confirmed deletion surviving reload with original worksheets unchanged. This is user-reported manual verification, not direct browser verification or a deployed-build check. Hosted partial-failure and cross-browser race scenarios were not exercised.
+
 **Target:** Rename a worksheet: Update and persist the worksheet name and tab label.
 
-- **Frontend:** Double-clicking a tab name or choosing Rename opens the same inline text field. Enter or blur commits a valid local name; Escape cancels, empty input restores the original, and a case-insensitive duplicate opens the conflict modal.
-  - **Status:** ❌ Not implemented — preview only; saved names cannot yet be renamed by this UI.
-  - **How:** Not implemented yet for saved sheets. Existing preview routes both entry points through `WorksheetTabs`’ inline editor and its `onCommitRename` callback, which updates only local state.
-  - **Why:** Sharing one editor keeps both entry points consistent. Empty input does not accidentally erase a name, and conflict feedback lets the user choose another.
-- **Backend:** No `renameSheet` resolver exists. Preview changes only local state; the database already enforces project-level unique names for persisted sheets.
-  - **Status:** ❌ Not implemented — persisted rename operation pending.
-  - **How:** Not implemented yet — no rename resolver/service exists.
-  - **Why:** Proposed rationale: local validation cannot arbitrate concurrent users; persisted renaming needs project ownership checks and database conflict handling.
+- **Frontend:** Double-click or menu Rename opens the existing inline field. Enter/blur submits once; Escape cancels, empty input restores the name, and acknowledged renames update the tab and session metadata.
+  - **Status:** ✅ Implemented — connected and preview flows; basic rename/conflict flow passed the user-run Jira checks.
+  - **How:** `WorksheetTabs` accepts an asynchronous callback to `workbookState.rename`. Conflicts use the existing modal; other errors retain the entry for correction/retry. Lost responses reconcile metadata before another mutation, without replacing cell sessions.
+  - **Why:** The saved name must not be presented as changed before acknowledgement; retaining the entry avoids losing the user's attempted name.
+- **Backend:** `renameSheet` updates only metadata within the trusted project.
+  - **Status:** ✅ Implemented — basic persistence passed the user-run Jira checks; direct child-table inspection was not performed.
+  - **How:** Validate ownership and a trimmed 1–255 character name, check case-insensitive duplicates, update the name and return its saved summary. Return typed failures, including database unique-name collisions.
+  - **Why:** Server validation prevents bypassing UI checks. The unique index arbitrates database conflicts; the preliminary case-insensitive check is not a distributed lock and index collation still governs concurrent uniqueness.
 
 ### 6.5 Confirming or cancelling deletion
 
 **Target:** Click Delete on any worksheet (including an empty one): Display a confirmation dialog stating that deletion is permanent and cannot be undone. Cancel worksheet deletion: Close the confirmation dialog without changing data or tabs.
 
-- **Frontend:** The preview tab menu opens an Atlaskit confirmation modal for the targeted sheet, including an empty sheet. Cancel/close leaves data unchanged. Its current message asks whether to delete but does not yet state that deletion is permanent and cannot be undone.
-  - **Status:** ❌ Not implemented — preview confirmation/cancellation only; permanent-deletion warning is missing.
-  - **How:** Not implemented yet as a persisted deletion workflow. Existing preview stores the target ID in `PreviewWorkbook` and renders `WorksheetActionsDialog`; Cancel/close clears that dialog state without deleting the sheet.
-  - **Why:** Confirmation prevents a menu click from immediately removing data; cancellation must leave the workspace intact.
-- **Backend:** Opening or cancelling the dialog makes no request. No `deleteSheet` resolver exists.
-  - **Status:** ✅ No backend work required for opening/cancelling the prompt; ❌ persisted deletion is not implemented.
-  - **How:** No backend implementation is required for opening or cancelling the prompt. The confirmed-delete operation is not implemented yet.
-  - **Why:** A confirmation prompt is a frontend interaction; only confirmed deletion should invoke a future mutation.
+- **Frontend:** Delete opens the existing Atlaskit confirmation naming the target and warning that deletion is permanent. Cancel/close before submission preserves all data and selection.
+  - **Status:** ✅ Implemented — connected and preview flows; cancellation and confirmation passed the user-run Jira checks.
+  - **How:** `WorkbookShell` retains the target ID and renders `WorksheetActionsDialog`. Confirmation starts the asynchronous operation; pending state disables repeated submission and dismissal. Failures keep the dialog open with an error.
+  - **Why:** Opening a menu must not delete data or change the active worksheet, and network failures must remain visible.
+- **Backend:** Opening or cancelling the prompt makes no mutation request.
+  - **Status:** ✅ No backend work required for the prompt.
+  - **How:** Only confirmed deletion calls `deleteSheet`.
+  - **Why:** Confirmation is a frontend interaction preceding the destructive action.
 
 ### 6.6 Deleting a worksheet and choosing the next tab
 
 **Target:** Confirm worksheet deletion: Delete only that worksheet and its associated saved data, after handling pending saves. Preserve the relative order of all remaining tabs. Delete an inactive worksheet: Keep the current active worksheet open. Delete the active worksheet, with other worksheets remaining: Open the tab immediately to the right; if none exists, open the tab to the left. Delete the active worksheet, with no other worksheets remaining: Display the four worksheet creation options. No worksheet tabs remain.
 
-- **Frontend:** Preview confirmation removes only the targeted local sheet and preserves remaining order. Deleting an inactive sheet retains the active one; deleting the active sheet selects its right neighbour, otherwise its left neighbour. Deleting the last sheet returns to the chooser with no tabs.
-  - **Status:** ❌ Not implemented — preview only; local selection/count behaviour exists; persisted deletion and pending-save handling are not integrated.
-  - **How:** Not implemented yet for saved sheets. Existing preview’s `deleteSheet` in [usePreviewWorkbook.ts](frontend/src/features/workbook/usePreviewWorkbook.ts) filters out the target ID; if it was active, it chooses the remaining item at the old index, otherwise the previous item, or returns to the chooser when empty.
-  - **Why:** Predictable neighbour selection keeps users near their previous position without disturbing unrelated worksheets.
-- **Backend:** No `deleteSheet` resolver exists. Saved worksheets and their dependent data are not deleted by this UI.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet — no delete resolver/service or dependent-row cleanup exists.
-  - **Why:** Proposed rationale: persisted deletion must check project ownership and remove dependent rows explicitly; Forge SQL has no cascading deletes. Local tab removal alone cannot establish that saved data was deleted.
+- **Frontend:** Confirmed success removes only the targeted tab/session. Inactive deletion preserves selection; active deletion selects right, then left, otherwise the empty chooser.
+  - **Status:** ✅ Implemented — basic deletion/reload passed the user-run Jira checks; neighbour and final-sheet selection are covered by automated tests.
+  - **How:** `workbookState.delete` disposes the target's controllers/subscriptions and removes its session only after server acknowledgement or successful reconciliation proving it absent. Remaining order and cell sessions are retained.
+  - **Why:** Removing the UI before confirming deletion would conceal failures; preserving sessions avoids losing unrelated pending work.
+- **Backend:** Delete checks ownership and removes dependent rows before the worksheet row.
+  - **Status:** ✅ Implemented — basic persistence passed the user-run Jira checks; direct child-table inspection was not performed.
+  - **How:** Delete `jira_row_inputs`, `jira_rows`, `sheet_user_state`, `cells`, then `sheets`, with worksheet/project predicates. Preserve project numbering and other tab positions.
+  - **Why:** Forge SQL has no cascading deletes. Parent-last cleanup retains an ownership anchor for retry after a partial failure.
 
 ### 6.7 Deletion failures and outstanding saves
 
 **Target:** Worksheet deletion fails: Keep the tab visible and show an actionable error/retry option. Delete a worksheet with pending saves: Wait for the outstanding saves or require the user to resolve save failures; never silently discard unsaved edits.
 
-- **Frontend:** Preview has no network saves or delete requests, so it cannot exercise save/delete failure or retry states.
-  - **Status:** ❌ Not implemented — these persisted deletion safeguards are pending.
-  - **How:** Not implemented yet — no server-delete lifecycle waits for saves or retains a failed deletion for retry.
-  - **Why:** Target rationale: removing a tab before resolving its writes or receiving deletion success can silently lose edits or conceal a failed deletion.
-- **Backend:** No deletion service or save-versus-delete coordination is implemented.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet — no deletion/save coordination exists.
-  - **Why:** Proposed rationale: backend deletion and frontend save coordination must prevent outstanding writes from conflicting with deletion. The integration design is still pending; this document does not claim a race-safe delete exists.
+- **Frontend:** Wait for pending saves; failed saves block deletion and preserve correction/retry controls. Partial/uncertain deletion retains the tab and cached data read-only with Retry deletion.
+  - **Status:** ✅ Implemented for this workbook; cross-browser coordination remains outside the approved MVP.
+  - **How:** Commit the editor, suspend target edits, invalidate query/refresh callbacks and await the existing queue. Reconcile uncertain requests before retry; never automatically resend cached data after partial cleanup. Ignore late loads/results for disposed sessions.
+  - **Why:** Outstanding work must not recreate deleted data, and a lost response must not be mistaken for success or rollback. The recovery marker is local to the current workbook lifetime.
+- **Backend:** Cleanup stops on failure and returns `DELETE_INCOMPLETE`; repeating it safely handles already-removed child rows.
+  - **Status:** ✅ Implemented with the agreed non-atomic MVP limitation; hosted verification pending.
+  - **How:** Run scoped statements sequentially, keeping the parent until all child statements succeed. Missing/cross-project targets return `NOT_FOUND` without deleting anything.
+  - **Why:** No transaction or distributed deletion lock is introduced. Another browser can race writes with cleanup; this milestone does not claim atomicity or cross-browser exclusion.
 
 ### 6.8 Returning to a worksheet
 

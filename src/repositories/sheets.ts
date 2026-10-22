@@ -12,7 +12,7 @@ const SHEET_COLUMNS = `id, project_id AS projectId, name,
  * @param err whatever the sql call threw
  * @returns true if another tab owns this name or append position
  */
-const isSheetConflict = (err: unknown): boolean => {
+const isSheetConflict = (err: unknown, index = "name|order"): boolean => {
   if (!(err instanceof Error)) return false;
   const context = "context" in err ? err.context : undefined;
   const debug = "debug" in err
@@ -24,7 +24,7 @@ const isSheetConflict = (err: unknown): boolean => {
     ? debug.sqlMessage : err.message;
   return (
     message.includes("Duplicate entry") &&
-    /\buq_sheets_project_(name|order)\b/.test(message)
+    new RegExp(`\\buq_sheets_project_(${index})\\b`).test(message)
   );
 };
 
@@ -146,4 +146,27 @@ export const touchSheet = async (sheetId: string): Promise<void> => {
     .prepare("UPDATE sheets SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")
     .bindParams(sheetId)
     .execute();
+};
+
+/** Rename only metadata. The unique index arbitrates competing writes. */
+export const updateSheetName = async (projectId: string, sheetId: string, name: string): Promise<boolean> => {
+  try {
+    await sql.prepare("UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?")
+      .bindParams(name, sheetId, projectId).execute();
+    return true;
+  } catch (error) {
+    if (isSheetConflict(error, "name")) return false;
+    throw error;
+  }
+};
+
+/** No transaction/cascade: keep the parent until every child cleanup succeeds. */
+export const removeSheetData = async (projectId: string, sheetId: string): Promise<void> => {
+  for (const table of ["jira_row_inputs", "jira_rows", "sheet_user_state", "cells"]) {
+    await sql.prepare(`DELETE FROM ${table} WHERE sheet_id = ? AND EXISTS
+      (SELECT 1 FROM sheets WHERE id = ? AND project_id = ?)`)
+      .bindParams(sheetId, sheetId, projectId).execute();
+  }
+  await sql.prepare("DELETE FROM sheets WHERE id = ? AND project_id = ?")
+    .bindParams(sheetId, projectId).execute();
 };

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Button from '@atlaskit/button/default/button'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
@@ -10,12 +10,15 @@ import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
+import { WorksheetActionsDialog } from './WorksheetActionsDialog'
 import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
 import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
 
 export function WorkbookShell() {
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState('')
   const { workbook, session, sessions, ...workspace } = useWorkbook()
   const sheet = useSheet(session, workbook)
   const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
@@ -27,10 +30,16 @@ export function WorkbookShell() {
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
   const isChoosing = workspace.isChoosing
-  const toolbarDisabled = isChoosing || !data || workspace.creating
+  const blocked = Boolean(session && workspace.deletionErrors[session.id])
+  const toolbarDisabled = isChoosing || !data || workspace.creating || workspace.mutating || blocked
+  const dialogSheet = workspace.sheets.find(item => item.id === deleteId)
+  const openDelete = (id: string) => {
+    setDeleteError('')
+    setDeleteId(id)
+  }
   const activeSheet = workspace.sheets.find(item => item.id === workspace.activeId) ?? null
   const navigate = (action: () => void) => {
-    if (workspace.creating) return
+    if (workspace.creating || workspace.mutating) return
     gridRef.current?.commitEdit()
     action()
   }
@@ -42,7 +51,36 @@ export function WorkbookShell() {
   return (
     <>
       <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
-        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} isDisabled={toolbarDisabled} />
+        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} isDisabled={toolbarDisabled}
+        status={<>
+          {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
+          {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">
+            Couldn't load worksheets: {workspace.error}
+            <Button appearance="subtle" onClick={workbook.retryList}>Retry</Button>
+          </div>}
+          <SheetStatus load={sheet.load} saveStatus={sheet.saveStatus} hasDraft={hasDraft}
+            retryLoad={sheet.retryLoad} retrySave={blocked ? () => {} : sheet.retrySave} refreshMessage={sync.refreshMessage}
+            filterLoading={query.filterResult?.state === 'loading'}
+            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : query.rawError} />
+          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.query?.getSnapshot().rawError || item.sync?.getSnapshot().refreshMessage)).map(item => {
+            const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
+            return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
+              {name}: {item.saveStatus.error ? 'Changes not saved.' : 'A Jira operation failed.'}
+              <Button appearance="subtle" isDisabled={workspace.creating || workspace.mutating}
+                onClick={() => navigate(() => workbook.select(item.id))}>Open {name}</Button>
+            </div>
+          })}
+          {workspace.createError && <div className={styles.sheetMessage} role="alert">
+            {workspace.createError}
+            {workspace.needsReconcile && <Button appearance="subtle" isDisabled={workspace.creating || workspace.mutating}
+              onClick={workbook.reconcile}>Reload worksheet list</Button>}
+          </div>}
+          {Object.entries(workspace.deletionErrors).map(([id, error]) => <div key={id} role="alert" className={styles.sheetMessage}>
+            {workspace.sheets.find(item => item.id === id)?.name}: {error}
+            <Button appearance="subtle" isDisabled={workspace.mutating} onClick={() => openDelete(id)}>Retry deletion</Button>
+          </div>)}
+          {workspace.creating && <div className={styles.sheetMessage} role="status">Updating worksheet list…</div>}
+        </>} />
       <div className={styles.workbook}>
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
@@ -52,31 +90,9 @@ export function WorkbookShell() {
               isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
           } />
         </div>
-        {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
-        {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">
-          Couldn't load worksheets: {workspace.error}
-          <Button appearance="subtle" onClick={workbook.retryList}>Retry</Button>
-        </div>}
-        <SheetStatus load={sheet.load} saveStatus={sheet.saveStatus} hasDraft={hasDraft}
-          retryLoad={sheet.retryLoad} retrySave={sheet.retrySave} refreshMessage={sync.refreshMessage}
-          filterLoading={query.filterResult?.state === 'loading'}
-          filterError={query.filterResult?.state === 'error' ? query.filterResult.message : query.rawError} />
-        {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.query?.getSnapshot().rawError || item.sync?.getSnapshot().refreshMessage)).map(item => {
-          const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
-          return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
-            {name}: {item.saveStatus.error ? 'Changes not saved.' : 'A Jira operation failed.'}
-            <Button appearance="subtle" isDisabled={workspace.creating}
-              onClick={() => navigate(() => workbook.select(item.id))}>Open {name}</Button>
-          </div>
-        })}
-        {workspace.createError && <div className={styles.sheetMessage} role="alert">
-          {workspace.createError}
-          {workspace.needsReconcile && <Button appearance="subtle" isDisabled={workspace.creating}
-            onClick={workbook.reconcile}>Reload worksheet list</Button>}
-        </div>}
-        {workspace.creating && <div className={styles.sheetMessage} role="status">Updating worksheet list…</div>}
         <div id="worksheet-content" className={styles.content}>
-          <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}>
+          <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
+            ref={element => { if (element) element.inert = isChoosing || blocked || workspace.mutating }}>
             {data && session && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cells={sheet.cells}
               selectedCell={session.selection} onChange={sheet.onAfterChange}
               onSelection={position => {
@@ -86,12 +102,21 @@ export function WorkbookShell() {
           </div>
           {workspace.state === 'ready' && isChoosing && <WorksheetChooser
             onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}
-            isPending={workspace.creating} creationBlocked={workspace.needsReconcile} />}
+            isPending={workspace.creating || workspace.mutating} creationBlocked={workspace.needsReconcile} />}
         </div>
         {workspace.sheets.length > 0 && <WorksheetTabs sheet={activeSheet} worksheets={workspace.sheets}
-          isChoosing={isChoosing} isDisabled={workspace.creating} onOpenSheet={openSheet}
+          isChoosing={isChoosing} isDisabled={workspace.creating || workspace.mutating} onOpenSheet={openSheet}
           onAdd={() => navigate(workbook.openChooser)} onSelectSheet={id => navigate(() => workbook.select(id))}
+          onCommitRename={workbook.rename} onDeleteSheet={openDelete}
           sheetButtonRef={sheetButtonRef} />}
+        {dialogSheet && <WorksheetActionsDialog sheet={dialogSheet} returnFocusRef={sheetButtonRef}
+          isPending={workspace.mutating} error={deleteError || workspace.deletionErrors[dialogSheet.id]}
+          onClose={() => setDeleteId(null)} onDelete={async id => {
+            gridRef.current?.commitEdit()
+            const deleted = await workbook.delete(id)
+            if (!deleted) setDeleteError(workbook.getSnapshot().deletionErrors[id] || 'Save changes successfully before deleting. Cancel and use the worksheet’s save retry or correction controls.')
+            return deleted
+          }} />}
       </div>
     </>
   )

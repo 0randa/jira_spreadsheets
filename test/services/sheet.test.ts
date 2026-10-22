@@ -1,6 +1,8 @@
 import { assert, expect, test } from "vitest";
 
 import {
+  renameProjectSheet,
+  deleteProjectSheet,
   addSheet,
   listProjectSheets,
   loadSheet,
@@ -42,6 +44,15 @@ const fakeRepo = () => {
       if (taken) return false;
       sheets.push(sheet);
       return true;
+    },
+    updateSheetName: async (projectId, id, name) => {
+      const sheet = sheets.find(item => item.id === id && item.projectId === projectId);
+      if (sheet) sheet.name = name;
+      return true;
+    },
+    removeSheetData: async (projectId, id) => {
+      const index = sheets.findIndex(item => item.id === id && item.projectId === projectId);
+      if (index !== -1) { cells.delete(id); sheets.splice(index, 1); }
     },
     touchSheet: async () => {
       calls.touches++;
@@ -404,4 +415,52 @@ test("rowToCell parses booleans and jql json from the database", () => {
   assert.equal(cell.kind, "jql");
   assert.deepStrictEqual(cell.value, { jql: "status = Done", metric: "count" });
   assert.equal(cell.sheetId, "s1");
+});
+
+
+test("rename trims, persists metadata and preserves order and cells", async () => {
+  const { repo } = fakeRepo();
+  const id = await newSheet(repo);
+  await saveSheetCells("10000", null, id, [{ rowIdx: 0, colIdx: 0, kind: "manual", value: "keep" }], repo);
+  expect(await renameProjectSheet("10000", id, "  Planning  ", repo)).toMatchObject({ sheet: { id, name: "Planning", order: 0 } });
+  expect((await loadSheet("10000", repo, id)).cells[0]).toMatchObject({ value: "keep" });
+  expect(await renameProjectSheet("10000", id, "Planning", repo)).toMatchObject({ sheet: { name: "Planning" } });
+});
+
+test("rename validation, case-insensitive conflicts and database collisions are typed", async () => {
+  const { repo } = fakeRepo();
+  const first = await newSheet(repo);
+  await newSheet(repo);
+  for (const name of ["", " ", null, "x".repeat(256)]) {
+    expect(await renameProjectSheet("10000", first, name, repo)).toMatchObject({ error: { code: "INVALID_NAME" } });
+  }
+  expect(await renameProjectSheet("10000", first, "sheet 2", repo)).toMatchObject({ error: { code: "NAME_CONFLICT" } });
+  repo.updateSheetName = async () => false;
+  expect(await renameProjectSheet("10000", first, "Concurrent name", repo)).toMatchObject({ error: { code: "NAME_CONFLICT" } });
+});
+
+test("cross-project and missing mutation targets do not change data", async () => {
+  const { repo, sheets } = fakeRepo();
+  const id = await newSheet(repo);
+  for (const target of [id, "missing"]) {
+    expect(await renameProjectSheet("other", target, "No", repo)).toMatchObject({ error: { code: "NOT_FOUND" } });
+    expect(await deleteProjectSheet("other", target, repo)).toMatchObject({ error: { code: "NOT_FOUND" } });
+  }
+  expect(sheets).toHaveLength(1);
+  expect(sheets[0].name).toBe("Sheet 1");
+});
+
+test("delete preserves other worksheets, order and numbering; partial cleanup is not success", async () => {
+  const { repo, sheets } = fakeRepo();
+  const first = await newSheet(repo);
+  const second = await newSheet(repo);
+  const remove = repo.removeSheetData;
+  repo.removeSheetData = async () => { throw new Error("timeout"); };
+  expect(await deleteProjectSheet("10000", first, repo)).toMatchObject({ error: { code: "DELETE_INCOMPLETE" } });
+  expect(sheets).toHaveLength(2);
+  repo.removeSheetData = remove;
+  expect(await deleteProjectSheet("10000", first, repo)).toEqual({ deletedSheetId: first });
+  expect(sheets.map(sheet => sheet.id)).toEqual([second]);
+  expect(sheets[0].order).toBe(1);
+  expect((await addSheet("10000", "blank", repo)).sheet).toMatchObject({ name: "Sheet 3", order: 2 });
 });

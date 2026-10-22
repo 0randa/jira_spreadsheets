@@ -138,7 +138,19 @@ Backs the frontend's filter builder (-25). It only **lists choices**. Turning th
 - **Same rules as counts:** asked as the viewer, and no `try/catch`, so the consent prompt still works.
 - `FILTER_FIELDS` (the runtime list of fields) lives in `services/filter.ts`, because `shared/api.ts` is types only.
 
+## Worksheet rename and deletion
+
+- `renameSheet({ sheetId, name })` returns `{ sheet }` or a typed mutation error. The resolver uses trusted project context and validates the ID. The service checks ownership, trims names, enforces 1–255 characters and checks case-insensitive duplicates. Only metadata changes. The existing unique-name index catches database collisions; its collation determines concurrent uniqueness semantics (the case-insensitive precheck alone is not a distributed lock).
+- `deleteSheet({ sheetId })` returns `{ deletedSheetId }` or a typed mutation error. After ownership validation, the repository deletes `jira_row_inputs`, `jira_rows`, `sheet_user_state` and `cells` for that sheet, then its `sheets` row. Child statements also check the parent's project. No project rows, numbering counters or other tab orders change.
+- Expected error codes are `INVALID_NAME`, `NAME_CONFLICT`, `NOT_FOUND` and `DELETE_INCOMPLETE`, defined in `shared/api.ts` and `openapi.yaml`. Missing and cross-project IDs receive the same not-found response. Unexpected rename/read failures reject normally. Any cleanup-statement failure reports incomplete deletion, since earlier statements may already have succeeded.
+- Cleanup is explicitly non-atomic and retryable with the parent kept until the last step. The frontend drains its own saves and blocks edits during cleanup; another browser can still race the operation. No distributed lock, tombstone or schema change is included. Do not claim rollback, atomic deletion or cross-browser write exclusion. The basic hosted rename/delete flow passed the user-run Jira checks; partial-failure injection remains unverified on hosted SQL.
+
+The user confirmed the personal development Jira checks through the tunnel: two disposable Blank Grids with separate saved values, double-click rename surviving reload, duplicate-name conflict feedback, cancelled deletion preserving data, and confirmed deletion surviving reload with original worksheets unchanged. This is user-reported manual verification, not direct browser verification or a deployed-build check. Hosted partial-failure and cross-browser race scenarios were not exercised.
+
 ## Database (`repositories/migrations.ts`)
+
+Development cleanup record and team procedure: [development database update](DEVELOPMENT_DATABASE_UPDATE.md).
+On 23 October 2026, Jason's `development` installation applied `v3_007` and `v3_008`, cleared all six application tables while preserving migration history, and reran migrations with no additional changes. The user supplied the hosted resolver results; both unique-index checks passed. The temporary resolver was then removed. The user then confirmed connected Jira creation of two Blank Grids, independent values, switching, save feedback and reload through the tunnel. Unfinished-edit switching and persistence after reload also passed the user-run Jira check. The user-run query-targeting/reload check passed, although completion timing relative to the tab switch was not measured. The user-run refresh-targeting check also passed, preserving the other sheet and unrelated manual values; completion timing was not measured. Teammate installations and simultaneous creation remain unverified on hosted Jira.
 
 The schema is v3, from [`docs/design/v3_jira_spreadsheets_schema_v3_final_design_jql_mode_notes.sql`](docs/design/v3_jira_spreadsheets_schema_v3_final_design_jql_mode_notes.sql). That file explains every column and how each table should be used.
 
@@ -193,7 +205,7 @@ Backend tests use Vitest, with service fakes and Jira-response fixtures. See the
 - **Length limit in characters, not bytes:** the 32,767 limit counts characters. Emoji or non-English text can pass it, then fail the whole save in SQL.
 - **Saves aren't all-or-nothing:** if one fails halfway, some cells may already be written. Resending is safe.
 - **Formulas can't be saved.**
-- **Planned but not built:** `jira_rows`, `jira_row_inputs` and `sheet_user_state` aren't used yet. Sheet types other than `blank`, rename, delete and reorder aren't built either.
+- **Planned but not built:** `jira_rows`, `jira_row_inputs` and `sheet_user_state` aren't used yet. Sheet types other than `blank` and worksheet reordering aren't built. Rename and delete are implemented; the three unused child tables are included in deletion cleanup.
 - **v3 and tabs not checked in Jira yet:** deployed to `andy-dev` on 2026-10-22, but not tried in the app.
 - **Clearing a cell deletes its whole row,** so once formatting exists, clearing will lose it too.
 - **`src/mocks/refresh.ts` is dead code.** -29 deleted it, but a merge brought it back. Nothing imports it; delete it.

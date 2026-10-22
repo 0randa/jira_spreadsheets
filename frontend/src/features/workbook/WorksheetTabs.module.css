@@ -47,6 +47,12 @@
   border-radius: var(--ds-radius-medium, 6px);
 }
 
+/* Enter returns focus to this non-interactive group, not the name button.
+   It is outside the Tab order; actual buttons retain Atlaskit's focus ring. */
+.tab:focus {
+  outline: none;
+}
+
 .selectedTab {
   background: var(--ds-background-selected, #e9f2ff);
 }

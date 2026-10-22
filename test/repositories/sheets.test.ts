@@ -1,18 +1,18 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { SheetRow } from "../../src/services/sheet";
 
-const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
+const { execute, prepare, bindParams } = vi.hoisted(() => ({ execute: vi.fn(), prepare: vi.fn(), bindParams: vi.fn() }));
 vi.mock("@forge/sql", () => ({
-  sql: { prepare: () => ({ bindParams: () => ({ execute }) }) },
+  sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { insertSheet } from "../../src/repositories/sheets";
+import { insertSheet, updateSheetName, removeSheetData } from "../../src/repositories/sheets";
 
 const sheet: SheetRow = {
   id: "s1", projectId: "10000", name: "Sheet 1", type: "blank", order: 0,
 };
 
-beforeEach(() => execute.mockReset());
+beforeEach(() => { execute.mockReset(); prepare.mockClear(); bindParams.mockClear(); });
 
 test.each(["name", "order"])("a duplicate project %s can be retried across Forge error shapes", async index => {
   const sqlMessage = `Duplicate entry '10000-0' for key 'sheets.uq_sheets_project_${index}'`;
@@ -47,4 +47,36 @@ test.each([
 test("a successful insert is acknowledged", async () => {
   execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
   await expect(insertSheet(sheet)).resolves.toBe(true);
+});
+
+
+test("rename classifies only name-index collisions, not order or other SQL errors", async () => {
+  execute.mockRejectedValueOnce(new Error("Duplicate entry 'name' for key 'sheets.uq_sheets_project_name'"));
+  expect(await updateSheetName("p1", "s1", "Name")).toBe(false);
+  expect(bindParams).toHaveBeenLastCalledWith("Name", "s1", "p1");
+  execute.mockRejectedValueOnce(new Error("Duplicate entry '0' for key 'sheets.uq_sheets_project_order'"));
+  await expect(updateSheetName("p1", "s1", "Name")).rejects.toThrow();
+});
+
+test("deletion scopes every child to the verified project and removes the parent last", async () => {
+  execute.mockResolvedValue({ rows: { affectedRows: 1 } });
+  await removeSheetData("p1", "s1");
+  expect(prepare.mock.calls.map(([query]) => query.match(/DELETE FROM (\w+)/)?.[1]))
+    .toEqual(["jira_row_inputs", "jira_rows", "sheet_user_state", "cells", "sheets"]);
+  for (const [query] of prepare.mock.calls.slice(0, 4)) {
+    expect(query).toContain("WHERE sheet_id = ?");
+    expect(query).toContain("project_id = ?");
+  }
+  expect(bindParams.mock.calls).toEqual([
+    ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "p1"],
+  ]);
+});
+
+test("partial deletion stops before removing the parent and can restart safely", async () => {
+  execute.mockResolvedValueOnce({ rows: {} }).mockRejectedValueOnce(new Error("SQL timeout"));
+  await expect(removeSheetData("p1", "s1")).rejects.toThrow("SQL timeout");
+  expect(prepare).toHaveBeenCalledTimes(2);
+  execute.mockResolvedValue({ rows: { affectedRows: 0 } });
+  await removeSheetData("p1", "s1");
+  expect(prepare.mock.calls.at(-1)?.[0]).toBe("DELETE FROM sheets WHERE id = ? AND project_id = ?");
 });

@@ -45,8 +45,10 @@ const strip = {
 }
 const list = {}
 const focusTab = vi.fn()
+const focusGroup = vi.fn()
 const focusInput = vi.fn()
 const tabNode = (index: number) => ({
+  focus: focusGroup,
   querySelector: () => ({ focus: focusTab }),
   getBoundingClientRect: () => ({ left: 50 + index * 100 - scrollLeft, right: 50 + (index + 1) * 100 - scrollLeft }),
 })
@@ -93,7 +95,7 @@ function update(next: Partial<typeof props>) {
   act(() => renderer.update(createElement(WorksheetTabs, props)))
 }
 
-test('Enter finishes inline rename once and restores keyboard focus to the tab', () => {
+test('Enter focuses the tab group without a button ring; Escape restores the name button', async () => {
   props.onCommitRename = vi.fn(() => null)
   open()
   const startEditing = () => act(() => {
@@ -103,11 +105,14 @@ test('Enter finishes inline rename once and restores keyboard focus to the tab',
   expect(focusInput).toHaveBeenCalledWith({ preventScroll: true })
   act(() => renderer.root.findByType('input').props.onChange({ currentTarget: { value: 'Planning' } }))
   const input = renderer.root.findByType('input').props
-  act(() => input.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() }))
-  act(() => input.onBlur())
+  await act(async () => {
+    input.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+    input.onBlur()
+  })
   expect(props.onCommitRename).toHaveBeenCalledExactlyOnceWith('0', 'Planning')
   expect(renderer.root.findAllByType('input')).toHaveLength(0)
-  expect(focusTab).toHaveBeenCalledWith({ preventScroll: true })
+  expect(focusGroup).toHaveBeenCalledWith({ preventScroll: true })
+  expect(focusTab).not.toHaveBeenCalled()
 
   // Escape retains the existing keyboard focus restoration when cancelling.
   startEditing()

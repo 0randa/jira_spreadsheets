@@ -54,6 +54,22 @@ export async function backend(page: Page, initial: CellInput[] = []) {
       sheetCells.set(sheet.id, new Map())
       return route.fulfill({ json: { sheet } })
     }
+    if (name === 'renameSheet') {
+      const { sheetId, name: nextName } = route.request().postDataJSON() as { sheetId: string; name: string }
+      const sheet = sheets.find(item => item.id === sheetId)!
+      if (sheets.some(item => item.id !== sheetId && item.name.toLowerCase() === nextName.trim().toLowerCase())) {
+        return route.fulfill({ json: { error: { code: 'NAME_CONFLICT', message: `A sheet with the name ‘${nextName.trim()}’ already exists. Please enter another name.` } } })
+      }
+      sheet.name = nextName.trim()
+      return route.fulfill({ json: { sheet } })
+    }
+    if (name === 'deleteSheet') {
+      const { sheetId } = route.request().postDataJSON() as { sheetId: string }
+      const index = sheets.findIndex(item => item.id === sheetId)
+      if (index !== -1) sheets.splice(index, 1)
+      sheetCells.delete(sheetId)
+      return route.fulfill({ json: { deletedSheetId: sheetId } })
+    }
     if (name === 'getSheet') {
       const { sheetId } = route.request().postDataJSON() as { sheetId: string }
       const sheet = sheets.find(item => item.id === sheetId)

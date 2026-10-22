@@ -92,6 +92,8 @@ const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
     readSheetNumber: async () => 1,
     claimSheetNumber: async () => true,
     insertSheet: async () => true,
+    updateSheetName: async () => true,
+    removeSheetData: async () => {},
     touchSheet: async () => {},
     listCells: async () => rows.map((row) => ({
         rowIdx: 0, colIdx: 0, kind: 'manual', value: '', isBold: false, isItalic: false,

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createWorkbookState } from '@/features/workbook/workbookState'
-import { listSheets, createSheet, getSheet } from '@/api/sheets'
+import { listSheets, createSheet, getSheet, renameSheet, deleteSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SheetSummary } from '../../shared/api'
 
-vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
@@ -188,4 +188,140 @@ test('unmount invalidates pending loads and query writes; StrictMode restart can
   query.resolve({ metric: 'count', value: 5, approximate: true })
   await operation
   expect(saveCells).not.toHaveBeenCalled()
+})
+
+test('rename updates tab and session metadata without reloading or changing cells; conflict preserves name', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'keep' }, display: 'keep' }])
+  vi.mocked(renameSheet).mockResolvedValue({ sheet: { ...sheets[0], name: 'Planning' } })
+  expect(await store.rename('s1', ' Planning ')).toBeNull()
+  expect(renameSheet).toHaveBeenCalledExactlyOnceWith({ sheetId: 's1', name: 'Planning' })
+  expect(store.getSnapshot().sheets[0].name).toBe('Planning')
+  expect(session.load).toMatchObject({ sheet: { name: 'Planning' } })
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('keep')
+  expect(getSheet).toHaveBeenCalledTimes(1)
+  await store.rename('s1', ' ')
+  await store.rename('s1', 'Planning')
+  expect(renameSheet).toHaveBeenCalledTimes(1)
+  vi.mocked(renameSheet).mockResolvedValue({ error: { code: 'NAME_CONFLICT', message: 'Duplicate name' } })
+  expect(await store.rename('s1', 'Sheet 2')).toEqual({ kind: 'conflict', message: 'Duplicate name' })
+  expect(store.getSnapshot().sheets[0].name).toBe('Planning')
+})
+
+test('lost rename responses reconcile before retry and keep retained sessions', async () => {
+  const store = await open()
+  const session = store.getSession('s1')
+  vi.mocked(renameSheet).mockRejectedValue(new Error('lost response'))
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [{ ...sheets[0], name: 'Saved remotely' }, sheets[1]] })
+  expect(await store.rename('s1', 'Saved remotely')).toBeNull()
+  expect(store.getSession('s1')).toBe(session)
+  vi.mocked(listSheets).mockRejectedValue(new Error('offline'))
+  expect(await store.rename('s1', 'Another name')).toMatchObject({ kind: 'error' })
+  await store.rename('s1', 'Another name')
+  expect(renameSheet).toHaveBeenCalledTimes(2)
+})
+
+test('delete waits for pending saves and ignores duplicate submission', async () => {
+  const store = await open()
+  const request = deferred<SaveCellsResponse>()
+  vi.mocked(saveCells).mockReturnValueOnce(request.promise)
+  store.getSession('s1')!.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'draft' }, display: 'draft' }])
+  vi.mocked(deleteSheet).mockResolvedValue({ deletedSheetId: 's1' })
+  const operation = store.delete('s1')
+  expect(await store.delete('s1')).toBe(false)
+  expect(deleteSheet).not.toHaveBeenCalled()
+  request.resolve({ results: [{ rowIdx: 0, colIdx: 0, ok: true }] })
+  expect(await operation).toBe(true)
+  expect(deleteSheet).toHaveBeenCalledExactlyOnceWith('s1')
+  expect(store.getSnapshot()).toMatchObject({ activeId: 's2', sheets: [sheets[1]] })
+  expect(store.getSession('s1')).toBeNull()
+})
+
+test('failed saves prevent delete and retain editable values and retry controls', async () => {
+  const store = await open()
+  vi.mocked(saveCells).mockRejectedValueOnce(new Error('offline'))
+  const session = store.getSession('s1')!
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'draft' }, display: 'draft' }])
+  await tick()
+  expect(await store.delete('s1')).toBe(false)
+  expect(deleteSheet).not.toHaveBeenCalled()
+  expect(store.getSnapshot().deletionErrors).toEqual({})
+  session.queue!.retry()
+  await tick()
+  expect(session.saveStatus.unsaved).toBe(false)
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 1, kind: 'manual', value: 'editable' }, display: 'editable' }])
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 1 })?.display).toBe('editable')
+})
+
+test('partial delete keeps read-only cached data and retry cleans up without resaving', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'keep cache' }, display: 'keep cache' }])
+  await tick()
+  vi.mocked(deleteSheet).mockResolvedValueOnce({ error: { code: 'DELETE_INCOMPLETE', message: 'Retry cleanup' } })
+  expect(await store.delete('s1')).toBe(false)
+  expect(store.getSnapshot().deletionErrors.s1).toBe('Retry cleanup')
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'blocked' }, display: 'blocked' }])
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('keep cache')
+  vi.mocked(deleteSheet).mockResolvedValueOnce({ deletedSheetId: 's1' })
+  expect(await store.delete('s1')).toBe(true)
+  expect(saveCells).toHaveBeenCalledTimes(1)
+  expect(store.getSnapshot().deletionErrors).toEqual({})
+})
+
+test('lost delete response is reconciled; failed reconciliation keeps tab blocked', async () => {
+  const store = await open()
+  vi.mocked(deleteSheet).mockRejectedValue(new Error('response lost'))
+  vi.mocked(listSheets).mockRejectedValueOnce(new Error('offline'))
+  expect(await store.delete('s1')).toBe(false)
+  expect(store.getSnapshot().sheets).toHaveLength(2)
+  expect(store.getSnapshot().deletionErrors.s1).toBeTruthy()
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [sheets[1]] })
+  expect(await store.delete('s1')).toBe(true)
+  expect(deleteSheet).toHaveBeenCalledTimes(1)
+})
+
+test('inactive and final deletion preserve selection and restore empty chooser', async () => {
+  const store = await open()
+  vi.mocked(deleteSheet).mockImplementation(async id => ({ deletedSheetId: id }))
+  expect(await store.delete('s2')).toBe(true)
+  expect(store.getSnapshot().activeId).toBe('s1')
+  expect(await store.delete('s1')).toBe(true)
+  expect(store.getSnapshot()).toMatchObject({ activeId: null, sheets: [], isChoosing: true })
+})
+
+test('deleting rightmost active sheet selects its left neighbour', async () => {
+  const store = await open()
+  store.select('s2')
+  await tick()
+  vi.mocked(deleteSheet).mockResolvedValue({ deletedSheetId: 's2' })
+  await store.delete('s2')
+  expect(store.getSnapshot().activeId).toBe('s1')
+})
+
+test('deleted sessions ignore late loads, queries and refreshes', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  const query = deferred<RunQueryResponse>()
+  const refresh = deferred<Awaited<ReturnType<typeof refreshSheet>>>()
+  vi.mocked(runQuery).mockReturnValue(query.promise)
+  vi.mocked(refreshSheet).mockReturnValue(refresh.promise)
+  const querying = session.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  const refreshing = session.sync!.refresh()
+  await tick()
+  const load = deferred<GetSheetResponse>()
+  vi.mocked(getSheet).mockReturnValueOnce(load.promise)
+  store.select('s2')
+  vi.mocked(deleteSheet).mockImplementation(async id => ({ deletedSheetId: id }))
+  await store.delete('s1')
+  await store.delete('s2')
+  query.resolve({ metric: 'count', value: 9, approximate: true })
+  refresh.resolve({ results: [{ cell: 'A1', ok: true, count: 8 }] })
+  load.resolve({ sheet: sheets[1], cells: [] })
+  await Promise.all([querying, refreshing])
+  await tick()
+  expect(saveCells).not.toHaveBeenCalled()
+  expect(store.getSessions()).toEqual([])
+  expect(store.getSnapshot().sheets).toEqual([])
 })

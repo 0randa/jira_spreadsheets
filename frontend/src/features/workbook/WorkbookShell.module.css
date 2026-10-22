@@ -7,7 +7,23 @@
   margin-bottom: var(--ds-space-300, 24px);
 }
 
+.headerSummary {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: var(--ds-space-200, 16px);
+}
+
+.headerStatus {
+  min-width: 0;
+  color: var(--ds-text-subtle, #505258);
+  font: var(--ds-font-body-small, normal 400 12px/16px var(--ds-font-family-body, sans-serif));
+  overflow-wrap: anywhere;
+}
+
 .title {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: var(--ds-space-100, 8px);
@@ -55,7 +71,7 @@
   border-bottom-right-radius: inherit;
 }
 
-/* Toolbar, status messages and worksheet tabs keep their natural heights. */
+/* Toolbar and worksheet tabs keep their natural heights. */
 .workbook > :not(.content) {
   flex-shrink: 0;
 }
@@ -83,14 +99,15 @@
 }
 
 .sheetMessage {
-  padding: var(--ds-space-100, 8px) var(--ds-space-150, 12px);
+  padding-block: var(--ds-space-050, 4px);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ds-space-050, 4px);
 }
 
 .status {
-  padding: var(--ds-space-050, 4px) var(--ds-space-150, 12px);
+  padding-block: var(--ds-space-050, 4px);
   font: var(--ds-font-body-small, normal 400 12px/16px var(--ds-font-family-body, sans-serif));
 }
 

@@ -19,6 +19,7 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
   const queries = new Map<string, CellTicket>()
   let adapter: GridAdapter | null = null
   let alive = true
+  let suspended = false
   for (let rowIdx = 0; rowIdx < data.length; rowIdx++) {
     for (let colIdx = 0; colIdx < data[rowIdx].length; colIdx++) {
       const key = cellKey(rowIdx, colIdx)
@@ -44,7 +45,7 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
     else for (const { input, display } of next) data[input.rowIdx][input.colIdx] = display
   }
   const apply = (next: CellSnapshot[], record = true) => {
-    if (!alive || !next.length) return
+    if (!alive || suspended || !next.length) return
     const before = next.map(({ input }) => snapshot(input)).filter((cell): cell is CellSnapshot => Boolean(cell))
     if (before.length !== next.length) throw new Error('Cell is outside the worksheet.')
     for (const cell of next) {
@@ -56,6 +57,7 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
     queue.enqueue(next.map(cell => cell.input))
   }
   return {
+    suspend(value: boolean) { suspended = value },
     snapshot,
     hasDraft: () => adapter?.hasDraft?.() ?? false,
     current,

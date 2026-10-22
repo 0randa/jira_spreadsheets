@@ -1,5 +1,7 @@
 import type { Request } from "@forge/resolver";
 import type {
+  RenameSheetResponse,
+  DeleteSheetResponse,
   CreateSheetResponse,
   GetSheetResponse,
   ListSheetsResponse,
@@ -9,6 +11,8 @@ import * as cells from "../repositories/cells";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
 import {
+  renameProjectSheet,
+  deleteProjectSheet,
   COL_COUNT,
   ROW_COUNT,
   addSheet,
@@ -105,4 +109,19 @@ export const saveCells = async (
     payload.cells,
     repo,
   );
+};
+
+export const renameSheet = async (req: Request): Promise<RenameSheetResponse> => {
+  const { projectId } = getProjectContext(req);
+  const sheetId = readSheetId(req.payload);
+  const name: unknown = req.payload?.name;
+  await ensureMigrated();
+  return renameProjectSheet(projectId, sheetId, name, repo);
+};
+
+export const deleteSheet = async (req: Request): Promise<DeleteSheetResponse> => {
+  const { projectId } = getProjectContext(req);
+  const sheetId = readSheetId(req.payload);
+  await ensureMigrated();
+  return deleteProjectSheet(projectId, sheetId, repo);
 };
