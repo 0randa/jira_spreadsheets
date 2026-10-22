@@ -7,22 +7,31 @@ import * as sheets from "../repositories/sheets";
 import { refreshProjectSheet } from "../services/refresh";
 import type { SheetRepo } from "../services/sheet";
 import { getProjectContext } from "../utils/context";
+import { readSheetId } from "../utils/payload";
 
 const repo: SheetRepo = { ...sheets, ...cells };
 
 /**
- * Reruns every jql cell in the current project's sheet.
- * frontend calls: invoke("refreshSheet")
+ * Reruns every jql cell in one tab.
+ * frontend calls: invoke("refreshSheet", { sheetId })
  * counts are per user, jira only counts what the viewer can see
  *
  * @param req the request forge passes in
  * @returns { results } one per jql cell, e.g. { cell: "A1", ok: true, count: 7 }
+ * @throws if sheetId is missing or the sheet isn't in this project
  */
 export const refreshSheet = async (
   req: Request,
 ): Promise<RefreshSheetResponse> => {
   const { projectId } = getProjectContext(req);
+  const sheetId = readSheetId(req.payload);
   await ensureMigrated();
   // consent errors must reach forge so it can show the "allow access" prompt
-  return refreshProjectSheet(projectId, repo, countIssues, needsConsent);
+  return refreshProjectSheet(
+    projectId,
+    sheetId,
+    repo,
+    countIssues,
+    needsConsent,
+  );
 };

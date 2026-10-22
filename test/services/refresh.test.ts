@@ -2,6 +2,7 @@ import { test, assert, expect } from 'vitest';
 import type { Request } from '@forge/resolver';
 
 import { refreshCells, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
+import { readSheetId } from '../../src/utils/payload';
 import type { CellRow, SheetRepo } from '../../src/services/sheet';
 import type { Cell } from '../../shared/api';
 import { refreshSheet } from '../../src/resolvers/refresh';
@@ -84,10 +85,13 @@ test('refreshSheet resolver throws when there is no project in context', async (
 
 // a sheet whose saved rows are the ones given
 const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
-    findFirstSheet: async () => ({ id: 's1', projectId: '10000', name: 'Sheet 1' }),
-    findSheet: async () => null,
-    claimFirstSheet: async () => false,
-    insertSheet: async () => {},
+    findSheet: async (sheetId) => (sheetId === 's1'
+        ? { id: 's1', projectId: '10000', name: 'Sheet 1', type: 'blank', order: 0 }
+        : null),
+    listSheets: async () => [],
+    readSheetNumber: async () => 1,
+    claimSheetNumber: async () => true,
+    insertSheet: async () => true,
     touchSheet: async () => {},
     listCells: async () => rows.map((row) => ({
         rowIdx: 0, colIdx: 0, kind: 'manual', value: '', isBold: false, isItalic: false,
@@ -131,7 +135,7 @@ test('refreshProjectSheet counts the saved jql cells, locked to the project', as
         jqlRow(1, 0, 'assignee = currentUser()'),
     ]);
 
-    const { results } = await refreshProjectSheet('10000', repo, countIssues);
+    const { results } = await refreshProjectSheet('10000', 's1', repo, countIssues);
 
     assert.deepStrictEqual(results, [
         { cell: 'A1', ok: true, count: 7 },
@@ -143,9 +147,22 @@ test('refreshProjectSheet counts the saved jql cells, locked to the project', as
     ]);
 });
 
+test('refreshProjectSheet only refreshes this project\'s sheets', async () => {
+    const repo = repoWith([jqlRow(0, 0, 'status = Done')]);
+    await expect(
+        refreshProjectSheet('10000', 'other', repo, async () => 1),
+    ).rejects.toThrow('Sheet not found.');
+});
+
+test('readSheetId needs a sheetId', () => {
+    assert.equal(readSheetId({ sheetId: 's1' }), 's1');
+    expect(() => readSheetId({})).toThrow('sheetId is required.');
+    expect(() => readSheetId({ sheetId: 5 })).toThrow('sheetId is required.');
+});
+
 test('refreshProjectSheet with no jql cells returns no results', async () => {
     const repo = repoWith([{ rowIdx: 0, colIdx: 0, kind: 'manual', value: '42' }]);
-    const { results } = await refreshProjectSheet('10000', repo, async () => 1);
+    const { results } = await refreshProjectSheet('10000', 's1', repo, async () => 1);
     assert.deepStrictEqual(results, []);
 });
 
@@ -155,7 +172,7 @@ test('a filter that breaks out of the project only fails that cell', async () =>
         jqlRow(1, 0, 'status = Done'),
     ]);
 
-    const { results } = await refreshProjectSheet('10000', repo, async () => 5);
+    const { results } = await refreshProjectSheet('10000', 's1', repo, async () => 5);
 
     assert.deepStrictEqual(results, [
         { cell: 'A1', ok: false, error: 'JQL filter has unbalanced parentheses or quotes.' },

@@ -170,7 +170,13 @@ migrationRunner
   .enqueue("v3_003_cells", V3_CREATE_CELLS)
   .enqueue("v3_004_jira_rows", V3_CREATE_JIRA_ROWS)
   .enqueue("v3_005_jira_row_inputs", V3_CREATE_JIRA_ROW_INPUTS)
-  .enqueue("v3_006_sheet_user_state", V3_CREATE_SHEET_USER_STATE);
+  .enqueue("v3_006_sheet_user_state", V3_CREATE_SHEET_USER_STATE)
+  // no two tabs in a project can share a name
+  .enqueue(
+    "v3_007_sheets_unique_name",
+    `ALTER TABLE sheets
+     ADD UNIQUE INDEX uq_sheets_project_name (project_id, name)`,
+  );
 
 let migrated: Promise<string[]> | null = null;
 

@@ -32,7 +32,7 @@ tags:
   - name: Helpers
     description: Small checks, in `src/resolvers/host.ts`
   - name: Sheet
-    description: Load and save cells, in `src/resolvers/sheet.ts`
+    description: Tabs, loading and saving cells, in `src/resolvers/sheet.ts`
   - name: Jira
     description: Count Jira issues, in `src/resolvers/query.ts` and `host.ts`
   - name: Refresh
@@ -74,16 +74,84 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /listSheets:
+    post:
+      tags: [Sheet]
+      operationId: listSheets
+      summary: List the project's tabs
+      description: |
+        `invoke("listSheets")`. Sends nothing.
+
+        Tabs come back in order. A project with no tabs gets `[]`; listing
+        never creates one.
+      responses:
+        "200":
+          description: The project's tabs, first tab first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sheets]
+                properties:
+                  sheets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SheetSummary"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /createSheet:
+    post:
+      tags: [Sheet]
+      operationId: createSheet
+      summary: Add a new tab at the end
+      description: |
+        `invoke("createSheet", { type: "blank" })`.
+
+        The backend picks the name, "Sheet N", where N keeps counting up
+        per project and is never reused, even after a delete. Tab names are
+        unique within a project. Only `blank` can be made for now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type:
+                  type: string
+                  enum: [blank]
+      responses:
+        "200":
+          description: The new tab
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sheet]
+                properties:
+                  sheet:
+                    $ref: "#/components/schemas/SheetSummary"
+        default:
+          $ref: "#/components/responses/Failed"
+
   /getSheet:
     post:
       tags: [Sheet]
       operationId: getSheet
-      summary: Load the project's sheet
+      summary: Load one tab
       description: |
-        `invoke("getSheet")`. Sends nothing.
+        `invoke("getSheet", { sheetId })`.
 
-        Returns only **filled** cells. The first call for a project creates
-        an empty sheet called "Sheet 1".
+        Returns only **filled** cells. Fails with `Sheet not found.` if the
+        sheet isn't this project's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetIdRequest"
       responses:
         "200":
           description: The sheet and its filled cells
@@ -198,15 +266,21 @@ paths:
     post:
       tags: [Refresh]
       operationId: refreshSheet
-      summary: Re-run every saved JQL cell
+      summary: Re-run every saved JQL cell in one tab
       description: |
-        `invoke("refreshSheet")`. Sends nothing.
+        `invoke("refreshSheet", { sheetId })`.
 
-        Reads the project's **saved** sheet and recounts every JQL cell,
+        Reads that tab's **saved** cells and recounts every JQL cell,
         locked to the project and asked **as the viewing user**, so counts
         are per user. A bad search only fails its own cell
         (`ok: false`). If the user still has to allow access, the whole
         call fails so Forge can show its "Allow access" prompt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetIdRequest"
       responses:
         "200":
           description: One result per Jira cell
@@ -383,20 +457,38 @@ components:
               nullable: true
               enum: [null]
 
+    SheetIdRequest:
+      type: object
+      required: [sheetId]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+
+    SheetSummary:
+      type: object
+      required: [id, name, type, order]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Sheet 1
+        type:
+          type: string
+          enum: [blank]
+        order:
+          type: integer
+          minimum: 0
+          description: Position in the tab bar, 0 = first
+
     GetSheetResponse:
       type: object
       required: [sheet, cells]
       properties:
         sheet:
-          type: object
-          required: [id, name]
-          properties:
-            id:
-              type: string
-              format: uuid
-            name:
-              type: string
-              example: Sheet 1
+          $ref: "#/components/schemas/SheetSummary"
         cells:
           type: array
           items:
