@@ -96,7 +96,7 @@ function update(next: Partial<typeof props>) {
 }
 
 test('Enter focuses the tab group without a button ring; Escape restores the name button', async () => {
-  props.onCommitRename = vi.fn(() => null)
+  props.onCommitRename = vi.fn(async () => null)
   open()
   const startEditing = () => act(() => {
     renderer.root.findAllByType('button').find(node => node.children.includes('Sheet 1'))!.props.onDoubleClick()

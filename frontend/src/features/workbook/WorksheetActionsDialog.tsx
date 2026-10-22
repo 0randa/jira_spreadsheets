@@ -4,12 +4,12 @@ import Button from '@atlaskit/button/default/button'
 import IconButton from '@atlaskit/button/icon/button'
 import { CrossIcon } from './icons'
 import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
-import './PreviewWorkbook.module.css'
+import './WorksheetDialogs.module.css'
 
 type Props = {
   sheet: { id: string; name: string }
   onClose: () => void
-  onDelete: (id: string) => void | boolean | Promise<boolean>
+  onDelete: (id: string) => Promise<boolean>
   isPending?: boolean
   error?: string
   returnFocusRef: RefObject<HTMLButtonElement>
@@ -19,9 +19,7 @@ export function WorksheetActionsDialog({ sheet, onClose, onDelete, returnFocusRe
   const close = () => { if (!isPending) onClose() }
   const cancelRef = useRef<HTMLButtonElement>(null)
   const confirm = async () => {
-    const operation = onDelete(sheet.id)
-    const result = operation instanceof Promise ? await operation : operation
-    if (result !== false) onClose()
+    if (await onDelete(sheet.id)) onClose()
   }
   return (
     <ModalDialog width="small" onClose={close} autoFocus={cancelRef}

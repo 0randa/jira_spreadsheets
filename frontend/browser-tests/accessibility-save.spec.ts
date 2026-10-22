@@ -115,10 +115,11 @@ test('query popup supports focus entry, tab keyboard navigation, ARIA relationsh
 })
 
 test('rename restores the targeted worksheet focus on Enter/Escape but not blur', async ({ page }) => {
-  await page.goto('/browser-tests/?preview')
-  await page.getByRole('button', { name: 'Blank Grid', exact: true }).click()
+  await backend(page)
+  await openSheet(page)
   await page.getByRole('button', { name: 'Add worksheet', exact: true }).click()
   await page.getByRole('button', { name: 'Blank Grid', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Sheet 2', exact: true })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('button', { name: 'Actions for Sheet 1', exact: true }).click()
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   const input = page.getByRole('textbox', { name: 'Rename Sheet 1', exact: true })
@@ -135,8 +136,12 @@ test('rename restores the targeted worksheet focus on Enter/Escape but not blur'
   await page.getByRole('button', { name: 'Actions for Planning', exact: true }).click()
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   await page.getByRole('textbox', { name: 'Rename Planning', exact: true }).fill('Renamed')
-  const other = page.getByRole('button', { name: 'Sheet 2', exact: true })
+  // Persisted rename disables tab navigation while pending. Blur to an enabled
+  // outside control must keep focus there rather than restoring the edited tab.
+  const other = page.getByRole('button', { name: 'Export', exact: true })
   await other.click()
   await expect(other).toBeFocused()
   await expect(page.getByRole('button', { name: 'Renamed', exact: true })).toBeVisible()
+  await expect(other).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Sheet 2', exact: true })).toHaveAttribute('aria-current', 'page')
 })

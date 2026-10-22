@@ -22,7 +22,7 @@ type Props = {
   isDisabled?: boolean
   worksheets?: Worksheet[]
   onSelectSheet?: (id: string) => void
-  onCommitRename?: (id: string, name: string) => string | RenameFailure | null | Promise<RenameFailure | null>
+  onCommitRename?: (id: string, name: string) => Promise<RenameFailure | null>
   onDeleteSheet?: (id: string) => void
 }
 
@@ -107,11 +107,9 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
     }
     setRenamePending(true)
     try {
-      const operation = onCommitRename(editing.id, name)
-      const result = operation instanceof Promise ? await operation : operation
+      const result = await onCommitRename(editing.id, name)
       if (result) {
-        const error: RenameFailure = typeof result === 'string' ? { kind: 'conflict', message: result } : result
-        setEditing({ ...editing, error })
+        setEditing({ ...editing, error: result })
         renameFinished.current = false
         return
       }

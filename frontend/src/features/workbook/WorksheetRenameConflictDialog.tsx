@@ -4,7 +4,7 @@ import Button from '@atlaskit/button/default/button'
 import IconButton from '@atlaskit/button/icon/button'
 import { CrossIcon } from './icons'
 import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
-import './PreviewWorkbook.module.css'
+import './WorksheetDialogs.module.css'
 
 type Props = {
   message: string

@@ -1,18 +1,23 @@
 import { expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { test } from './fixtures'
+import { test, backend, cell } from './fixtures'
 
-async function preview(page: Page, count = 1) {
-  await page.goto('/browser-tests/?preview')
+async function createWorksheets(page: Page, count = 1) {
+  const api = await backend(page)
+  api.sheets.splice(0)
+  api.sheetCells.clear()
+  await page.goto('/browser-tests/')
   for (let index = 0; index < count; index++) {
     if (index) await page.getByRole('button', { name: 'Add worksheet', exact: true }).click()
     await page.getByRole('button', { name: 'Blank Grid', exact: true }).click()
+    await expect(cell(page)).toBeVisible()
+    await expect(page.getByRole('button', { name: `Sheet ${index + 1}`, exact: true })).toHaveAttribute('aria-current', 'page')
   }
 }
 
 test('default Popup portal stays visible under StrictMode, scroll and resize; keyboard dismissal restores focus', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 500 })
-  await preview(page, 6)
+  await createWorksheets(page, 6)
   const trigger = page.getByRole('button', { name: 'Actions for Sheet 6', exact: true })
   await trigger.focus()
   await trigger.press('Enter')
@@ -41,7 +46,7 @@ test('default Popup portal stays visible under StrictMode, scroll and resize; ke
 })
 
 test('portal actions retain rename-conflict and delete-confirmation focus behaviour', async ({ page }) => {
-  await preview(page, 2)
+  await createWorksheets(page, 2)
   const actions = page.getByRole('button', { name: 'Actions for Sheet 1', exact: true })
   await actions.click()
   await page.getByRole('button', { name: 'Rename', exact: true }).click()

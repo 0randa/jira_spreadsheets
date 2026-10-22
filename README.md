@@ -151,7 +151,7 @@ Use this once when setting up the project without Docker.
 ## Terminology
 
 - ONE Forge app
-  - App ID: `251bacf6-7886-4062-9e1d-3dbf2c9ccc6b`
+  - App ID: `<your-app-id>` — read the UUID from `app.id` in `manifest.yml`.
 
 - JIRA SITE = where the app runs
   - shared site: `https://one-atlas-qjml.atlassian.net`
@@ -174,6 +174,10 @@ Use this once when setting up the project without Docker.
   - connects a deployed Forge environment to a Jira site
   - normally only required once per environment/site
 
+- installation ID
+  - `<your-installation-id>` — find it with `forge install list` (Docker: `docker compose run --rm --no-deps dev forge install list`).
+  - Match the intended environment and Jira site. Installation IDs are different from the app/environment IDs used in project-page URLs. Keep actual installation IDs out of this public guide.
+
 - `forge install --upgrade`
   - upgrades an existing installation when scopes/permissions require it
 
@@ -181,8 +185,8 @@ Use this once when setting up the project without Docker.
   - `https://.../jira/{projectType}/projects/{projectKey}/apps/{appId}/{envId}`
 
 - production environment
-  - env ID: `e3ac5089-14cb-4930-8ce4-1ba3d343c7a7`
-  - URL: `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/251bacf6-7886-4062-9e1d-3dbf2c9ccc6b/e3ac5089-14cb-4930-8ce4-1ba3d343c7a7`
+  - env ID: `<your-environment-id>` — find the production environment ID with `forge environments list`.
+  - URL: `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/<your-app-id>/<your-environment-id>`
 
 ## Existing Project Setup
 
@@ -375,19 +379,20 @@ Vite listens on `0.0.0.0` inside the container, with host access limited to `htt
 
 If Jira stays on a grey loading bar with an iframe bridge handshake timeout, check `curl --fail http://localhost:8000/` from the host after the tunnel is ready. It should return the app HTML containing `global-bridge.js`. After changing Compose port mappings, use `docker compose up -d dev` to recreate the service; `docker compose restart` does not apply new mappings. This checks iframe delivery, not browser execution or spreadsheet functionality.
 
-## Frontend-only worksheet preview
+## One workbook in development and deployment
 
-For UI refinement while the backend is being rebuilt, create the Git-ignored file `frontend/.env.development.local` with:
+The app always uses the backend-connected workbook. There is no preview flag or separate in-memory workspace. Both the Docker tunnel and deployed app list saved worksheets, show the chooser when none exist, and persist Blank Grid creation, edits, rename and deletion. The other three creation workflows remain unavailable.
 
-```dotenv
-VITE_WORKSPACE_PREVIEW=true
+Stopping Docker stops the tunnel; Jira then uses the code last deployed to that Forge environment. `forge deploy` uploads `frontend/dist` as configured in `manifest.yml`; it does not run the Vite build. To publish the latest source to your personal `development` environment, run these commands from the repository root **when deployment is authorised**:
+
+```bash
+docker compose down
+docker compose run --rm --no-deps dev npm run build:frontend
+docker compose run --rm --no-deps dev forge lint
+docker compose run --rm --no-deps dev forge deploy -e development
 ```
 
-Stop development and restart it with `docker compose up` so Vite reads the flag. If npm dependency files changed, first synchronise them with `docker compose run --rm dev npm run install:all`, as described under Docker Special Cases. The preview flag alone requires neither dependency installation nor an image rebuild.
-
-Open Spreadsheets inside Jira to check native theme integration. Preview starts at the chooser and supports editable Blank Grids, tab switching, rename and confirmed deletion. Values remain independent across tabs; reloading clears all preview data. Basic/Raw JQL and toolbar UI remain accessible, but query execution, filter-option data and refresh are unavailable. No Forge data requests or simulated Jira results are used. The host theme still initialises inside Jira. Direct Vite access also works for the local preview but does not establish visual parity with Jira.
-
-Set the flag to `false` (or remove it) and restart development to return to the existing connected workspace. Connected data is never imported into or modified by preview. The flag is gated by development mode, so production builds always use connected mode. See [FRONTEND.md](FRONTEND.md#development-only-worksheet-preview) for behaviour and implementation boundaries.
+The one-off commands work with the long-running development service stopped. Refresh Jira after deployment. Use the same installed Forge environment to compare behaviour and saved data; separate installations have separate databases. Each environment still needs its database prerequisites from [BACKEND.md](BACKEND.md). This change does not deploy or prepare teammates' databases. Direct Vite access without Jira's Forge Bridge is not a standalone app.
 
 ## Docker First-Time Setup
 
@@ -881,7 +886,7 @@ Production is separate from normal development.
   - normal code-only production deploys do not require another install
 
 - production URL
-  - `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/251bacf6-7886-4062-9e1d-3dbf2c9ccc6b/e3ac5089-14cb-4930-8ce4-1ba3d343c7a7`
+  - `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/<your-app-id>/<your-environment-id>`
 
 - release from host tools
   - **Terminal 2 / repository root**

@@ -17,12 +17,10 @@ export type FilterState = {
 export type FilterProps = {
   value: FilterState
   onChange: (next: FilterState) => void
-  unavailableReason?: string
 }
 
 export type QueryTab = 'basic' | 'jql'
 
 export type JqlEditorProps = {
   onRunJql: (jql: string) => Promise<void>
-  unavailableReason?: string
 }

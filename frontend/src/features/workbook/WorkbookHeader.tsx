@@ -10,10 +10,9 @@ type Props = {
   isRefreshing: boolean
   onRefresh: () => void
   isDisabled?: boolean
-  refreshUnavailableReason?: string
 }
 
-export function WorkbookHeader({ status, hasWorksheet, isRefreshing, onRefresh, isDisabled = false, refreshUnavailableReason }: Props) {
+export function WorkbookHeader({ status, hasWorksheet, isRefreshing, onRefresh, isDisabled = false }: Props) {
   return (
     <header className={styles.header}>
       <div className={styles.headerSummary}>
@@ -26,8 +25,8 @@ export function WorkbookHeader({ status, hasWorksheet, isRefreshing, onRefresh, 
       {hasWorksheet && (
         <div className={styles.headerActions}>
           <Button appearance="default" aria-label="Refresh" iconBefore={RefreshIcon}
-            isDisabled={isRefreshing || isDisabled || Boolean(refreshUnavailableReason)}
-            onClick={onRefresh} title={refreshUnavailableReason}>
+            isDisabled={isRefreshing || isDisabled}
+            onClick={onRefresh}>
             <span>
               {isRefreshing ? 'Refreshing...' : 'Refresh Jira data'}
             </span>

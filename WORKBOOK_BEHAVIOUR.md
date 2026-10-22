@@ -10,11 +10,11 @@ This living document combines the multi-sheet target scenarios formerly in `FRON
 
 **Status meanings:**
 - **✅ Implemented** means the described frontend or backend capability exists; it does not imply end-to-end integration or verification inside Jira or on hosted Forge SQL.
-- **❌ Not implemented** includes preview-only behaviour: local development UI without backend integration does not count as an implemented workflow.
+- **❌ Not implemented** includes UI placeholders: controls without backend integration do not count as an implemented workflow.
 - **❌ Not fully implemented** means some functionality exists but the described capability remains incomplete.
 - **✅ No backend work required** means the action is frontend-only, not that a backend operation exists. Details beside each status explain the remaining gaps.
 
-**Current integration boundary:** Saved Blank Grid listing, creation, loading, switching, saves and Count query/refresh are now connected using explicit worksheet IDs. One active grid uses retained per-sheet sessions. Persisted rename/delete are implemented with typed errors and pending-save coordination; their basic flow passed the user-run Jira checks. The other three creation workflows remain placeholders. Jason's development database migration/index/empty-data checks passed on 23 October 2026, and local preview is disabled for connected testing. In addition to mocked Forge tests, the user confirmed creation of two Blank Grids, appended tab order, independent saved values, switching and reload inside Jira through the tunnel. The user also confirmed unfinished-edit switching and persistence after reload. The user also confirmed query targeting and persistence after reload, with response timing unmeasured. JQL UI issues and a reported bug are deferred to another branch. The user also confirmed refresh targeting with unrelated manual values preserved; completion timing was not measured. Concurrent hosted creation, deployed-build verification and teammate database preparation remain pending. See [BACKEND.md](BACKEND.md) for migration prerequisites.
+**Current integration boundary:** Saved Blank Grid listing, creation, loading, switching, saves and Count query/refresh are now connected using explicit worksheet IDs. One active grid uses retained per-sheet sessions. Persisted rename/delete are implemented with typed errors and pending-save coordination; their basic flow passed the user-run Jira checks. The other three creation workflows remain placeholders. Jason's development database migration/index/empty-data checks passed on 23 October 2026. Development and deployment now use the same backend-connected frontend. In addition to mocked Forge tests, the user confirmed creation of two Blank Grids, appended tab order, independent saved values, switching and reload inside Jira through the tunnel. The user also confirmed unfinished-edit switching and persistence after reload. The user also confirmed query targeting and persistence after reload, with response timing unmeasured. JQL UI issues and a reported bug are deferred to another branch. The user also confirmed refresh targeting with unrelated manual values preserved; completion timing was not measured. Concurrent hosted creation, deployed-build verification and teammate database preparation remain pending. See [BACKEND.md](BACKEND.md) for migration prerequisites.
 
 **References and ownership:**
 - [FRONTEND.md](FRONTEND.md) describes frontend structure
@@ -23,7 +23,7 @@ This living document combines the multi-sheet target scenarios formerly in `FRON
 
 **Unresolved import scope:** The existing UI and former section 9 name **Import CSV**; the target presenter workflows name **Import Excel** (and call Blank Grid **Blank Workbook**). Keep this distinction explicit until the team resolves import scope. The immediate integration milestone remains saved Blank Grids; the other three creation workflows are deferred.
 
-**Change policy:** Update implementation descriptions/statuses when code changes. Change target behaviour only when the team agrees a requirement change; do not rewrite it to match preview limitations or unfinished code. Preserve meaningful failure and concurrency requirements. Verification limits belong beside the relevant status.
+**Change policy:** Update implementation descriptions/statuses when code changes. Change target behaviour only when the team agrees a requirement change; do not rewrite it to match unfinished code. Preserve meaningful failure and concurrency requirements. Verification limits belong beside the relevant status.
 
 
 **Page organisation:** Sections 1–5 describe the creation chooser and each worksheet page, including its toolbar behaviour. “Page” describes a user-visible view, not a separate implemented route or component. Sections 6–7 cover shared header/tab behaviour and data operations so they are not duplicated under every page. Placeholder screens are not implemented worksheet pages.
@@ -49,7 +49,7 @@ One shared chooser has two states, determined by whether any worksheets exist. B
 
 **Target:** Clicking `+` opens the same four creation cards with **existing tabs and a Back button visible**. Back returns to the previously active worksheet; clicking a tab opens that worksheet. Opening or leaving the chooser creates nothing and preserves existing data. Successful Blank Grid creation appends and activates the new worksheet. If creation fails, keep the chooser and existing tabs/data intact and show an error. Keep the shared toolbar visible; its current interaction differences are recorded below.
 
-- **Frontend:** The chooser preserves existing saved tabs and the previous worksheet. Back/tab selection returns without creating. Creation blocks repeat submissions and navigation; uncertain outcomes reload the list. The connected toolbar and Refresh are disabled while choosing, while preview retains its existing design-only query UI.
+- **Frontend:** The chooser preserves existing saved tabs and the previous worksheet. Back/tab selection returns without creating. Creation blocks repeat submissions and navigation; uncertain outcomes reload the list. The toolbar and Refresh are disabled while choosing.
   - **Status:** ✅ Implemented for connected Blank Grids — live verification pending.
   - **How:** `workbookState` retains `activeId` and sessions while `isChoosing` is true. `WorkbookShell` commits the editor before navigation; creation and reconciliation guards disable controls until the outcome is known. Sessions are not disposed on tab switches.
   - **Why:** Retaining sessions makes the chooser temporary navigation without losing pending writes. Blocking creation until reconciliation prevents an automatic duplicate after a lost response.
@@ -64,7 +64,7 @@ One shared chooser has two states, determined by whether any worksheets exist. B
 
 **Target:** First worksheet created successfully: Open the new worksheet and display the bottom tab bar. Create an additional worksheet successfully: Append its tab at the end of the existing tab order and automatically activate it.
 
-- **Frontend:** Blank Grid invokes persisted creation once, appends the returned tab and opens it. A load failure after successful creation retains the tab and retries loading that ID. Existing preview remains local and separate.
+- **Frontend:** Blank Grid invokes persisted creation once, appends the returned tab and opens it. A load failure after successful creation retains the tab and retries loading that ID.
   - **Status:** ✅ Implemented — mocked integration verified; hosted SQL/Jira pending.
   - **How:** `workbookState.createBlank` guards repeated calls, invokes `createSheet({ type: "blank" })`, adds the returned metadata in backend order and creates/loads its session. On an uncertain failure it reconciles with `listSheets` before permitting another attempt.
   - **Why:** Separate creation and loading states prevent a failed load from creating an extra worksheet. Reconciliation avoids blindly replaying an uncertain mutation.
@@ -90,9 +90,9 @@ One shared chooser has two states, determined by whether any worksheets exist. B
 
 **Target:** Use the shared editing toolbar with cell-level Basic/raw Jira Query and a Metric control when implemented. Keep header Refresh/Export distinct from the editing toolbar.
 
-- **Frontend:** The toolbar displays Copy, Paste, Bold, Italic, font size, font colour, Filter and Sum. These visible controls are not all functional: formatting/clipboard buttons have no action handlers, font size only logs a selection, and Sum opens placeholder content. The connected Filter uses cell query callbacks; preview only permits interface refinement.
+- **Frontend:** The toolbar displays Copy, Paste, Bold, Italic, font size, font colour, Filter and Sum. These visible controls are not all functional: formatting/clipboard buttons have no action handlers, font size only logs a selection, and Sum opens placeholder content. Filter uses the active worksheet’s cell query callbacks.
   - **Status:** ❌ Not fully implemented — toolbar UI and existing Count query handling exist; editing actions and Metric remain unfinished; connected sessions are integrated.
-  - **How:** [SpreadsheetToolbar.tsx](frontend/src/features/toolbar/SpreadsheetToolbar.tsx) composes Atlaskit controls and accepts `queryControl`. The shells inject `CellQueryDialog`; connected callbacks come from `useCellQuery`. Grid-native editing/clipboard behaviour is separate from these unimplemented toolbar buttons.
+  - **How:** [SpreadsheetToolbar.tsx](frontend/src/features/toolbar/SpreadsheetToolbar.tsx) composes Atlaskit controls and accepts `queryControl`. `WorkbookShell` injects `CellQueryDialog` with callbacks from `useCellQuery`. Grid-native editing/clipboard behaviour is separate from these unimplemented toolbar buttons.
   - **Why:** An injected query control allows the same toolbar presentation to be reused while its enclosing worksheet owns query actions and cell state. A visible button alone does not establish an editing implementation.
 - **Backend:** Existing Count queries and manual/JQL cell saves support part of the intended toolbar workflow. There are no separate Copy/Paste/Bold/Sum resolvers.
   - **Status:** ❌ Not fully implemented — Count and existing saves are available; other metrics and formula writes are missing.
@@ -202,7 +202,7 @@ One shared chooser has two states, determined by whether any worksheets exist. B
 
 **Target:** Keep the Spreadsheets heading and logo in the shared header, with Refresh and Export on the right when a worksheet exists. These are header actions, separate from the page’s editing toolbar; unfinished actions must remain identified as such.
 
-- **Frontend:** Refresh and Export render only when `hasWorksheet` is true. Refresh disables during a refresh, while the connected chooser is open, or when preview reports it unavailable. Export is currently a visible icon button without a handler.
+- **Frontend:** Refresh and Export render only when `hasWorksheet` is true. Refresh disables during a refresh, while the chooser is open, or when worksheet work is blocked. Export is currently a visible icon button without a handler.
   - **Status:** ❌ Not fully implemented — shared header UI exists; connected refresh is integrated; Export remains pending.
   - **How:** [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx) receives worksheet availability and refresh callbacks/state from its shell. It displays “Refreshing...” while pending and renders Export without an `onClick` callback.
   - **Why:** Keeping shell-owned actions separate from cell editing avoids duplicating the header per worksheet type. Availability comes from the shell that knows which worksheet is open.
@@ -231,7 +231,7 @@ The user confirmed the personal development Jira checks through the tunnel: two 
 **Target:** Rename a worksheet: Update and persist the worksheet name and tab label.
 
 - **Frontend:** Double-click or menu Rename opens the existing inline field. Enter/blur submits once; Escape cancels, empty input restores the name, and acknowledged renames update the tab and session metadata.
-  - **Status:** ✅ Implemented — connected and preview flows; basic rename/conflict flow passed the user-run Jira checks.
+  - **Status:** ✅ Implemented — persisted workflow; basic rename/conflict flow passed the user-run Jira checks.
   - **How:** `WorksheetTabs` accepts an asynchronous callback to `workbookState.rename`. Conflicts use the existing modal; other errors retain the entry for correction/retry. Lost responses reconcile metadata before another mutation, without replacing cell sessions.
   - **Why:** The saved name must not be presented as changed before acknowledgement; retaining the entry avoids losing the user's attempted name.
 - **Backend:** `renameSheet` updates only metadata within the trusted project.
@@ -244,7 +244,7 @@ The user confirmed the personal development Jira checks through the tunnel: two 
 **Target:** Click Delete on any worksheet (including an empty one): Display a confirmation dialog stating that deletion is permanent and cannot be undone. Cancel worksheet deletion: Close the confirmation dialog without changing data or tabs.
 
 - **Frontend:** Delete opens the existing Atlaskit confirmation naming the target and warning that deletion is permanent. Cancel/close before submission preserves all data and selection.
-  - **Status:** ✅ Implemented — connected and preview flows; cancellation and confirmation passed the user-run Jira checks.
+  - **Status:** ✅ Implemented — persisted workflow; cancellation and confirmation passed the user-run Jira checks.
   - **How:** `WorkbookShell` retains the target ID and renders `WorksheetActionsDialog`. Confirmation starts the asynchronous operation; pending state disables repeated submission and dismissal. Failures keep the dialog open with an error.
   - **Why:** Opening a menu must not delete data or change the active worksheet, and network failures must remain visible.
 - **Backend:** Opening or cancelling the prompt makes no mutation request.
@@ -297,7 +297,7 @@ The user confirmed the personal development Jira checks through the tunnel: two 
 
 **Target:**  Edits belong to their worksheet; successful writes are acknowledged and failed saves remain visible and retryable.
 
-- **Frontend:** Connected edits save through each worksheet’s own ordered queue. Errors remain unsaved; transport failures can be retried. Preview edits remain local. Inactive failures are shown by worksheet name.
+- **Frontend:** Connected edits save through each worksheet’s own ordered queue. Errors remain unsaved; transport failures can be retried. Inactive failures are shown by worksheet name.
   - **Status:** ✅ Implemented for supported manual/JQL inputs — formula saving remains unsupported.
   - **How:** `workbookState` constructs a queue whose callback captures the session ID. `useSheet` forwards edits to `cellState`; queue subscriptions update retained save status. The unload warning checks all sessions for unsaved work.
   - **Why:** A fixed worksheet ID prevents a tab switch from redirecting writes. Retaining errors prevents another sheet’s successful save from hiding a failure.

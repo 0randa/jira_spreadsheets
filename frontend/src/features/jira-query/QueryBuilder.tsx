@@ -21,7 +21,6 @@ export const QueryBuilder = ({
   onRunJql,
   tab,
   onTabChange,
-  unavailableReason,
 }: Props) => {
 
   const id = useId()
@@ -66,10 +65,10 @@ export const QueryBuilder = ({
       </div>
 
       <div className={styles.tabPanel} id={`${id}-basic-panel`} role="tabpanel" aria-labelledby={`${id}-basic-tab`} hidden={tab !== 'basic'}>
-        {tab === 'basic' && <BasicFilter value={value} onChange={onChange} unavailableReason={unavailableReason} />}
+        {tab === 'basic' && <BasicFilter value={value} onChange={onChange} />}
       </div>
       <div className={styles.tabPanel} id={`${id}-jql-panel`} role="tabpanel" aria-labelledby={`${id}-jql-tab`} hidden={tab !== 'jql'}>
-        {tab === 'jql' && <JqlEditor onRunJql={onRunJql} unavailableReason={unavailableReason} />}
+        {tab === 'jql' && <JqlEditor onRunJql={onRunJql} />}
       </div>
     </div>
   )
