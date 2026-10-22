@@ -86,7 +86,7 @@ sequenceDiagram
 - Each cell is checked on its own: inside the grid, a known kind, ≤ 32,767 characters.
 - A bad cell gets `ok: false` with a reason, and the rest still save.
 - If the same cell is sent twice, the last one wins.
-- Writes go in batches of 500. Each overwrite adds 1 to `version`, which is not used yet.
+- Writes go in batches of 500. The same cell edited twice: the last save wins.
 
 ## Jira counts (`resolvers/query.ts` → `services/query.ts` → `clients/jira.ts`)
 
@@ -102,7 +102,7 @@ sequenceDiagram
 - All searches run at the same time, and one bad search only fails its own cell.
 - **Except Jira's "Allow access" error.** `refreshCells` rethrows anything `needsConsent` (in `clients/jira.ts`) flags, so Forge can still show the prompt. Anything that catches Jira errors must do the same.
 - It only sees saved cells, so a JQL cell still waiting in the frontend's save queue isn't refreshed yet.
-- **Counts aren't stored.** The frontend's Refresh button shows them in the grid (see [FRONTEND.md](FRONTEND.md)). Saving per-user counts is the job of `jira_cell_state`, which isn't built yet.
+- **Counts aren't stored.** The frontend's Refresh button shows them in the grid (see [FRONTEND.md](FRONTEND.md)). v3 keeps one shared count per cell in `cells.cached_result`, which isn't written yet.
 
 ## Filter options (`resolvers/filter.ts` → `services/filter.ts` → `clients/jira.ts`)
 
@@ -126,16 +126,21 @@ Backs the frontend's filter builder (-25). It only **lists choices**. Turning th
 
 ## Database (`repositories/migrations.ts`)
 
+The schema is v3, from [`docs/design/v3_jira_spreadsheets_schema_v3_final_design_jql_mode_notes.sql`](docs/design/v3_jira_spreadsheets_schema_v3_final_design_jql_mode_notes.sql). That file explains every column and how each table should be used.
+
 | Table | Used? | Holds |
 |---|---|---|
 | `projects` | only for the first-sheet claim | one row per project, `next_sheet_number` |
-| `sheets` | ✅ | one row per sheet |
-| `cells` | ✅ | one row per **filled** cell: kind, value, formatting (not written yet), `version`, `updated_by` |
-| `jira_cell_state` | ❌ not built yet | each user's own count for each JQL cell |
+| `sheets` | ✅ | one row per sheet, with `sheet_order`. `sheet_type` (always `blank` for now), `config_json` and the sync times aren't used yet |
+| `cells` | ✅ | one row per **filled** cell: kind, value, formatting (not written yet), `updated_by`. `value_type`, `cached_result` and the JQL sync times aren't used yet |
+| `jira_rows` | ❌ not built yet | Jira-controlled rows for From Jira and Sprint Capacity sheets |
+| `jira_row_inputs` | ❌ not built yet | what users type into those rows' custom columns |
 | `sheet_user_state` | ❌ not built yet | when each user last looked at a sheet |
 
 - `ensureMigrated()` runs any steps not yet run, once per backend start. Each Forge environment has its own database.
-- **Never edit or rename a migration step once it's deployed.** Add a new one (`v006_…`).
+- **Never edit or rename a migration step once it's deployed.** Add a new one (`v3_007_…`).
+- **The move to v3 wipes each environment's data once.** `v001`–`v005` made the old v1 tables. The `v3_000a`–`v3_000e` steps drop them, then `v3_001`–`v3_006` make the v3 tables. `CREATE TABLE IF NOT EXISTS` alone would skip the old tables and keep their v1 columns. The v3 design says v1 data is disposable and isn't migrated.
+- **No foreign keys or cascading deletes** in Forge SQL. Anything that deletes a sheet must delete its child rows itself.
 
 ## Keeping data safe
 
@@ -172,6 +177,7 @@ Backend tests use Vitest, with service fakes and Jira-response fixtures. See the
 - **Length limit in characters, not bytes:** the 32,767 limit counts characters. Emoji or non-English text can pass it, then fail the whole save in SQL.
 - **Saves aren't all-or-nothing:** if one fails halfway, some cells may already be written. Resending is safe.
 - **Formulas can't be saved.**
-- **Planned but not built:** `jira_cell_state` and `sheet_user_state` aren't used yet, and there's only one sheet per project.
+- **Planned but not built:** `jira_rows`, `jira_row_inputs` and `sheet_user_state` aren't used yet, and there's only one sheet per project.
+- **v3 not run on real Forge SQL yet:** the drop and create steps pass lint and typecheck, but haven't been deployed.
 - **Clearing a cell deletes its whole row,** so once formatting exists, clearing will lose it too.
 - **`src/mocks/refresh.ts` is dead code.** -29 deleted it, but a merge brought it back. Nothing imports it; delete it.

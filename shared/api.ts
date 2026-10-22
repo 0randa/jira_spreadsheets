@@ -32,7 +32,6 @@ export type CellBase = {
   isItalic: boolean;
   fontSize: number | null;
   fontColor: string | null;
-  version: number;
   updatedBy: string | null;
   updatedAt: string;
 };
