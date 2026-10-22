@@ -12,7 +12,6 @@ const base = {
   isItalic: false,
   fontSize: null,
   fontColor: null,
-  version: 1,
   updatedBy: null,
   updatedAt: '2026-10-13T00:00:00Z',
 }
