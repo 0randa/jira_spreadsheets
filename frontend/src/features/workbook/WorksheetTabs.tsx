@@ -18,6 +18,7 @@ type Props = {
   onOpenSheet: () => void
   onAdd: () => void
   sheetButtonRef: Ref<HTMLButtonElement>
+  isDisabled?: boolean
   worksheets?: Worksheet[]
   onSelectSheet?: (id: string) => void
   onCommitRename?: (id: string, name: string) => string | null
@@ -60,7 +61,7 @@ function WorksheetActions({ sheet, onRename, onDelete }: {
 }
 
 export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButtonRef,
-  worksheets, onSelectSheet, onCommitRename, onDeleteSheet }: Props) {
+  worksheets, onSelectSheet, onCommitRename, onDeleteSheet, isDisabled = false }: Props) {
   const tabs = worksheets ?? (sheet ? [sheet] : [])
   const stripRef = useRef<HTMLDivElement>(null)
   const tabListRef = useRef<HTMLDivElement>(null)
@@ -152,7 +153,7 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
       <div className={styles.controls}>
         <IconButton appearance="subtle" icon={ChevronLeftIcon} label="Scroll worksheets left"
           isDisabled={!canScroll.left} onClick={() => scrollTabs(-1)} />
-        <IconButton appearance="subtle" icon={AddIcon} label="Add worksheet"
+        <IconButton appearance="subtle" icon={AddIcon} label="Add worksheet" isDisabled={isDisabled}
           isSelected={isChoosing} aria-expanded={isChoosing} aria-controls="worksheet-content" onClick={onAdd} />
       </div>
       <div className={styles.strip} ref={stripRef} onScroll={updateScroll}>
@@ -189,6 +190,7 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
               ) : <Button
                 ref={tab.id === sheet?.id ? sheetButtonRef : undefined}
                 appearance="subtle"
+                isDisabled={isDisabled}
                 aria-current={tab.id === sheet?.id && !isChoosing ? 'page' : undefined}
                 aria-controls="worksheet-content"
                 onClick={() => onSelectSheet ? onSelectSheet(tab.id) : onOpenSheet()}

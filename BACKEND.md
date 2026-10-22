@@ -45,7 +45,7 @@ Full shapes: [`shared/api.ts`](shared/api.ts) (the source of truth) or the Swagg
 | `ping` | nothing | `{ ok: true }` | |
 | `getContext` | nothing | `{ projectId, projectKey, accountId }` | not on a project page |
 | `listSheets` | nothing | `{ sheets: [{ id, name, type, order }] }`, in tab order. `[]` if the project has none; it never makes one | database error |
-| `createSheet` | `{ type: "blank" }` | `{ sheet: { id, name, type, order } }`, the new tab "Sheet N", added last | type isn't `blank` (`Only blank sheets can be made for now.`), no free name after 5 tries, database error |
+| `createSheet` | `{ type: "blank" }` | `{ sheet: { id, name, type, order } }`, the new tab "Sheet N", added last | type isn't `blank` (`Only blank sheets can be made for now.`), contention after 5 tries (`Couldn't create the new sheet, please try again.`), database error |
 | `getSheet` | `{ sheetId }` | `{ sheet: { id, name, type, order }, cells }`, filled cells only | database error, broken stored cell, `sheetId` missing or not text (`sheetId is required.`), sheet not this project's (`Sheet not found.`) |
 | `saveCells` | `{ sheetId, cells: CellInput[] }`, changed cells only | `{ results }`, one per cell in order | wrong shape, > 5,200 cells, sheet not this project's (`Sheet not found.`) |
 | `runQuery` | `{ metric: "count", jql }`, filter only | `{ metric, value, approximate: true }` | unbalanced brackets or quotes, Jira rejects the JQL |
@@ -91,6 +91,7 @@ sequenceDiagram
 - `listSheets` returns the tabs ordered by `sheet_order, created_at, id`.
 - **Tab names are unique per project.** A unique index on `(project_id, name)` enforces it, so two requests at the same moment can't both win.
 - **New tabs are named "Sheet N" and go last.** N comes from a per-project counter (`projects.next_sheet_number`) that only goes up, so a number is never reused after a delete. If a tab was already renamed to "Sheet N", the next N is used.
+- **Concurrent append attempts cannot share a position.** `v3_008` adds a unique `(project_id, sheet_order)` index. Each creation attempt reads the current last position; if another insert wins that name or position, creation claims a fresh name and rereads the end, up to 5 attempts. Failed/retried attempts can leave gaps in the name sequence. Database failures other than these two unique-index conflicts are surfaced, not blindly retried.
 - Only `blank` sheets can be made for now.
 - Reordering isn't built. If it's added, renumber `sheet_order` to 0…N-1 and keep new tabs last.
 - `getSheet`, `refreshSheet` and `saveCells` all need a `sheetId` and check it belongs to the project. Another project's id gives `Sheet not found.`
@@ -151,8 +152,9 @@ The schema is v3, from [`docs/design/v3_jira_spreadsheets_schema_v3_final_design
 | `sheet_user_state` | ❌ not built yet | when each user last looked at a sheet |
 
 - `ensureMigrated()` runs any steps not yet run, once per backend start. Each Forge environment has its own database.
-- **Never edit or rename a migration step once it's deployed.** Add a new one (the next is `v3_008_…`).
+- **Never edit or rename a migration step once it's deployed.** Add a new one (the next is `v3_009_…`).
 - **`v3_007` adds the unique tab name index.** It fails if a project already has two tabs with the same name; rename or delete one first.
+- **`v3_008` adds the unique tab position index.** It does not renumber or delete worksheets. Before running the updated backend on an existing environment, check for duplicate positions with `SELECT project_id, sheet_order, COUNT(*) AS tab_count FROM sheets GROUP BY project_id, sheet_order HAVING COUNT(*) > 1`. If any exist, stop and agree a data-preserving repair that retains the current `sheet_order, created_at, id` display sequence; do not reset the database. Migration failure blocks resolver requests until resolved. Frontend reordering remains out of scope.
 - **The move to v3 wipes each environment's data once.** `v001`–`v005` made the old v1 tables. The `v3_000a`–`v3_000e` steps drop them, then `v3_001`–`v3_006` make the v3 tables. `CREATE TABLE IF NOT EXISTS` alone would skip the old tables and keep their v1 columns. The v3 design says v1 data is disposable and isn't migrated.
 - **No foreign keys or cascading deletes** in Forge SQL. Anything that deletes a sheet must delete its child rows itself.
 
@@ -187,7 +189,7 @@ Backend tests use Vitest, with service fakes and Jira-response fixtures. See the
 
 ## Known gaps
 
-- **Tab naming not checked on real Forge SQL:** it relies on `affectedRows` and on the "Duplicate entry" error text, and both have only been tested with fakes.
+- **Concurrent tab creation is covered with controlled repository fakes; hosted SQL is still unverified.** Repository tests cover native and Forge-wrapped name/order conflicts and propagation of other errors. Verify the unique-position migration and simultaneous creates on real Forge SQL before relying on the guarantee in a deployed environment.
 - **Length limit in characters, not bytes:** the 32,767 limit counts characters. Emoji or non-English text can pass it, then fail the whole save in SQL.
 - **Saves aren't all-or-nothing:** if one fails halfway, some cells may already be written. Resending is safe.
 - **Formulas can't be saved.**

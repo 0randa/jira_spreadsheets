@@ -31,15 +31,17 @@ const cardStyles = xcss({
 type Props = {
   onBack?: () => void
   onCreateBlank?: () => void
+  isPending?: boolean
+  creationBlocked?: boolean
 }
 
-export function WorksheetChooser({ onBack, onCreateBlank }: Props) {
+export function WorksheetChooser({ onBack, onCreateBlank, isPending = false, creationBlocked = false }: Props) {
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => { headingRef.current?.focus() }, [unavailable])
 
-  const back = () => unavailable ? setUnavailable(null) : onBack?.()
+  const back = () => { if (!isPending) { if (unavailable) setUnavailable(null); else onBack?.() } }
 
   return (
     <section
@@ -53,7 +55,7 @@ export function WorksheetChooser({ onBack, onCreateBlank }: Props) {
       }}
     >
       {(unavailable || onBack) && <div className={styles.back}>
-        <Button appearance="subtle" iconBefore={ArrowLeftIcon} onClick={back}>Back</Button>
+        <Button isDisabled={isPending} appearance="subtle" iconBefore={ArrowLeftIcon} onClick={back}>Back</Button>
       </div>}
       <div className={styles.content}>
         <h2 id="worksheet-chooser-heading" ref={headingRef} tabIndex={-1} className={styles.heading}>
@@ -69,6 +71,7 @@ export function WorksheetChooser({ onBack, onCreateBlank }: Props) {
             {worksheetOptions.map((option) => (
               <Pressable
                 key={option.id}
+                isDisabled={isPending || (option.id === 'blank' && creationBlocked)}
                 xcss={cardStyles}
                 data-card-colour={option.colour}
                 aria-label={option.name}

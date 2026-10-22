@@ -866,20 +866,6 @@ The existing large-bundle warning remains (main JavaScript chunk approximately 2
 
 To rerun only the Docker helper's simulated-process tests from the repository root, use `docker compose run --rm dev node --test docker/check-start-dev.mjs`. They run separately from the unchanged application validation scripts.
 
-**Second-teammate acceptance remains pending.** On a fresh clone of this branch (or `main` after merge), another teammate should record their results:
-
-- [ ] Record OS, CPU architecture, Docker and Compose versions; on Windows use the WSL2 filesystem and a WSL-connected editor.
-- [ ] Build the image and install both dependency sets into fresh volumes; confirm generated files have usable ownership (set Linux UID/GID first).
-- [ ] Run `docker compose run --rm dev npm run validate` without Forge credentials.
-- [ ] Configure their own private credentials and installed personal Forge environment; confirm identity and Jira access.
-- [ ] Start `docker compose up`; confirm Vite and Forge tunnel stay running.
-- [ ] Open the personal environment in Jira, edit frontend code and verify hot reload; edit backend code and verify rebundling and the resulting Jira behaviour.
-- [ ] Run `docker compose exec dev npm run validate:forge` and relevant grid/query/save smoke checks in Jira.
-- [ ] Stop with Ctrl+C or `docker compose down`, restart without reinstalling, and confirm dependencies persist and development still works.
-- [ ] Stop the tunnel before checking any already-deployed snapshot; report failures and logs with credentials removed.
-
-Docker does not supply a local Jira or Forge SQL instance. Passing container checks does not establish that the app works in Jira, and this verification did not deploy anything.
-
 # 6. Production / Client Demo Release
 
 Production is separate from normal development.

@@ -13,7 +13,7 @@ All sections are living documents, but each has a distinct purpose and reason to
 | Project overview | What the application is | When fundamental project information changes |
 | Current development status | What is implemented and unfinished | As development progresses |
 | Sections 1–8 | Current architecture, code structure and development guidance | When meaningful implementation changes occur |
-| Section 9: Target MVP behaviour | What the finished application should do | When the team agrees on changes to intended behaviour |
+| Section 9: Workbook behaviour reference | Link to shared target behaviour and implementation status | Keep the reference current; update behaviour in WORKBOOK_BEHAVIOUR.md |
 | Appendix A: Future architecture | Proposed frontend structure | When architectural decisions change |
 
 **General rule:** Update only the sections materially affected by the task. Keep documentation focused on architecture, developer guidance, current status and agreed behaviour. Do not record routine code changes, minor UI adjustments or debugging history.
@@ -24,11 +24,11 @@ Keep temporary implementation details here rather than in the project introducti
 
 The frontend and backend are under active development, with the backend being rebuilt separately. “Implemented” below describes current capabilities, not final architecture or production readiness.
 
-- **Connected mode:** One saved 200 × 26 Blank Grid with editing, Basic/raw Count JQL, saved cells, and on-open/manual refresh. Multi-sheet creation and persistence are not yet integrated.
+- **Connected mode:** Saved Blank Grids now load from `listSheets`, open by `sheetId`, and support persisted creation, switching, saves and Count query refresh. Only the active grid mounts; opened worksheet sessions retain pending work. Backend rename/delete are still absent. Live Jira/Forge SQL verification is pending the duplicate-position preflight; local preview remains enabled until that check is complete.
 - **Development preview:** Multiple editable Blank Grids support local creation, selection, renaming and confirmed deletion; their data stays in memory and resets on reload. Preview does not call Forge data resolvers.
-- **Provisional implementation:** The multi-sheet tab UI is developed but awaits backend integration. The toolbar and Basic/raw JQL UI are unfinished; query logic requires substantial changes. Their current component boundaries and behaviour may evolve.
-- **Planned functionality:** Persistent multi-sheet integration, working From Jira and Sprint Capacity Planning worksheets, import/export, formatting actions and formula calculation remain unimplemented. See Section 9 and Appendix A for target behaviour and the existing import-format distinction.
-- **Current code and limitations:** Sections 1–8 document actual structure, behaviour and known gaps. **Section 9 describes the intended completed MVP**, regardless of what preview mode currently supports.
+- **Provisional implementation:** The saved Blank Grid tab UI is integrated; persisted rename/delete remain pending. The toolbar and Basic/raw JQL UI are unfinished; query logic requires substantial changes. Their current component boundaries and behaviour may evolve.
+- **Planned functionality:** Persisted rename/delete, working From Jira and Sprint Capacity Planning worksheets, import/export, formatting actions and formula calculation remain unimplemented. See [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md) and Appendix A for target behaviour and the existing import-format distinction.
+- **Current code and limitations:** Sections 1–8 document actual structure, behaviour and known gaps. [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md) separates intended behaviour from frontend/backend implementation status, regardless of what preview mode currently supports.
 
 ## 1. Finding the code
 
@@ -51,14 +51,16 @@ src/
 ├── api/
 │   ├── bridge.ts                    # API: lazy Forge Bridge loading
 │   ├── host.ts                      # API: ping and project context helpers
-│   ├── sheets.ts                    # API: getSheet
+│   ├── sheets.ts                    # API: listSheets, createSheet, getSheet(sheetId)
 │   ├── cells.ts                     # API: saveCells
 │   ├── queries.ts                   # API: runQuery
 │   ├── filters.ts                   # API: getFilterOptions
 │   └── sync.ts                      # API: refreshSheet
 ├── features/
 │   ├── workbook/
-│   │   ├── WorkbookShell.tsx         # UI: connects sheet, selection, query, and refresh
+│   │   ├── WorkbookShell.tsx         # UI: active grid, chooser, tabs and session feedback
+│   │   ├── workbookState.ts          # STATE: saved tab list and retained worksheet sessions
+│   │   ├── useWorkbook.ts            # HOOK: subscribes to workbook state and owns its lifetime
 │   │   ├── WorkbookHeader.tsx        # UI: React page heading and existing Refresh action
 │   │   ├── WorkbookShell.module.css # STYLE: screen and status-message layout
 │   │   ├── WorksheetChooser.tsx      # UI: creation cards and availability state
@@ -75,7 +77,7 @@ src/
 │   ├── grid/
 │   │   ├── SpreadsheetGrid.tsx       # UI: Handsontable wrapper and typed write interface
 │   │   ├── SpreadsheetGrid.css       # STYLE: selected-cell highlight
-│   │   ├── useSheet.ts               # HOOK: loads the sheet and owns its save queue
+│   │   ├── useSheet.ts               # HOOK: adapts the active retained worksheet session
 │   │   ├── useSheetSync.ts           # HOOK: initial/manual refresh and request feedback
 │   │   ├── useUnsavedChangesWarning.ts # HOOK: draft/save feedback and supported unload warnings
 │   │   ├── cellState.ts              # LOGIC: semantic cell values and request revisions
@@ -140,14 +142,15 @@ main.tsx
             └── WorksheetTabs
 ```
 
-“WorkbookShell” means the component assembling the spreadsheet screen. The bottom bar represents the one real worksheet. There is no multi-sheet session provider or additional worksheet persistence.
+“WorkbookShell” means the component assembling the spreadsheet screen. The bottom bar represents the saved worksheet list. `workbookState` owns a map of opened sessions keyed by worksheet ID, without a context-provider hierarchy or hidden grid instances.
 
 | Owner | State/responsibility |
 |---|---|
-| `WorkbookShell` | Instantiates `useSheet` once; holds selected-cell state/ref, the grid handle, and chooser visibility |
-| `useSheet` | Load state, retry attempt, save status, the save queue and semantic cell state |
-| `useCellQuery` | Basic filter selections, Basic request status, stale-request counter; executes both query modes |
-| `useSheetSync` | Refresh request state and automatic refresh for each loaded grid |
+| `WorkbookShell` / `useWorkbook` | Workbook lifetime/subscription, active grid handle and chooser/tab composition |
+| `workbookState` | List/create/load states; one retained cell state, queue, selection and query/refresh controller per opened worksheet |
+| `useSheet` | Adapts the active session to grid changes and existing status/retry controls; it does not own session lifetime |
+| `useCellQuery` | Uses the session-owned query controller; captures target cells, retains Basic filter/error state, and executes both modes |
+| `useSheetSync` | Uses the session-owned refresh controller; automatic refresh once per opened session and explicit refresh thereafter |
 | `CellQueryDialog` | Popup visibility, active Basic/JQL tab, and outside-click/Escape listeners |
 | `QueryBuilder` | Renders the tab selected by the dialog |
 | `BasicFilter` | Owns the open field pane |
@@ -158,19 +161,19 @@ main.tsx
 
 The grid receives one array built when loading succeeds. Handsontable mutates this array in place. Ordinary React rerenders retain the same array; constructing a fresh blank array during rendering would discard edits.
 
-Only the grid wrapper accesses the Handsontable instance. Its `SpreadsheetGridHandle` exposes `isReady()`, `commitEdit()` and `writeCell(position, value, source)`. Preview navigation uses `commitEdit()` before changing views. Connected query/refresh hooks use semantic cell commands; the grid wrapper attaches their display/history adapter without exposing the Handsontable instance.
+Only the grid wrapper accesses the Handsontable instance. Its `SpreadsheetGridHandle` exposes `isReady()`, `commitEdit()` and `writeCell(position, value, source)`. Both connected and preview navigation use `commitEdit()` before changing views. Connected query/refresh hooks use semantic cell commands; the grid wrapper attaches their display/history adapter without exposing the Handsontable instance.
 
 ## 3. Loading and editing
 
 ```text
-useSheet → api/sheets → invoke('getSheet') → backend
-         ← { sheet: { id, name }, cells }
-         → cellsToGrid → stable grid array → SpreadsheetGrid
+useWorkbook → listSheets → ordered metadata → select first sheet or empty chooser
+            → getSheet({ sheetId }) → retained worksheet session → active grid
+Blank Grid → createSheet({ type: "blank" }) → append returned tab → load by ID
 ```
 
-The backend derives the project from Forge context and loads or creates its first sheet. `cellsToGrid` fills a 200 × 26 array. Manual and formula cells display their stored text; JQL cells initially display `JQL: <query>`. Query definitions are also collected in a map. The loaded definitions initialise `cellState`, which keeps semantic values separate from the mutable display array. Editing a JQL cell is still permitted.
+Listing does not create a worksheet. Loading and creation have separate pending/error states; a failed list is never treated as an empty workspace. Creation blocks repeated submission and navigation until its response is handled. After an uncertain creation failure, the frontend reloads the list before allowing another attempt; it never automatically retries the mutation. A successfully created tab remains present if its subsequent load fails, with Retry loading that same ID.
 
-`useSheet` ignores obsolete load responses, including the extra effect setup/cleanup in development StrictMode. Loading failures show Retry. The grid is not mounted until loading succeeds.
+`cellsToGrid` builds a stable 200 × 26 array and JQL-definition map for each opened worksheet. `workbookState` creates its `cellState`, save queue, query controller and refresh controller. Late loads fill their original session without changing active selection. Only workbook teardown disposes sessions; switching retains their arrays and pending work. `cellState` updates the retained array directly when no grid adapter is attached, so late query/refresh results are visible on return. The grid mounts only after loading succeeds. Undo/redo may reset when switching grids.
 
 ```text
 User edit → Handsontable afterChange
@@ -186,7 +189,7 @@ The save queue sends the first edit immediately and allows one request at a time
 
 A whole-request failure retains the affected edits, preserving newer pending values. It waits for another edit or Retry before sending again. A per-cell backend rejection retains an error but does not requeue the rejected value; the user must correct that cell. Retry cannot repair invalid data. Errors remain until the failed cells save successfully. Edits stay visible on save failure; there is no rollback. The status distinguishes uncommitted drafts, saving, failed saves and acknowledged saved changes. A pending older acknowledgement cannot mark newer edits saved.
 
-Browser-supported unload paths warn while committed changes are unsaved or the active cell editor contains a changed draft. No save is attempted during unload. This cannot guarantee interception of Jira parent-page navigation. The chooser preserves the mounted sheet and does not discard pending work.
+Browser-supported unload paths warn while any retained worksheet has unsaved changes or the active cell editor contains a changed draft. Inactive save/query/refresh failures appear with the worksheet name and an Open action; correction and save Retry remain scoped to that worksheet. No save is attempted during unload. This cannot guarantee interception of Jira parent-page navigation. The chooser preserves the mounted sheet and does not discard pending work.
 
 ## 4. Basic filters and raw JQL
 
@@ -220,13 +223,13 @@ Current interaction details:
 
 ## 5. Refresh
 
-After a grid loads, `useSheetSync` requests `refreshSheet`. The same backend operation is available through Refresh in the toolbar. The button is disabled while a refresh is pending.
+When a loaded session first becomes visible, `useSheetSync` requests `refreshSheet({ sheetId })` once. The same backend operation is available through Refresh in the shared header. The button is disabled while a refresh is pending.
 
 The backend reruns saved JQL cells and returns results such as `{ cell: 'A1', ok: true, count: 7 }`. `cellReferenceToPosition` converts the address to zero-based coordinates. Successful results display a number; failed results display `#ERROR: <reason>`. Invalid address strings are skipped.
 
-Writes use source `refresh` and do not enter the save queue. Request failure displays “Refresh failed. Please try again.” and logs the underlying error. There is no success banner.
+Writes use source `refresh` and do not enter the save queue. Request failure displays “Refresh failed. Please try again.”. There is no success banner.
 
-Automatic refresh derives its pending state from the newly loaded array and publishes state when the request completes. Cleanup ignores obsolete automatic responses. Manual refresh uses an in-flight guard to avoid duplicate refresh requests. Both refresh paths wait for successful saves and capture per-cell revisions; responses apply only to unchanged JQL cells in the same session. An active editor is protected. Failed saves block refresh against stale stored definitions.
+The refresh controller belongs to the worksheet session and keeps its pending/error state when another tab is active. A late response updates only that session, including when its grid is detached. Workbook cleanup invalidates outstanding responses. An in-flight guard prevents duplicate refresh requests. Both refresh paths wait for successful saves and capture per-cell revisions; responses apply only to unchanged JQL cells in the same session. An active editor is protected. Failed saves block refresh against stale stored definitions.
 
 Refresh reads definitions already saved on the backend. It does not periodically poll Jira, merge other users' edits, or implement collaboration conflict handling. A count can change on screen before a query definition has finished saving.
 
@@ -234,7 +237,7 @@ Refresh reads definitions already saved on the backend. It does not periodically
 
 | Frontend API file | Resolver | Purpose |
 |---|---|---|
-| `sheets.ts` | `getSheet` | Load the current project's first sheet |
+| `sheets.ts` | `listSheets`, `createSheet`, `getSheet` | List saved tabs, create a Blank Grid, and load an explicit worksheet ID |
 | `cells.ts` | `saveCells` | Persist changed cells |
 | `queries.ts` | `runQuery` | Return a project-scoped issue count |
 | `filters.ts` | `getFilterOptions` | Look up filter choices |
@@ -251,11 +254,11 @@ CSS Modules sit beside their owning components; query components share `QueryBui
 
 ### Worksheet chooser (connected mode)
 
-The initial view remains the saved Blank Grid. Its tab uses the name returned by `getSheet`. Add opens **Blank Grid**, **From Jira**, **Sprint Capacity Planning**, and **Import CSV** cards. Every card currently opens **Not yet available**; Back returns to the cards, then to the sheet. Clicking the saved tab returns directly to the sheet. Escape follows the same Back behaviour.
+Startup loads saved metadata. Zero worksheets shows the chooser without tabs or Back; otherwise the first saved worksheet opens. Add opens the same four cards with existing tabs and Back. Blank Grid now creates a persisted worksheet; From Jira, Sprint Capacity Planning and Import CSV remain unavailable. Back preserves the previous worksheet, and tab selection loads or reuses the requested session. Creation failures retain existing data; uncertain outcomes require a successful list reconciliation before another creation attempt.
 
-The chooser covers the grid with its dimensions retained (`visibility: hidden`); it does not unmount or reload the grid, replace its data, or recreate the hooks/save queue. Toolbar interaction and the header's Refresh button are disabled while choosing; save and query errors remain visible. Pending sheet operations continue. No creation resolver is called.
+The chooser covers the current grid with its dimensions retained (`visibility: hidden`); opening it does not recreate that session or discard pending work. Toolbar interaction and Refresh are disabled while choosing. Creating temporarily disables cards, Back, Add and tab selection. Switching to another worksheet unmounts the old grid but retains its session and mounts only the newly active grid. Connected rename/delete callbacks remain absent until backend support exists.
 
-For manual refinement, card copy and Pressable interaction tokens live in `WorksheetChooser.tsx`; layout/illustrations live in its CSS Module. The card layout wraps from four to two to one column. `WorksheetTabs` uses Atlaskit Button/IconButton. The bar orders fixed left-scroll/Add controls, a horizontally scrolling tab strip, then a fixed right-scroll control and live sheet count. Arrows scroll one strip width without selecting a worksheet and disable at the ends; trackpad scrolling and keyboard focus remain available. Selection/creation reveals the active tab, and resize observation updates overflow state. Only the strip scrolls; it does not call `scrollIntoView` or alter workbook sizing. The selected tab stays light blue with blue text in every interaction state and a 2px blue left-edge indicator; only its three-dot button darkens on hover. Inactive tabs turn light grey across the name and actions on hover, with a darker grey hover on the three-dot button. These styles use design tokens; no worksheet icon is added. Existing grid/query/toolbar functionality is retained; new metric, import, template and multi-sheet behaviours are deferred.
+For manual refinement, card copy and Pressable interaction tokens live in `WorksheetChooser.tsx`; layout/illustrations live in its CSS Module. The card layout wraps from four to two to one column. `WorksheetTabs` uses Atlaskit Button/IconButton. The bar orders fixed left-scroll/Add controls, a horizontally scrolling tab strip, then a fixed right-scroll control and live sheet count. Arrows scroll one strip width without selecting a worksheet and disable at the ends; trackpad scrolling and keyboard focus remain available. Selection/creation reveals the active tab, and resize observation updates overflow state. Only the strip scrolls; it does not call `scrollIntoView` or alter workbook sizing. The selected tab stays light blue with blue text in every interaction state without a border indicator; only its three-dot button darkens on hover. Inactive tabs turn light grey across the name and actions on hover, with a darker grey hover on the three-dot button. These styles use design tokens; no worksheet icon is added. Existing grid/query/toolbar functionality is retained; new metric, import, template and persisted rename/delete behaviours are deferred.
 
 The worksheet icons are imported through local `icons.ts`. Their Atlaskit entry points use CommonJS; Vite 8 can expose `{ default: Icon }` to this ESM application, while Node tests return the component directly. The adapter accepts either form. The browser-bundle regression test checks the actual Vite output, since Node-only rendering did not catch the resulting `IconRenderer` crash.
 
@@ -263,7 +266,7 @@ The worksheet icons are imported through local `icons.ts`. Their Atlaskit entry 
 
 Set `VITE_WORKSPACE_PREVIEW=true` in the Git-ignored `frontend/.env.development.local` and restart Vite (or `docker compose up` after stopping development). The flag also requires `import.meta.env.DEV`; production builds always use connected mode. See README for the full activation steps. No browser storage is used.
 
-Preview starts with zero worksheets and the chooser. Blank Grid immediately creates `Sheet 1`, `Sheet 2`, etc. and activates it. From Jira, Sprint Capacity Planning and Import CSV only display “Not yet available”; Back returns to the chooser without creating a sheet. With sheets present, Back returns to the last active sheet, and the bottom tabs provide Add and per-sheet actions. Each three-dot popup opens upwards, right-aligned to its trigger and extending left. It shows Delete first (in red), then Rename, with grey item hover backgrounds and no sheet-name heading. Clicking outside or pressing Escape dismisses the popup without running either action. Opening an inactive tab’s popup does not select it. Double-clicking a tab name or choosing Rename from its popup edits it directly in the same Atlaskit text field with a blue focus border. Blur or Enter saves a valid name; an empty or whitespace-only inline edit cancels and restores the original name. Escape also cancels. Duplicate names (ignoring case and surrounding whitespace) open a “There was a problem” dialog: “A sheet with the name ‘{name}’ already exists. Please enter another name.” OK, close or Escape dismisses it and selects the attempted name in the inline field for correction; the stored name and worksheet data remain unchanged. Renaming an inactive tab through its popup does not switch worksheets; ordinary single-click selection is unchanged. These actions are available only when preview callbacks are supplied; connected mode remains unchanged.
+Preview starts with zero worksheets and the chooser. Blank Grid immediately creates `Sheet 1`, `Sheet 2`, etc. and activates it. From Jira, Sprint Capacity Planning and Import CSV only display “Not yet available”; Back returns to the chooser without creating a sheet. With sheets present, Back returns to the last active sheet, and the bottom tabs provide Add and per-sheet actions. Each three-dot popup opens upwards, right-aligned to its trigger and extending left. It shows Delete first (in red), then Rename, with grey item hover backgrounds and no sheet-name heading. Clicking outside or pressing Escape dismisses the popup without running either action. Opening an inactive tab’s popup does not select it. Double-clicking a tab name or choosing Rename from its popup edits it directly in the same Atlaskit text field with a blue focus border. Blur or Enter saves a valid name; an empty or whitespace-only inline edit cancels and restores the original name. Escape also cancels. Duplicate names (ignoring case and surrounding whitespace) open a “There was a problem” dialog: “A sheet with the name ‘{name}’ already exists. Please enter another name.” OK, close or Escape dismisses it and selects the attempted name in the inline field for correction; the stored name and worksheet data remain unchanged. Renaming an inactive tab through its popup does not switch worksheets; ordinary single-click selection is unchanged. These actions are available only when preview callbacks are supplied; connected mode does not expose rename/delete actions.
 
 `usePreviewWorkbook` owns a separate cell array and stable ID for every worksheet. Only the active Handsontable grid mounts, keyed by sheet ID; the chooser mounts no grid. Before navigation, the grid handle commits the current edit. Tab switches recreate the grid from that worksheet's array, preserving values and the selected-cell marker; undo/redo history may reset. Renaming trims whitespace and rejects empty or case-insensitively duplicate names. Deletion always requires a confirmation dialog: “Delete {worksheet name}?” and “Are you sure you want to delete this sheet?”, with a red warning icon, close button, a standard Atlaskit subtle Cancel button (neutral text, no border, grey hover) and red Delete. Cancel, close and Escape preserve the worksheet; only the confirmation’s Delete removes it. Both deletion and duplicate-name dialogs now use `@atlaskit/modal-dialog` with its header, title, body, footer, blanket and focus management. They retain custom close buttons on the right and a standard subtle Cancel action and locally styled OK action. Their shared Atlaskit backdrop covers the Forge canvas, not Jira’s parent navigation. Both dialogs are vertically centred within the Forge canvas, using a CSS override scoped to their Atlaskit positioners; Atlaskit still controls responsive size limits. An inactive deletion preserves the active sheet; an active deletion selects the right neighbour, then the left, or returns to the empty chooser. Reload discards all preview worksheets.
 
@@ -296,59 +299,20 @@ Defer a comprehensive frontend test review, restructuring and broad coverage exp
 
 The unit tests cover grid conversion, change-source filtering, refresh references, save ordering/retries, and Basic JQL generation. Headless React tests exercise the extracted hooks with fake APIs and grid handles. They do not verify Handsontable rendering, CSS, or actual Forge/Jira integration.
 
-Dialog tests cover the tab-specific Save action; hook tests include project-wide Basic queries and blank raw-JQL protection. The separate Playwright suite in `frontend/browser-tests/` mounts real components and Handsontable with controlled Forge responses, covering history, races, save feedback and DOM keyboard/focus behaviour. Jira integration still needs separate verification; see README.md for browser commands and Docker limitations.
+Dialog tests cover the tab-specific Save action; hook tests include project-wide Basic queries and blank raw-JQL protection. Workbook tests cover startup/retry, guarded creation and uncertain outcomes, retained sessions, inactive save failures/retry, and late query/refresh responses. The separate Playwright suite in `frontend/browser-tests/` mounts real components and Handsontable with controlled Forge responses, covering history, races, save feedback, unfinished edits across tab switches, independent worksheet values, reload and DOM keyboard/focus behaviour. Jira integration still needs separate verification; see README.md for browser commands and Docker limitations.
 
 ## 8. Current boundaries
 
-- Connected mode has one fixed-size saved sheet and a presentation-only chooser. Development preview supports multiple Blank Grids only in memory; no persistent multi-sheet backend exists.
-- Copy/paste toolbar buttons, bold, italic, and font colour have no action handlers. Font size logs its selection; the sum popup displays “Content”. Grid clipboard handling remains Handsontable's responsibility.
-- Formula cells display text; no formula engine is configured.
-- Formatting fields exist in returned cell types, but this UI does not apply or save formatting.
-- Query cells are editable, and raw/Basic query settings are not restored from the selected cell.
-- No periodic synchronisation, collaboration merge, or import/export.
-- Pending saves live in memory; leaving or reloading the page can lose unfinished work.
+- Saved Blank Grid list/create/load/switch/save/refresh integration is implemented and tested with mocked Forge calls. Hosted SQL and Jira visual verification are pending the duplicate-position preflight in BACKEND.md.
+- Preview remains a separate development-only path. Leave it enabled in the current live environment until that preflight is complete; use `VITE_WORKSPACE_PREVIEW=false` and restart Vite afterward for connected verification.
+- Persisted rename/delete, worksheet reordering, From Jira, Sprint Capacity Planning, import/export, formatting actions and formula calculation remain unfinished.
+- Cached worksheet data is local to the workbook lifetime, not cross-user synchronisation. Reload loads saved state; leaving the page may lose unsaved work despite supported unload warnings.
+- No new backend APIs, shared contracts, migrations, scopes or dependencies were added for this frontend milestone.
 - The build can warn about the large Handsontable-containing bundle. The warning is not suppressed.
 
-## 9. Target MVP multi-sheet behaviour (living)
+## 9. Workbook behaviour reference
 
-**Current target behaviour for the completed MVP, not a record of what is currently implemented.** The four creation options are **Blank Grid**, **From Jira**, **Sprint Capacity Planning**, and **Import CSV**. This section may evolve as frontend and backend integration decisions are made.
-
-| Scenario | Expected behaviour |
-|---|---|
-| First visit, zero worksheets | Display the four worksheet creation options; do not automatically create a Blank Grid. |
-| First worksheet created successfully | Open the new worksheet and display the bottom tab bar. |
-| Reopen project with one worksheet | Automatically open the existing worksheet. |
-| Reopen project with multiple worksheets | Open the first worksheet by saved `sheet_order` (ascending). |
-| Click another worksheet tab | Switch to the selected worksheet and display its content and worksheet-specific toolbar. |
-| Click `+` | Display the four worksheet creation options. |
-| Click Back from Add Sheet | Return to the previously active worksheet without creating anything. |
-| Click Back from a creation configuration screen | Return to the four creation options. |
-| Cancel or fail worksheet creation | Preserve all existing worksheets and data; do not add a tab. Show an error for failure. |
-| Create an additional worksheet successfully | Append its tab at the end of the existing tab order and automatically activate it. |
-| Reorder worksheet tabs | Not supported in the MVP. Tabs stay in their saved order; drag-and-drop reordering is out of scope. |
-| Rename a worksheet | Update and persist the worksheet name and tab label. |
-| Click Delete on any worksheet (including an empty one) | Display a confirmation dialog stating that deletion is permanent and cannot be undone. |
-| Cancel worksheet deletion | Close the confirmation dialog without changing data or tabs. |
-| Confirm worksheet deletion | Delete only that worksheet and its associated saved data, after handling pending saves. Preserve the relative order of all remaining tabs. |
-| Delete an inactive worksheet | Keep the current active worksheet open. |
-| Delete the active worksheet, with other worksheets remaining | Open the tab immediately to the right; if none exists, open the tab to the left. |
-| Delete the active worksheet, with no other worksheets remaining | Display the four worksheet creation options. No worksheet tabs remain. |
-| Worksheet deletion fails | Keep the tab visible and show an actionable error/retry option. |
-| Delete a worksheet with pending saves | Wait for the outstanding saves or require the user to resolve save failures; never silently discard unsaved edits. |
-| Switch worksheets while autosaving | Pending/in-flight saves remain associated with the original `sheetId` and are not discarded. |
-| Switch worksheets while a JQL query runs | The result remains associated with the originating worksheet and target; it must not write into the newly active worksheet. |
-| Switch worksheets while Jira refresh runs | Obsolete responses must not overwrite the active worksheet or its unsaved manual edits. |
-| Save fails for an inactive worksheet | Retain that worksheet's error and retry state; do not show the error as belonging to another sheet. |
-| Return to a previously opened worksheet | Restore its saved and pending content, with per-sheet selection where practical. Switching may reset Handsontable undo/redo history for the MVP. |
-| Click Refresh Jira data | Refresh only the active Jira-connected worksheet, preserving unsaved manual edits. |
-| Open Blank Grid | Shared editable grid and cell-level Jira Query, including Metric when that control is implemented. |
-| Open Import CSV worksheet | Independent editable grid; cell-level Jira Query and Metric when implemented. CSV contains values, not Excel formatting. |
-| Open From Jira worksheet | Jira-owned fields are read-only; custom columns are editable; a sheet-level Jira filter is available without a Metric dropdown. |
-| Open Sprint Capacity Planning | Predefined Jira-derived sprint/assignee fields, manual-only Available Hours and editable custom columns; no generic Jira Query control or Metric dropdown. |
-| Reload Jira | Restore all persisted worksheets and open the first worksheet in saved tab order. |
-| Jira data changes while a worksheet is closed | Store the updated Jira-derived data and show an updated-since-last-visit notification when the relevant user returns, per approved Strategy A. |
-
-**Change policy:** This is a living target-behaviour table. Update it when the team agrees to refine a user-visible requirement or integration behaviour; do not automatically rewrite it to match unfinished code or temporary preview limitations.
+Target multi-sheet scenarios and current frontend/backend implementation status now live in [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md). That document covers creation, navigation, rename/delete, persistence and asynchronous failure handling, with a separate status and rationale for each side. Update agreed behaviour there rather than maintaining a duplicate list here.
 
 ## Appendix A. Future architecture direction
 
@@ -356,7 +320,7 @@ Dialog tests cover the tab-specific Save action; hook tests include project-wide
 
 Use the responsibilities as guidance. For example, the existing `WorksheetTabs` and `WorksheetChooser` can fulfil the proposed `SheetTabBar` and `CreateSheetDialog` roles without being renamed. Existing useful files and tests omitted from this illustration, such as `useCellQuery.ts` and `tsconfig.test.json`, should remain unless a specific change makes them unnecessary. This appendix is not a removal checklist or a request for another reorganisation.
 
-**Import scope note:** Section 9 currently describes an Import CSV MVP option. This longer-term tree and [the target presenter workflows](docs/demo3.md) describe Excel import and CSV/PDF export. Keep that distinction explicit and resolve the intended import format before implementing that feature; this appendix does not change the MVP behaviour table.
+**Import scope note:** [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md) preserves the former section 9 Import CSV MVP requirement. This longer-term tree and [the target presenter workflows](docs/demo3.md) describe Excel import and CSV/PDF export. Keep that distinction explicit and resolve the intended import format before implementing that feature; this appendix does not resolve the import-format distinction.
 
 ### Principles to preserve
 

@@ -1,14 +1,10 @@
-// React: keep selection state and references to the mounted grid
-import { useRef, useState } from 'react'
-
-// Frontend hooks and types: coordinate loading, saving, refresh, and cell queries
+import { useEffect, useRef } from 'react'
+import Button from '@atlaskit/button/default/button'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
 import { useUnsavedChangesWarning } from '@/features/grid/useUnsavedChangesWarning'
 import { useCellQuery } from '@/features/jira-query/useCellQuery'
-
-// UI components: compose the single-sheet screen
 import { SpreadsheetGrid } from '@/features/grid/SpreadsheetGrid'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
@@ -16,87 +12,86 @@ import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
-
-// Local styles: workbook layout
+import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
 
-/** One real sheet, with a presentation-only worksheet chooser. */
 export function WorkbookShell() {
-  const sheet = useSheet()
-  const hasDraft = useUnsavedChangesWarning(sheet.saveStatus.unsaved, sheet.cells)
+  const { workbook, session, sessions, ...workspace } = useWorkbook()
+  const sheet = useSheet(session, workbook)
+  const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
   const gridRef = useRef<SpreadsheetGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
-  const [selectedCell, setSelectedCell] = useState<CellPosition | null>(null)
-  const [isChoosing, setIsChoosing] = useState(false)
+  useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
   const data = sheet.load.state === 'ready' ? sheet.load.grid : null
-  const sync = useSheetSync(data, gridRef, sheet.cells)
-  const query = useCellQuery(gridRef, selectedCellRef, sheet.cells)
-
+  const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
+  const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
+  const isChoosing = workspace.isChoosing
+  const toolbarDisabled = isChoosing || !data || workspace.creating
+  const activeSheet = workspace.sheets.find(item => item.id === workspace.activeId) ?? null
+  const navigate = (action: () => void) => {
+    if (workspace.creating) return
+    gridRef.current?.commitEdit()
+    action()
+  }
   const openSheet = () => {
-    setIsChoosing(false)
-    sheetButtonRef.current?.focus()
+    navigate(workbook.closeChooser)
+    sheetButtonRef.current?.focus({ preventScroll: true })
   }
 
   return (
     <>
-      <WorkbookHeader hasWorksheet={sheet.load.state === 'ready'}
-        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} isDisabled={isChoosing} />
+      <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
+        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} isDisabled={toolbarDisabled} />
       <div className={styles.workbook}>
-        <div
-          className={isChoosing ? styles.inactiveToolbar : undefined}
-          ref={(element) => { if (element) element.inert = isChoosing }}
-        >
-          <SpreadsheetToolbar
-            queryControl={
-              <CellQueryDialog
-                value={query.filter}
-                onChange={query.handleFilterChange}
-                onRunJql={query.handleRunJql}
-                isApplying={query.filterResult?.state === 'loading'}
-                onApply={query.handleApplyFilter}
-              />
-            }
-          />
+        <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
+          ref={element => { if (element) element.inert = toolbarDisabled }}>
+          <SpreadsheetToolbar queryControl={
+            <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
+              onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
+              isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
+          } />
         </div>
-        <SheetStatus
-          load={sheet.load}
-          saveStatus={sheet.saveStatus}
-          hasDraft={hasDraft}
-          retryLoad={sheet.retryLoad}
-          retrySave={sheet.retrySave}
-          refreshMessage={sync.refreshMessage}
+        {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
+        {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">
+          Couldn't load worksheets: {workspace.error}
+          <Button appearance="subtle" onClick={workbook.retryList}>Retry</Button>
+        </div>}
+        <SheetStatus load={sheet.load} saveStatus={sheet.saveStatus} hasDraft={hasDraft}
+          retryLoad={sheet.retryLoad} retrySave={sheet.retrySave} refreshMessage={sync.refreshMessage}
           filterLoading={query.filterResult?.state === 'loading'}
-          filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null}
-        />
-        <div id="worksheet-content" className={styles.content}>
-          {/* Keep the grid's instance, data, size and pending work intact under the chooser. */}
-          <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}>
-            {data && (
-              <SpreadsheetGrid
-                ref={gridRef}
-                data={data}
-                cells={sheet.cells}
-                selectedCell={selectedCell}
-                onChange={sheet.onAfterChange}
-                onSelection={(position) => {
-                  selectedCellRef.current = position
-                  // Updated grid props can report the existing selection again.
-                  setSelectedCell(previous => previous?.rowIdx === position.rowIdx && previous.colIdx === position.colIdx
-                    ? previous : position)
-                }}
-              />
-            )}
+          filterError={query.filterResult?.state === 'error' ? query.filterResult.message : query.rawError} />
+        {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.query?.getSnapshot().rawError || item.sync?.getSnapshot().refreshMessage)).map(item => {
+          const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
+          return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
+            {name}: {item.saveStatus.error ? 'Changes not saved.' : 'A Jira operation failed.'}
+            <Button appearance="subtle" isDisabled={workspace.creating}
+              onClick={() => navigate(() => workbook.select(item.id))}>Open {name}</Button>
           </div>
-          {isChoosing && <WorksheetChooser onBack={openSheet} />}
+        })}
+        {workspace.createError && <div className={styles.sheetMessage} role="alert">
+          {workspace.createError}
+          {workspace.needsReconcile && <Button appearance="subtle" isDisabled={workspace.creating}
+            onClick={workbook.reconcile}>Reload worksheet list</Button>}
+        </div>}
+        {workspace.creating && <div className={styles.sheetMessage} role="status">Updating worksheet list…</div>}
+        <div id="worksheet-content" className={styles.content}>
+          <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}>
+            {data && session && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cells={sheet.cells}
+              selectedCell={session.selection} onChange={sheet.onAfterChange}
+              onSelection={position => {
+                selectedCellRef.current = position
+                workbook.selectCell(session.id, position)
+              }} />}
+          </div>
+          {workspace.state === 'ready' && isChoosing && <WorksheetChooser
+            onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}
+            isPending={workspace.creating} creationBlocked={workspace.needsReconcile} />}
         </div>
-        <WorksheetTabs
-          sheet={sheet.load.state === 'ready' ? sheet.load.sheet : null}
-          isChoosing={isChoosing}
-          onOpenSheet={openSheet}
-          onAdd={() => setIsChoosing(true)}
-          sheetButtonRef={sheetButtonRef}
-        />
+        {workspace.sheets.length > 0 && <WorksheetTabs sheet={activeSheet} worksheets={workspace.sheets}
+          isChoosing={isChoosing} isDisabled={workspace.creating} onOpenSheet={openSheet}
+          onAdd={() => navigate(workbook.openChooser)} onSelectSheet={id => navigate(() => workbook.select(id))}
+          sheetButtonRef={sheetButtonRef} />}
       </div>
     </>
   )

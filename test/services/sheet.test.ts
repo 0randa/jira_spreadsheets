@@ -31,12 +31,13 @@ const fakeRepo = () => {
       counters.set(projectId, number + 1);
       return true;
     },
-    // like the unique index on (project_id, name)
+    // Model the unique name and append-position constraints separately from allocation.
     insertSheet: async (sheet) => {
       calls.inserts++;
       const taken = sheets.some(
         (other) =>
-          other.projectId === sheet.projectId && other.name === sheet.name,
+          other.projectId === sheet.projectId &&
+          (other.name === sheet.name || other.order === sheet.order),
       );
       if (taken) return false;
       sheets.push(sheet);
@@ -124,6 +125,62 @@ test("sheet numbers are never reused after a tab is gone", async () => {
 
   assert.equal(sheet.name, "Sheet 3");
   assert.equal(sheet.order, 1);
+});
+
+test("a delayed creation retries its occupied position and appends after completed tabs", async () => {
+  const { repo, sheets } = fakeRepo();
+  const insert = repo.insertSheet;
+  let releaseFirst!: () => void;
+  let firstWaiting!: () => void;
+  const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const waiting = new Promise<void>(resolve => { firstWaiting = resolve; });
+  repo.insertSheet = async sheet => {
+    if (sheet.name === "Sheet 1") {
+      firstWaiting();
+      await gate;
+    }
+    return insert(sheet);
+  };
+
+  const delayed = addSheet("10000", "blank", repo);
+  await waiting;
+  const second = await addSheet("10000", "blank", repo);
+  const third = await addSheet("10000", "blank", repo);
+  releaseFirst();
+  const last = await delayed;
+
+  const listed = await listProjectSheets("10000", repo);
+  expect(listed.sheets.map(sheet => sheet.id)).toEqual([
+    second.sheet.id, third.sheet.id, last.sheet.id,
+  ]);
+  expect(listed.sheets.map(sheet => sheet.order)).toEqual([0, 1, 2]);
+  expect(last.sheet.order).toBe(2);
+  expect(sheets).toHaveLength(3);
+});
+
+test("simultaneous creations get distinct append positions and preserve existing tabs", async () => {
+  const { repo } = fakeRepo();
+  const first = await addSheet("10000", "blank", repo);
+  const created = await Promise.all([
+    addSheet("10000", "blank", repo),
+    addSheet("10000", "blank", repo),
+  ]);
+
+  const { sheets } = await listProjectSheets("10000", repo);
+  expect(sheets[0]).toEqual(first.sheet);
+  expect(sheets.map(sheet => sheet.order)).toEqual([0, 1, 2]);
+  expect(new Set(sheets.map(sheet => sheet.name)).size).toBe(3);
+  for (const { sheet } of created) expect(sheets).toContainEqual(sheet);
+});
+
+test("creation stops after bounded contention without claiming success", async () => {
+  const { repo } = fakeRepo();
+  let attempts = 0;
+  repo.insertSheet = async () => { attempts++; return false; };
+
+  await expect(addSheet("10000", "blank", repo)).rejects.toThrow(/please try again/);
+  expect(attempts).toBe(5);
+  expect((await listProjectSheets("10000", repo)).sheets).toEqual([]);
 });
 
 test("a name someone already picked is skipped", async () => {

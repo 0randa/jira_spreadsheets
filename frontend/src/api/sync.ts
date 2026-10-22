@@ -1,10 +1,9 @@
-// Shared API contracts: refreshed query counts and errors
 import type { RefreshSheetResponse } from '../../../shared/api'
-
-// Local bridge access: load Forge invoke when the sheet refreshes
 import { loadInvoke } from './bridge'
 
-export const refreshSheet = async () => {
+export const refreshSheet = async (sheetId: string) => {
   const invoke = await loadInvoke()
-  return invoke<RefreshSheetResponse>('refreshSheet') as Promise<RefreshSheetResponse>
+  const response = await invoke<RefreshSheetResponse>('refreshSheet', { sheetId })
+  if ('results' in response) return response
+  throw new Error('Unexpected worksheet response.')
 }

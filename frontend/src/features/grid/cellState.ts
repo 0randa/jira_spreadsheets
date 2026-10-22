@@ -39,6 +39,10 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
     queries.delete(key)
   }
   const snapshot = (position: CellPosition) => cells.get(keyOf(position))
+  const write = (next: CellSnapshot[], source: 'cell-state' | 'refresh') => {
+    if (adapter) adapter.write(next, source)
+    else for (const { input, display } of next) data[input.rowIdx][input.colIdx] = display
+  }
   const apply = (next: CellSnapshot[], record = true) => {
     if (!alive || !next.length) return
     const before = next.map(({ input }) => snapshot(input)).filter((cell): cell is CellSnapshot => Boolean(cell))
@@ -47,7 +51,7 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       invalidate(cell.input)
       cells.set(keyOf(cell.input), cell)
     }
-    adapter?.write(next, 'cell-state')
+    write(next, 'cell-state')
     if (record) adapter?.record({ before, after: next })
     queue.enqueue(next.map(cell => cell.input))
   }
@@ -87,7 +91,7 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       invalidate(ticket)
       const next = { ...previous, display }
       cells.set(keyOf(ticket), next)
-      adapter?.write([next], 'refresh')
+      write([next], 'refresh')
     },
   }
 }

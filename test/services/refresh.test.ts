@@ -108,7 +108,7 @@ const jqlRow = (rowIdx: number, colIdx: number, jql: string): Partial<CellRow> =
 
 test('an empty saved Basic filter reloads and refreshes within the trusted project', async () => {
     const queries: string[] = [];
-    const response = await refreshProjectSheet('10000', repoWith([jqlRow(0, 0, '')]), async jql => {
+    const response = await refreshProjectSheet('10000', 's1', repoWith([jqlRow(0, 0, '')]), async jql => {
         queries.push(jql);
         return 12;
     });

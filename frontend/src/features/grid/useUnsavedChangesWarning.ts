@@ -5,14 +5,14 @@ import type { CellState } from './cellState'
 export function useUnsavedChangesWarning(unsaved: boolean, cells: CellState | null) {
   const [hasDraft, setHasDraft] = useState(false)
   useEffect(() => {
-    if (typeof window === 'undefined' || !cells) return
+    if (typeof window === 'undefined') return
     const warn = (event: BeforeUnloadEvent) => {
-      if (!unsaved && !cells.hasDraft()) return
+      if (!unsaved && !(cells?.hasDraft() ?? false)) return
       event.preventDefault()
       event.returnValue = ''
     }
     const sync = () => {
-      const draft = cells.hasDraft()
+      const draft = (cells?.hasDraft() ?? false)
       setHasDraft(draft)
       if (unsaved || draft) window.addEventListener('beforeunload', warn)
       else window.removeEventListener('beforeunload', warn)

@@ -60,7 +60,7 @@ export type SheetRepo = {
   deleteCells: (sheetId: string, cells: CellPosition[]) => Promise<void>;
 };
 
-const NAME_RETRIES = 5;
+const CREATE_RETRIES = 5;
 
 // drops projectId, the frontend doesn't need it
 const toSummary = ({ id, name, type, order }: SheetRow): SheetSummary => ({
@@ -230,7 +230,7 @@ export const listProjectSheets = async (
  * @param type what kind of sheet, from the payload
  * @param repo where sheets are stored
  * @returns { sheet } the new tab
- * @throws if the type isn't "blank" or no free name turned up
+ * @throws if the type isn't "blank" or contention exhausts the bounded retries
  */
 export const addSheet = async (
   projectId: string,
@@ -241,15 +241,16 @@ export const addSheet = async (
     throw new Error("Only blank sheets can be made for now.");
   }
 
-  // the new tab goes after the last one
-  const existing = await repo.listSheets(projectId);
-  const last = existing[existing.length - 1];
-  const order = last ? last.order + 1 : 0;
-
-  for (let attempt = 0; attempt < NAME_RETRIES; attempt++) {
+  for (let attempt = 0; attempt < CREATE_RETRIES; attempt++) {
     const number = await repo.readSheetNumber(projectId);
     // someone else took this number first, read the next one
     if (!(await repo.claimSheetNumber(projectId, number))) continue;
+
+    // The unique project/order index arbitrates concurrent inserts. A loser
+    // must read the end again; retaining its old position cannot append safely.
+    const existing = await repo.listSheets(projectId);
+    const last = existing[existing.length - 1];
+    const order = last ? last.order + 1 : 0;
 
     const sheet: SheetRow = {
       id: crypto.randomUUID(),
@@ -261,7 +262,7 @@ export const addSheet = async (
     if (await repo.insertSheet(sheet)) return { sheet: toSummary(sheet) };
   }
 
-  throw new Error("Couldn't name the new sheet, please try again.");
+  throw new Error("Couldn't create the new sheet, please try again.");
 };
 
 /**

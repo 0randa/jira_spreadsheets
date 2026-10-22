@@ -1,6 +1,6 @@
 import { expect, test as base } from '@playwright/test'
 import type { Page, Route } from '@playwright/test'
-import type { Cell, CellInput, SaveCellsRequest } from '../../shared/api'
+import type { Cell, CellInput, SaveCellsRequest, SheetSummary } from '../../shared/api'
 
 export const test = base.extend({
   page: async ({ page }, runTest) => {
@@ -24,23 +24,42 @@ export const savedCell = (input: CellInput): Cell => ({
 
 export async function backend(page: Page, initial: CellInput[] = []) {
   const saved = new Map(initial.map(input => [`${input.rowIdx}:${input.colIdx}`, savedCell(input)]))
+  const sheets: SheetSummary[] = [{ id: 's1', name: 'Sheet 1', type: 'blank', order: 0 }]
+  const sheetCells = new Map<string, Map<string, Cell>>([['s1', saved]])
   const writes: CellInput[][] = []
   const queries: string[] = []
   const controls = {
-    saved, writes, queries,
+    saved, writes, queries, sheets, sheetCells,
     query: async (route: Route) => route.fulfill({ json: { metric: 'count', value: 7, approximate: true } }),
-    refresh: async (route: Route) => route.fulfill({ json: { results: [...saved.values()]
-      .filter(item => item.kind === 'jql')
-      .map(item => ({ cell: `${String.fromCharCode(65 + item.colIdx)}${item.rowIdx + 1}`, ok: true, count: 7 })) } }),
+    refresh: async (route: Route) => {
+      const { sheetId } = route.request().postDataJSON() as { sheetId: string }
+      expect(sheetCells.has(sheetId)).toBe(true)
+      return route.fulfill({ json: { results: [...sheetCells.get(sheetId)!.values()]
+        .filter(item => item.kind === 'jql')
+        .map(item => ({ cell: `${String.fromCharCode(65 + item.colIdx)}${item.rowIdx + 1}`, ok: true, count: 7 })) } })
+    },
     save: async (route: Route) => {
-      const { cells } = route.request().postDataJSON() as SaveCellsRequest
-      for (const input of cells) saved.set(`${input.rowIdx}:${input.colIdx}`, savedCell(input))
+      const { sheetId, cells } = route.request().postDataJSON() as SaveCellsRequest
+      expect(sheetCells.has(sheetId)).toBe(true)
+      for (const input of cells) sheetCells.get(sheetId)!.set(`${input.rowIdx}:${input.colIdx}`, { ...savedCell(input), sheetId })
       await route.fulfill({ json: { results: cells.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) } })
     },
   }
   await page.route('**/__forge/*', async route => {
     const name = route.request().url().split('/').at(-1)
-    if (name === 'getSheet') return route.fulfill({ json: { sheet: { id: 's1', name: 'Sheet 1' }, cells: [...saved.values()] } })
+    if (name === 'listSheets') return route.fulfill({ json: { sheets } })
+    if (name === 'createSheet') {
+      const sheet: SheetSummary = { id: `s${sheets.length + 1}`, name: `Sheet ${sheets.length + 1}`, type: 'blank', order: sheets.length }
+      sheets.push(sheet)
+      sheetCells.set(sheet.id, new Map())
+      return route.fulfill({ json: { sheet } })
+    }
+    if (name === 'getSheet') {
+      const { sheetId } = route.request().postDataJSON() as { sheetId: string }
+      const sheet = sheets.find(item => item.id === sheetId)
+      expect(sheet).toBeDefined()
+      return route.fulfill({ json: { sheet, cells: [...sheetCells.get(sheetId)!.values()] } })
+    }
     if (name === 'runQuery') {
       queries.push((route.request().postDataJSON() as { jql: string }).jql)
       return controls.query(route)

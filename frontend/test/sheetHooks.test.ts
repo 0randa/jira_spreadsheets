@@ -9,9 +9,10 @@ import type { GetSheetResponse, RefreshSheetResponse, RunQueryResponse } from '.
 // Frontend APIs and hooks: exercise loading, saving, refresh, and cell queries
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
-import { getSheet } from '@/api/sheets'
+import { getSheet, listSheets } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import { useWorkbook } from '@/features/workbook/useWorkbook'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
 import { createCellState } from '@/features/grid/cellState'
@@ -19,7 +20,7 @@ import { createSaveQueue } from '@/features/grid/saveQueue'
 import { EMPTY_FILTER } from '@/features/jira-query/fields'
 import { useCellQuery } from '@/features/jira-query/useCellQuery'
 
-vi.mock('@/api/sheets', () => ({ getSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
@@ -78,12 +79,15 @@ function cellState(grid: ReturnType<typeof gridHandle>, enqueue = vi.fn(), refre
 }
 
 const count = (value: number): RunQueryResponse => ({ metric: 'count', value, approximate: true })
-const emptySheet: GetSheetResponse = { sheet: { id: 's1', name: 'Sheet 1' }, cells: [] }
+const emptySheet: GetSheetResponse = { sheet: { id: 's1', name: 'Sheet 1', type: 'blank', order: 0 }, cells: [] }
 const doneFilter = {
   ...EMPTY_FILTER, selected: { status: [{ label: 'Done', value: 'Done' }] },
 }
 
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet] })
+})
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
   vi.restoreAllMocks()
@@ -92,7 +96,7 @@ afterEach(() => {
 test('load failure can be retried; edits retain the loaded grid and save through the sheet queue', async () => {
   vi.mocked(getSheet).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(emptySheet)
   vi.mocked(saveCells).mockResolvedValue({ results: [{ rowIdx: 0, colIdx: 0, ok: true }] })
-  const hook = mountHook(() => useSheet(), undefined)
+  const hook = mountHook(() => { const { session, workbook } = useWorkbook(); return useSheet(session, workbook) }, undefined)
   await act(async () => {})
   expect(hook.current.load).toEqual({ state: 'error', message: 'Unavailable' })
 
@@ -108,7 +112,7 @@ test('save errors remain visible until the retained batch is retried successfull
   vi.mocked(getSheet).mockResolvedValue(emptySheet)
   vi.mocked(saveCells).mockRejectedValueOnce(new Error('Save unavailable'))
     .mockResolvedValueOnce({ results: [{ rowIdx: 0, colIdx: 0, ok: true }] })
-  const hook = mountHook(() => useSheet(), undefined)
+  const hook = mountHook(() => { const { session, workbook } = useWorkbook(); return useSheet(session, workbook) }, undefined)
   await act(async () => {})
   await act(async () => { hook.current.onAfterChange([[0, 0, '', 'hello']], 'edit') })
   expect(hook.current.saveError).toBe('Save unavailable')
@@ -215,7 +219,7 @@ test('automatic refresh writes counts/errors once for a loaded grid and ignores 
   const data = [['']]
   const cells = cellState(grid, vi.fn(), true)
   const hook = mountHook<ReturnType<typeof useSheetSync>, string[][] | null>(
-    (input) => useSheetSync(input, grid, cells), null,
+    (input) => useSheetSync('s1', input, grid, cells), null,
   )
   expect(refreshSheet).not.toHaveBeenCalled()
   hook.rerender(data)
@@ -241,7 +245,7 @@ test('manual refresh guards duplicate clicks, reports failure, and permits retry
   vi.mocked(refreshSheet).mockResolvedValueOnce({ results: [] })
   const grid = gridHandle()
   const cells = cellState(grid, vi.fn(), true)
-  const hook = mountHook((data: string[][]) => useSheetSync(data, grid, cells), [['']])
+  const hook = mountHook((data: string[][]) => useSheetSync('s1', data, grid, cells), [['']])
   await act(async () => {})
   const request = deferred<RefreshSheetResponse>()
   vi.mocked(refreshSheet).mockReturnValueOnce(request.promise).mockResolvedValueOnce({ results: [] })
@@ -263,7 +267,7 @@ test('an obsolete automatic refresh cannot write into a newly loaded grid', asyn
   vi.mocked(refreshSheet).mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
   const grid = gridHandle()
   const cells = cellState(grid, vi.fn(), true)
-  const hook = mountHook((data: string[][]) => useSheetSync(data, grid, cells), [['old']])
+  const hook = mountHook((data: string[][]) => useSheetSync('s1', data, grid, cells), [['old']])
   await act(async () => {})
   hook.rerender([['new']])
   await act(async () => { oldRequest.resolve({ results: [{ cell: 'A1', ok: true, count: 1 }] }) })

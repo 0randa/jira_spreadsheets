@@ -5,14 +5,28 @@ const SHEET_COLUMNS = `id, project_id AS projectId, name,
   sheet_type AS type, sheet_order AS \`order\``;
 
 /**
- * Checks if a write failed because the tab name is already taken.
- * the unique index on (project_id, name) throws mysql's duplicate entry error
+ * Retry only collisions with the project's name or append-position indexes.
+ * The installed Forge SDK puts native SQL errors in context.debug; newer
+ * documented responses may expose debug directly. Other failures must surface.
  *
  * @param err whatever the sql call threw
- * @returns true if it was a duplicate name
+ * @returns true if another tab owns this name or append position
  */
-const isDuplicateName = (err: unknown): boolean =>
-  err instanceof Error && err.message.includes("Duplicate entry");
+const isSheetConflict = (err: unknown): boolean => {
+  if (!(err instanceof Error)) return false;
+  const context = "context" in err ? err.context : undefined;
+  const debug = "debug" in err
+    ? err.debug
+    : context && typeof context === "object" && "debug" in context
+      ? context.debug : undefined;
+  const message = debug && typeof debug === "object" &&
+    "sqlMessage" in debug && typeof debug.sqlMessage === "string"
+    ? debug.sqlMessage : err.message;
+  return (
+    message.includes("Duplicate entry") &&
+    /\buq_sheets_project_(name|order)\b/.test(message)
+  );
+};
 
 /**
  * Gets all the project's sheets in tab order.
@@ -97,7 +111,7 @@ export const claimSheetNumber = async (
  * Adds a sheet to a project.
  *
  * @param sheet the new sheet, including where it goes in the tab order
- * @returns false if the project already has a tab with that name
+ * @returns false if the project already has a tab with that name or position
  * @throws any other database error
  */
 export const insertSheet = async (sheet: SheetRow): Promise<boolean> => {
@@ -117,7 +131,7 @@ export const insertSheet = async (sheet: SheetRow): Promise<boolean> => {
       .execute();
     return true;
   } catch (err) {
-    if (isDuplicateName(err)) return false;
+    if (isSheetConflict(err)) return false;
     throw err;
   }
 };

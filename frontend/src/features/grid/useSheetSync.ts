@@ -1,117 +1,70 @@
-// React: track refresh requests and access the mounted grid
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
-
-// Shared API contracts: refreshed query counts and errors
-import type { RefreshSheetResponse } from '../../../../shared/api'
-
-// Frontend API and local grid logic: fetch counts and locate their destination cells
 import { refreshSheet } from '@/api/sync'
 import { cellReferenceToPosition } from './grid'
 import { cellKey } from './types'
 import type { SpreadsheetGridHandle } from './types'
-import type { CellState, CellTicket } from './cellState'
+import type { CellState } from './cellState'
 
-type RefreshState = {
-  data: string[][] | null
-  pending: boolean
-  message: string
-}
+const idle = { isRefreshing: false, refreshMessage: '' }
+const noSubscription = () => () => {}
 
-const applyRefresh = (
-  gridRef: RefObject<SpreadsheetGridHandle>,
-  response: RefreshSheetResponse,
-  cells: CellState,
-  tickets: Map<string, CellTicket>,
-) => {
-  const grid = gridRef.current
-  if (!grid?.isReady()) throw new Error('Spreadsheet is not ready.')
-
-  for (const result of response.results) {
-    const position = cellReferenceToPosition(result.cell)
-    if (!position) continue
-    const ticket = tickets.get(cellKey(position.rowIdx, position.colIdx))
-    if (ticket) cells.refresh(ticket, result.ok ? String(result.count) : `#ERROR: ${result.error}`)
+/** Retain refresh state and revision tickets with their originating worksheet. */
+export function createRefreshController(sheetId: string, cells: CellState) {
+  let state = idle
+  let alive = true
+  let started = false
+  const listeners = new Set<() => void>()
+  const update = (next: typeof state) => {
+    if (!alive) return
+    state = next
+    listeners.forEach(listener => listener())
+  }
+  const refresh = async () => {
+    if (!alive || state.isRefreshing) return
+    started = true
+    update({ isRefreshing: true, refreshMessage: '' })
+    let message = ''
+    try {
+      const tickets = await cells.prepareRefresh()
+      if (!alive) return
+      const response = await refreshSheet(sheetId)
+      if (!alive) return
+      for (const result of response.results) {
+        const position = cellReferenceToPosition(result.cell)
+        if (!position) continue
+        const ticket = tickets.get(cellKey(position.rowIdx, position.colIdx))
+        if (ticket) cells.refresh(ticket, result.ok ? String(result.count) : `#ERROR: ${result.error}`)
+      }
+    } catch {
+      message = 'Refresh failed. Please try again.'
+    } finally {
+      update({ isRefreshing: false, refreshMessage: message })
+    }
+  }
+  return {
+    refresh,
+    start: () => { if (!started) void refresh() },
+    getSnapshot: () => state,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    dispose: () => { alive = false; listeners.clear() },
   }
 }
+export type RefreshController = ReturnType<typeof createRefreshController>
 
-const refreshFailure = (error: unknown) => {
-  console.error('Failed to refresh sheet:', error)
-  return 'Refresh failed. Please try again.'
-}
-
-/** Refresh saved JQL definitions on load and on demand, without enqueueing counts. */
 export const useSheetSync = (
+  sheetId: string | null,
   data: string[][] | null,
   gridRef: RefObject<SpreadsheetGridHandle>,
   cells: CellState | null,
+  retained?: RefreshController | null,
 ) => {
-  const [state, setState] = useState<RefreshState>({ data: null, pending: false, message: '' })
-  const inFlight = useRef(false)
-  const generation = useRef(0)
-
+  const controller = useMemo(() => retained ?? (sheetId && cells && data ? createRefreshController(sheetId, cells) : null),
+    [retained, sheetId, cells, data])
   useEffect(() => {
-    if (!data || !cells) return
-    const session = ++generation.current
-    let cancelled = false
-    inFlight.current = true
-
-    // Automatic pending state is derived from the loaded grid identity below.
-    // Effects only publish the asynchronous result, avoiding a cascading render
-    // just to announce the start of a request.
-    const loadCounts = async () => {
-      let message = ''
-      try {
-        const tickets = await cells.prepareRefresh()
-        if (cancelled) return
-        const response = await refreshSheet()
-        if (cancelled) return
-        applyRefresh(gridRef, response, cells, tickets)
-      } catch (error) {
-        if (cancelled) return
-        message = refreshFailure(error)
-      }
-      if (!cancelled) {
-        inFlight.current = false
-        setState({ data, pending: false, message })
-      }
-    }
-
-    void loadCounts()
-    return () => {
-      cancelled = true
-      if (generation.current === session) generation.current += 1
-      inFlight.current = false
-    }
-  }, [data, gridRef, cells])
-
-  const refresh = useCallback(async () => {
-    if (inFlight.current || !cells) return
-    const session = generation.current
-    inFlight.current = true
-    setState({ data, pending: true, message: '' })
-
-    let message = ''
-    try {
-      gridRef.current?.commitEdit()
-      const tickets = await cells.prepareRefresh()
-      if (session !== generation.current) return
-      const response = await refreshSheet()
-      if (session === generation.current) applyRefresh(gridRef, response, cells, tickets)
-    } catch (error) {
-      if (session !== generation.current) return
-      message = refreshFailure(error)
-    } finally {
-      if (session === generation.current) {
-        inFlight.current = false
-        setState({ data, pending: false, message })
-      }
-    }
-  }, [data, gridRef, cells])
-
-  return {
-    refresh,
-    isRefreshing: Boolean(data && state.data !== data) || state.pending,
-    refreshMessage: state.data === data ? state.message : '',
-  }
+    controller?.start()
+    return () => { if (!retained) controller?.dispose() }
+  }, [controller, retained])
+  const state = useSyncExternalStore(controller?.subscribe ?? noSubscription, controller?.getSnapshot ?? (() => idle))
+  return { ...state, refresh: async () => { gridRef.current?.commitEdit(); await controller?.refresh() } }
 }

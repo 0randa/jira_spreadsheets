@@ -7,7 +7,7 @@ import { act, create } from 'react-test-renderer'
 import type { ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { WorkbookShell } from '@/features/workbook/WorkbookShell'
-import { getSheet } from '@/api/sheets'
+import { getSheet, listSheets, createSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { refreshSheet } from '@/api/sync'
 import { runQuery } from '@/api/queries'
@@ -15,7 +15,7 @@ import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse } from '../.
 import type { CellState } from '@/features/grid/cellState'
 import type { SpreadsheetGridHandle } from '@/features/grid/types'
 
-vi.mock('@/api/sheets', () => ({ getSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
@@ -82,10 +82,11 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
 }))
 
 let renderer: ReactTestRenderer | undefined
-const emptySheet: GetSheetResponse = { sheet: { id: 'saved-sheet', name: 'Delivery summary' }, cells: [] }
+const emptySheet: GetSheetResponse = { sheet: { id: 'saved-sheet', name: 'Delivery summary', type: 'blank', order: 0 }, cells: [] }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet] })
   vi.mocked(getSheet).mockResolvedValue(emptySheet)
   vi.mocked(refreshSheet).mockResolvedValue({ results: [] })
   vi.mocked(saveCells).mockImplementation(async (_sheetId, cells) => ({
@@ -128,7 +129,7 @@ test('chooser cards and Back preserve the existing named sheet and mounted grid'
 
   act(() => button('Add worksheet').props.onClick())
   expect(button('Refresh').props.disabled).toBe(true)
-  for (const name of ['Blank Grid', 'From Jira', 'Sprint Capacity Planning', 'Import CSV']) {
+  for (const name of ['From Jira', 'Sprint Capacity Planning', 'Import CSV']) {
     act(() => button(name).props.onClick())
     expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Not yet available')
     act(() => button('Back').props.onClick())
@@ -208,14 +209,43 @@ test('refresh completes under the chooser without reloading the sheet', async ()
   expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
 })
 
-test('Refresh is hidden until the saved worksheet has loaded', async () => {
+test('Refresh is disabled until the listed worksheet has loaded', async () => {
   const request = deferred<GetSheetResponse>()
   vi.mocked(getSheet).mockReturnValue(request.promise)
   const root = await openWorkbook()
   expect(root.findByType('header').findByType('h2').children).toEqual(['Spreadsheets'])
-  expect(root.findByType('header').findAllByType('button')).toHaveLength(0)
+  expect(button('Refresh').props.disabled).toBe(true)
   await act(async () => { request.resolve(emptySheet) })
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
   expect(button('Export').props.onClick).toBeUndefined()
   expect(button('Refresh').props.disabled).toBe(false)
+})
+
+
+test('empty startup shows cards without Back or tabs; creation activates the persisted worksheet', async () => {
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [] })
+  vi.mocked(createSheet).mockResolvedValue({ sheet: emptySheet.sheet })
+  const root = await openWorkbook()
+  expect(root.findAllByType('nav')).toHaveLength(0)
+  expect(button('Back')).toBeUndefined()
+  expect(getSheet).not.toHaveBeenCalled()
+  await act(async () => { button('Blank Grid').props.onClick() })
+  expect(createSheet).toHaveBeenCalledExactlyOnceWith({ type: 'blank' })
+  expect(getSheet).toHaveBeenCalledWith('saved-sheet')
+  expect(button('Delivery summary').props['aria-current']).toBe('page')
+  expect(grid.mounted).toHaveBeenCalledOnce()
+})
+
+test('switching commits the editor, mounts one grid, and returning reuses the retained values', async () => {
+  const second = { id: 's2', name: 'Second', type: 'blank' as const, order: 1 }
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet, second] })
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: id === second.id ? second : emptySheet.sheet, cells: [] }))
+  const root = await openWorkbook()
+  act(() => root.findByProps({ 'data-testid': 'mock-grid' }).props.onChange([[0, 0, '', 'first']], 'edit'))
+  await act(async () => { button('Second').props.onClick() })
+  expect(root.findAllByProps({ 'data-testid': 'mock-grid' })).toHaveLength(1)
+  expect(grid.unmounted).toHaveBeenCalledOnce()
+  await act(async () => { button('Delivery summary').props.onClick() })
+  expect(getSheet).toHaveBeenCalledTimes(2)
+  expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, kind: 'manual', value: 'first' }])
 })
