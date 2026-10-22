@@ -22,9 +22,12 @@ All sections are living documents, but each has a distinct purpose and reason to
 
 Keep temporary implementation details here rather than in the project introduction. Update or remove them as the relevant work is completed.
 
+The frontend and backend are under active development, with the backend being rebuilt separately. “Implemented” below describes current capabilities, not final architecture or production readiness.
+
 - **Connected mode:** One saved 200 × 26 Blank Grid with editing, Basic/raw Count JQL, saved cells, and on-open/manual refresh. Multi-sheet creation and persistence are not yet integrated.
 - **Development preview:** Multiple editable Blank Grids support local creation, selection, renaming and confirmed deletion; their data stays in memory and resets on reload. Preview does not call Forge data resolvers.
-- **Other creation options:** From Jira, Sprint Capacity Planning and Import CSV are not yet implemented as working worksheets. Export and formula calculation are also unfinished.
+- **Provisional implementation:** The multi-sheet tab UI is developed but awaits backend integration. The toolbar and Basic/raw JQL UI are unfinished; query logic requires substantial changes. Their current component boundaries and behaviour may evolve.
+- **Planned functionality:** Persistent multi-sheet integration, working From Jira and Sprint Capacity Planning worksheets, import/export, formatting actions and formula calculation remain unimplemented. See Section 9 and Appendix A for target behaviour and the existing import-format distinction.
 - **Current code and limitations:** Sections 1–8 document actual structure, behaviour and known gaps. **Section 9 describes the intended completed MVP**, regardless of what preview mode currently supports.
 
 ## 1. Finding the code
@@ -147,12 +150,12 @@ main.tsx
 | `BasicFilter` | Owns the open field pane |
 | `FilterOptions` / `useFilterOptions` | Search text, fetched options, cache and lookup failures |
 | `JqlEditor` | Raw text, raw-query pending state, and raw-query errors |
-| `SpreadsheetToolbar` | Sum popup visibility; other actions come through props |
+| `SpreadsheetToolbar` | Sum popup visibility and the query-control slot; other toolbar actions are unfinished |
 | `SpreadsheetGrid` | Handsontable instance and translation of grid events into callbacks |
 
 The grid receives one array built when loading succeeds. Handsontable mutates this array in place. Ordinary React rerenders retain the same array; constructing a fresh blank array during rendering would discard edits.
 
-Only the grid wrapper accesses the Handsontable instance. Its `SpreadsheetGridHandle` exposes `isReady()` and `writeCell(position, value, source)`. Query/refresh hooks use this interface instead of reaching into the grid library.
+Only the grid wrapper accesses the Handsontable instance. Its `SpreadsheetGridHandle` exposes `isReady()`, `commitEdit()` and `writeCell(position, value, source)`. Preview navigation uses `commitEdit()` before changing views; query/refresh hooks use this interface instead of reaching into the grid library.
 
 ## 3. Loading and editing
 
@@ -263,7 +266,7 @@ The existing toolbar and Basic/Raw JQL popup stay accessible, including while ch
 
 `main.tsx` configures `@atlaskit/platform-feature-flags` before React starts, enabling only `platform_design_system_team_portal_logic_r18_fix`. The installed portal's default path removes its container during React 18 StrictMode effect replay; the enabled Atlaskit path reattaches it correctly. StrictMode remains enabled. The feature-flag package is an explicit pinned frontend dependency (2.2.1), already present transitively; no installed package versions changed. This configuration applies to Atlaskit portals throughout the Custom UI. The installed modal's `react-scrolllock` currently emits a development-only `LockToggle.defaultProps` deprecation warning; rendering and dismissal were verified despite it.
 
-For refinement, dialog styling is local to `PreviewWorkbook.module.css`; tab styling stays in `WorksheetTabs.module.css`. Rename uses the installed Atlaskit textfield; both confirmation dialogs use the installed Atlaskit modal. The previous native-dialog implementations and styling are preserved in comments in their original files for this trial. To restore them, replace the active dialog implementations and CSS with their commented versions. Shared components retain connected defaults when optional preview props are omitted.
+Dialog styling is local to `PreviewWorkbook.module.css`; tab styling stays in `WorksheetTabs.module.css`. Rename uses the installed Atlaskit textfield; both confirmation dialogs use the installed Atlaskit modal. Shared components retain connected defaults when optional preview props are omitted.
 
 ### Visual verification boundary
 

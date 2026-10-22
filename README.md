@@ -73,6 +73,17 @@ repo/
   - `repositories/` → Forge SQL
   - `clients/` → Jira REST API
 
+## Frontend Engineering Standards
+
+See [FRONTEND.md](FRONTEND.md) for frontend engineering guidance, current implementation, provisional areas and planned behaviour.
+
+Use public Atlassian Design System guidance for UI development:
+
+- [Components and their usage guidance](https://atlassian.design/components/)
+- [Design tokens in code](https://atlassian.design/foundations/tokens/use-tokens-in-code)
+- [Typography](https://atlassian.design/foundations/typography/applying-typography/)
+- [Accessibility](https://atlassian.design/foundations/accessibility)
+
 # 2. First-Time Setup
 
 Use this once when setting up the project without Docker.
