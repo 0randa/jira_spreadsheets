@@ -8,7 +8,9 @@ import type { RefreshSheetResponse } from '../../../../shared/api'
 // Frontend API and local grid logic: fetch counts and locate their destination cells
 import { refreshSheet } from '@/api/sync'
 import { cellReferenceToPosition } from './grid'
+import { cellKey } from './types'
 import type { SpreadsheetGridHandle } from './types'
+import type { CellState, CellTicket } from './cellState'
 
 type RefreshState = {
   data: string[][] | null
@@ -19,6 +21,8 @@ type RefreshState = {
 const applyRefresh = (
   gridRef: RefObject<SpreadsheetGridHandle>,
   response: RefreshSheetResponse,
+  cells: CellState,
+  tickets: Map<string, CellTicket>,
 ) => {
   const grid = gridRef.current
   if (!grid?.isReady()) throw new Error('Spreadsheet is not ready.')
@@ -26,7 +30,8 @@ const applyRefresh = (
   for (const result of response.results) {
     const position = cellReferenceToPosition(result.cell)
     if (!position) continue
-    grid.writeCell(position, result.ok ? result.count : `#ERROR: ${result.error}`, 'refresh')
+    const ticket = tickets.get(cellKey(position.rowIdx, position.colIdx))
+    if (ticket) cells.refresh(ticket, result.ok ? String(result.count) : `#ERROR: ${result.error}`)
   }
 }
 
@@ -39,12 +44,15 @@ const refreshFailure = (error: unknown) => {
 export const useSheetSync = (
   data: string[][] | null,
   gridRef: RefObject<SpreadsheetGridHandle>,
+  cells: CellState | null,
 ) => {
   const [state, setState] = useState<RefreshState>({ data: null, pending: false, message: '' })
   const inFlight = useRef(false)
+  const generation = useRef(0)
 
   useEffect(() => {
-    if (!data) return
+    if (!data || !cells) return
+    const session = ++generation.current
     let cancelled = false
     inFlight.current = true
 
@@ -54,9 +62,11 @@ export const useSheetSync = (
     const loadCounts = async () => {
       let message = ''
       try {
+        const tickets = await cells.prepareRefresh()
+        if (cancelled) return
         const response = await refreshSheet()
         if (cancelled) return
-        applyRefresh(gridRef, response)
+        applyRefresh(gridRef, response, cells, tickets)
       } catch (error) {
         if (cancelled) return
         message = refreshFailure(error)
@@ -70,25 +80,34 @@ export const useSheetSync = (
     void loadCounts()
     return () => {
       cancelled = true
+      if (generation.current === session) generation.current += 1
       inFlight.current = false
     }
-  }, [data, gridRef])
+  }, [data, gridRef, cells])
 
   const refresh = useCallback(async () => {
-    if (inFlight.current) return
+    if (inFlight.current || !cells) return
+    const session = generation.current
     inFlight.current = true
     setState({ data, pending: true, message: '' })
 
     let message = ''
     try {
-      applyRefresh(gridRef, await refreshSheet())
+      gridRef.current?.commitEdit()
+      const tickets = await cells.prepareRefresh()
+      if (session !== generation.current) return
+      const response = await refreshSheet()
+      if (session === generation.current) applyRefresh(gridRef, response, cells, tickets)
     } catch (error) {
+      if (session !== generation.current) return
       message = refreshFailure(error)
     } finally {
-      inFlight.current = false
-      setState({ data, pending: false, message })
+      if (session === generation.current) {
+        inFlight.current = false
+        setState({ data, pending: false, message })
+      }
     }
-  }, [data, gridRef])
+  }, [data, gridRef, cells])
 
   return {
     refresh,

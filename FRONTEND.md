@@ -77,6 +77,9 @@ src/
 │   │   ├── SpreadsheetGrid.css       # STYLE: selected-cell highlight
 │   │   ├── useSheet.ts               # HOOK: loads the sheet and owns its save queue
 │   │   ├── useSheetSync.ts           # HOOK: initial/manual refresh and request feedback
+│   │   ├── useUnsavedChangesWarning.ts # HOOK: draft/save feedback and supported unload warnings
+│   │   ├── cellState.ts              # LOGIC: semantic cell values and request revisions
+│   │   ├── cellHistory.ts            # LOGIC: complete cell actions in Handsontable history
 │   │   ├── grid.ts                   # LOGIC: grid/edit conversion and cell references
 │   │   ├── saveQueue.ts              # LOGIC: ordered saves, batching, and retries
 │   │   └── types.ts                  # TYPES: shared re-exports, grid handle, dimensions
@@ -142,7 +145,7 @@ main.tsx
 | Owner | State/responsibility |
 |---|---|
 | `WorkbookShell` | Instantiates `useSheet` once; holds selected-cell state/ref, the grid handle, and chooser visibility |
-| `useSheet` | Load state, retry attempt, save errors, the save queue, query-definition map |
+| `useSheet` | Load state, retry attempt, save status, the save queue and semantic cell state |
 | `useCellQuery` | Basic filter selections, Basic request status, stale-request counter; executes both query modes |
 | `useSheetSync` | Refresh request state and automatic refresh for each loaded grid |
 | `CellQueryDialog` | Popup visibility, active Basic/JQL tab, and outside-click/Escape listeners |
@@ -155,7 +158,7 @@ main.tsx
 
 The grid receives one array built when loading succeeds. Handsontable mutates this array in place. Ordinary React rerenders retain the same array; constructing a fresh blank array during rendering would discard edits.
 
-Only the grid wrapper accesses the Handsontable instance. Its `SpreadsheetGridHandle` exposes `isReady()`, `commitEdit()` and `writeCell(position, value, source)`. Preview navigation uses `commitEdit()` before changing views; query/refresh hooks use this interface instead of reaching into the grid library.
+Only the grid wrapper accesses the Handsontable instance. Its `SpreadsheetGridHandle` exposes `isReady()`, `commitEdit()` and `writeCell(position, value, source)`. Preview navigation uses `commitEdit()` before changing views. Connected query/refresh hooks use semantic cell commands; the grid wrapper attaches their display/history adapter without exposing the Handsontable instance.
 
 ## 3. Loading and editing
 
@@ -165,7 +168,7 @@ useSheet → api/sheets → invoke('getSheet') → backend
          → cellsToGrid → stable grid array → SpreadsheetGrid
 ```
 
-The backend derives the project from Forge context and loads or creates its first sheet. `cellsToGrid` fills a 200 × 26 array. Manual and formula cells display their stored text; JQL cells initially display `JQL: <query>`. Query definitions are also collected in a map. That map is bookkeeping, not a read-only enforcement mechanism.
+The backend derives the project from Forge context and loads or creates its first sheet. `cellsToGrid` fills a 200 × 26 array. Manual and formula cells display their stored text; JQL cells initially display `JQL: <query>`. Query definitions are also collected in a map. The loaded definitions initialise `cellState`, which keeps semantic values separate from the mutable display array. Editing a JQL cell is still permitted.
 
 `useSheet` ignores obsolete load responses, including the extra effect setup/cleanup in development StrictMode. Loading failures show Retry. The grid is not mounted until loading succeeds.
 
@@ -175,17 +178,19 @@ User edit → Handsontable afterChange
           → api/cells → invoke('saveCells', { sheetId, cells })
 ```
 
-Only `edit`, `CopyPaste.paste`, `CopyPaste.cut`, `Autofill.fill`, `UndoRedo.undo`, and `UndoRedo.redo` are saved through this event path. Unchanged values are skipped. Blank values become `kind: 'empty'`; other values become manual strings. Editing a JQL cell replaces it with manual text (or clears it).
+User `edit`, `CopyPaste.paste`, `CopyPaste.cut` and `Autofill.fill` batches enter the semantic cell state and save queue. Unchanged values are skipped. Blank values become `kind: 'empty'`; other values become manual strings. Editing a JQL cell replaces it with manual text (or clears it).
 
-Programmatic `jql-result` and `refresh` writes are ignored by this conversion, so displayed counts do not overwrite query definitions. A paste arrives as one change batch.
+The connected grid suppresses native value-only history entries for managed changes. One custom Handsontable action records each edit, paste or successful query, including its definition and displayed value. Undo/redo restores and saves the complete cell state. Refresh writes neither enqueue counts nor add history entries or clear redo. Preview retains its existing native value history.
 
 The save queue sends the first edit immediately and allows one request at a time. Pending changes are merged by cell position; the latest pending edit wins. After a successful request, the next batch is sent.
 
-A whole-request failure retains the affected edits, preserving newer pending values. It waits for another edit or Retry before sending again. A per-cell backend rejection retains an error but does not requeue the rejected value; the user must correct that cell. Retry cannot repair invalid data. Errors remain until the failed cells save successfully. Edits stay visible on save failure; there is no rollback or Saved indicator.
+A whole-request failure retains the affected edits, preserving newer pending values. It waits for another edit or Retry before sending again. A per-cell backend rejection retains an error but does not requeue the rejected value; the user must correct that cell. Retry cannot repair invalid data. Errors remain until the failed cells save successfully. Edits stay visible on save failure; there is no rollback. The status distinguishes uncommitted drafts, saving, failed saves and acknowledged saved changes. A pending older acknowledgement cannot mark newer edits saved.
+
+Browser-supported unload paths warn while committed changes are unsaved or the active cell editor contains a changed draft. No save is attempted during unload. This cannot guarantee interception of Jira parent-page navigation. The chooser preserves the mounted sheet and does not discard pending work.
 
 ## 4. Basic filters and raw JQL
 
-The Filter button opens `CellQueryDialog`. Basic offers Parent, Assignee, Status, Work type, and Labels, with Priority, Reporter, Components, and Fix versions under Add field.
+The Filter button opens `CellQueryDialog` and focuses its Basic tab. Basic/JQL tabs use linked tab panels, a single tab stop and Left/Right/Home/End navigation. Escape and Cancel restore the Filter trigger; outside clicks retain their destination focus. Basic offers Parent, Assignee, Status, Work type, and Labels, with Priority, Reporter, Components, and Fix versions under Add field.
 
 Option lists come from `getFilterOptions`. Parent, Assignee, and Reporter use remote searches with a 250 ms delay for nonempty uncached queries. Other fields load a list and filter it in the browser. Stale replies are ignored. The cache belongs to a mounted field component: switching fields remounts it and discards its cache.
 
@@ -195,8 +200,8 @@ The popup footer's **Save** action:
 
 1. Captures the selected destination cell and generates Basic JQL.
 2. Calls `runQuery({ metric: 'count', jql })`.
-3. Ignores the response if the Basic selections changed or another Basic request superseded it.
-4. Displays the returned count with source `jql-result`.
+3. Checks the sheet session, cell revision and request identity; newer edits or queries invalidate an outstanding response. Basic selection changes also cancel its pending result.
+4. Applies the returned count and query definition as one semantic cell action.
 5. Enqueues `{ kind: 'jql', value: { jql, metric: 'count' } }` through the existing save queue.
 
 The displayed result and saved definition are different data. Showing a count does not mean the asynchronous save has finished. The API marks counts as approximate; the UI displays the value without an approximation indicator.
@@ -221,9 +226,9 @@ The backend reruns saved JQL cells and returns results such as `{ cell: 'A1', ok
 
 Writes use source `refresh` and do not enter the save queue. Request failure displays “Refresh failed. Please try again.” and logs the underlying error. There is no success banner.
 
-Automatic refresh derives its pending state from the newly loaded array and publishes state when the request completes. Cleanup ignores obsolete automatic responses. Manual refresh uses an in-flight guard to avoid duplicate refresh requests.
+Automatic refresh derives its pending state from the newly loaded array and publishes state when the request completes. Cleanup ignores obsolete automatic responses. Manual refresh uses an in-flight guard to avoid duplicate refresh requests. Both refresh paths wait for successful saves and capture per-cell revisions; responses apply only to unchanged JQL cells in the same session. An active editor is protected. Failed saves block refresh against stale stored definitions.
 
-Refresh reads definitions already saved on the backend. It does not drain the save queue, periodically poll Jira, merge other users' edits, or implement collaboration conflict handling. A count can change on screen before a query definition has finished saving.
+Refresh reads definitions already saved on the backend. It does not periodically poll Jira, merge other users' edits, or implement collaboration conflict handling. A count can change on screen before a query definition has finished saving.
 
 ## 6. Backend boundary and styling
 
@@ -291,7 +296,7 @@ Defer a comprehensive frontend test review, restructuring and broad coverage exp
 
 The unit tests cover grid conversion, change-source filtering, refresh references, save ordering/retries, and Basic JQL generation. Headless React tests exercise the extracted hooks with fake APIs and grid handles. They do not verify Handsontable rendering, CSS, or actual Forge/Jira integration.
 
-Dialog tests cover the tab-specific Save action; hook tests include project-wide Basic queries and blank raw-JQL protection. Actual browser rendering and Jira integration need separate verification.
+Dialog tests cover the tab-specific Save action; hook tests include project-wide Basic queries and blank raw-JQL protection. The separate Playwright suite in `frontend/browser-tests/` mounts real components and Handsontable with controlled Forge responses, covering history, races, save feedback and DOM keyboard/focus behaviour. Jira integration still needs separate verification; see README.md for browser commands and Docker limitations.
 
 ## 8. Current boundaries
 
@@ -300,7 +305,7 @@ Dialog tests cover the tab-specific Save action; hook tests include project-wide
 - Formula cells display text; no formula engine is configured.
 - Formatting fields exist in returned cell types, but this UI does not apply or save formatting.
 - Query cells are editable, and raw/Basic query settings are not restored from the selected cell.
-- No periodic synchronisation, collaboration merge, save-completion indicator, or import/export.
+- No periodic synchronisation, collaboration merge, or import/export.
 - Pending saves live in memory; leaving or reloading the page can lose unfinished work.
 - The build can warn about the large Handsontable-containing bundle. The warning is not suppressed.
 

@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
+import { useUnsavedChangesWarning } from '@/features/grid/useUnsavedChangesWarning'
 import { useCellQuery } from '@/features/jira-query/useCellQuery'
 
 // UI components: compose the single-sheet screen
@@ -22,14 +23,15 @@ import styles from './WorkbookShell.module.css'
 /** One real sheet, with a presentation-only worksheet chooser. */
 export function WorkbookShell() {
   const sheet = useSheet()
+  const hasDraft = useUnsavedChangesWarning(sheet.saveStatus.unsaved, sheet.cells)
   const gridRef = useRef<SpreadsheetGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
   const [selectedCell, setSelectedCell] = useState<CellPosition | null>(null)
   const [isChoosing, setIsChoosing] = useState(false)
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
   const data = sheet.load.state === 'ready' ? sheet.load.grid : null
-  const sync = useSheetSync(data, gridRef)
-  const query = useCellQuery(gridRef, selectedCellRef, sheet.enqueue)
+  const sync = useSheetSync(data, gridRef, sheet.cells)
+  const query = useCellQuery(gridRef, selectedCellRef, sheet.cells)
 
   const openSheet = () => {
     setIsChoosing(false)
@@ -59,7 +61,8 @@ export function WorkbookShell() {
         </div>
         <SheetStatus
           load={sheet.load}
-          saveError={sheet.saveError}
+          saveStatus={sheet.saveStatus}
+          hasDraft={hasDraft}
           retryLoad={sheet.retryLoad}
           retrySave={sheet.retrySave}
           refreshMessage={sync.refreshMessage}
@@ -73,11 +76,14 @@ export function WorkbookShell() {
               <SpreadsheetGrid
                 ref={gridRef}
                 data={data}
+                cells={sheet.cells}
                 selectedCell={selectedCell}
                 onChange={sheet.onAfterChange}
                 onSelection={(position) => {
                   selectedCellRef.current = position
-                  setSelectedCell(position)
+                  // Updated grid props can report the existing selection again.
+                  setSelectedCell(previous => previous?.rowIdx === position.rowIdx && previous.colIdx === position.colIdx
+                    ? previous : position)
                 }}
               />
             )}

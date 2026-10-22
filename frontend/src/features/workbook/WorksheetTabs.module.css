@@ -47,11 +47,6 @@
   border-radius: var(--ds-radius-medium, 6px);
 }
 
-/* Parent-rendered popups need the same layer as Atlaskit's portal, above grid headers. */
-.tab > [data-placement] {
-  z-index: 400;
-}
-
 .selectedTab {
   background: var(--ds-background-selected, #e9f2ff);
 }

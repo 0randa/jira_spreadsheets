@@ -102,6 +102,16 @@ const jqlRow = (rowIdx: number, colIdx: number, jql: string): Partial<CellRow> =
     rowIdx, colIdx, kind: 'jql', value: JSON.stringify({ jql, metric: 'count' }),
 });
 
+test('an empty saved Basic filter reloads and refreshes within the trusted project', async () => {
+    const queries: string[] = [];
+    const response = await refreshProjectSheet('10000', repoWith([jqlRow(0, 0, '')]), async jql => {
+        queries.push(jql);
+        return 12;
+    });
+    expect(queries).toEqual(['project = 10000']);
+    expect(response.results).toEqual([{ cell: 'A1', ok: true, count: 12 }]);
+});
+
 test('toRefreshCells keeps only jql cells and names them A1-style', () => {
     const base = {
         sheetId: 's1', isBold: false, isItalic: false, fontSize: null, fontColor: null,

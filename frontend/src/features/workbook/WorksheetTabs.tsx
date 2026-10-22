@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import Button from '@atlaskit/button/default/button'
 import IconButton from '@atlaskit/button/icon/button'
 import { Popup } from '@atlaskit/popup/compositional/popup'
@@ -30,6 +30,7 @@ function WorksheetActions({ sheet, onRename, onDelete }: {
   onDelete: () => void
 }) {
   const [isOpen, setIsOpen] = useState(false)
+  const titleId = useId()
   return (
     <Popup isOpen={isOpen} role="dialog">
       <PopupTrigger>
@@ -44,14 +45,11 @@ function WorksheetActions({ sheet, onRename, onDelete }: {
       {isOpen && <PopupContent
         onClose={() => setIsOpen(false)}
         placement="top-end"
-        // The compositional trigger supports StrictMode; rendering beside it also
-        // avoids the installed portal's cleanup removing the open menu.
-        shouldRenderToParent
-        strategy="fixed"
-        label={`Actions for ${sheet.name}`}
+        role="dialog"
+        titleId={titleId}
       >
         {() => (
-          <div className={styles.actions} aria-label={`Actions for ${sheet.name}`}>
+          <div id={titleId} className={styles.actions} aria-label={`Actions for ${sheet.name}`}>
             <Button appearance="subtle" data-action="delete" onClick={() => { setIsOpen(false); onDelete() }}>Delete</Button>
             <Button appearance="subtle" onClick={() => { setIsOpen(false); onRename() }}>Rename</Button>
           </div>
@@ -66,12 +64,13 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
   const tabs = worksheets ?? (sheet ? [sheet] : [])
   const stripRef = useRef<HTMLDivElement>(null)
   const tabListRef = useRef<HTMLDivElement>(null)
-  const activeTabRef = useRef<HTMLDivElement>(null)
+  const activeTabRef = useRef<HTMLDivElement | null>(null)
+  const tabRefs = useRef(new Map<string, HTMLDivElement>())
   const [canScroll, setCanScroll] = useState({ left: false, right: false })
   const [editing, setEditing] = useState<{ id: string; name: string; error: string | null } | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const renameFinished = useRef(false)
-  const restoreTabFocus = useRef(false)
+  const restoreTabFocus = useRef<string | null>(null)
 
   const startRename = (tab: Worksheet) => {
     renameFinished.current = false
@@ -83,12 +82,12 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
       nameRef.current?.focus({ preventScroll: true })
       nameRef.current?.select()
     } else if (restoreTabFocus.current) {
-      restoreTabFocus.current = false
-      activeTabRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+      tabRefs.current.get(restoreTabFocus.current)?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+      restoreTabFocus.current = null
     }
   }, [editing?.id])
 
-  const finishRename = () => {
+  const finishRename = (returnFocus = false) => {
     if (!editing || editing.error || !onCommitRename || renameFinished.current) return
     // An empty inline edit cancels without changing the worksheet's stored name.
     const error = editing.name.trim() ? onCommitRename(editing.id, editing.name) : null
@@ -98,7 +97,7 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
     }
     // Enter can be followed by blur; commit this edit only once.
     renameFinished.current = true
-    restoreTabFocus.current = false
+    restoreTabFocus.current = returnFocus ? editing.id : null
     setEditing(null)
   }
 
@@ -160,7 +159,11 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
         <div className={styles.tabs} ref={tabListRef}>
           {tabs.map((tab) => (
             <div className={tab.id === sheet?.id && !isChoosing ? `${styles.tab} ${styles.selectedTab}` : styles.tab}
-              key={tab.id} ref={tab.id === sheet?.id ? activeTabRef : undefined}
+              key={tab.id} ref={element => {
+                if (element) tabRefs.current.set(tab.id, element)
+                else tabRefs.current.delete(tab.id)
+                if (tab.id === sheet?.id) activeTabRef.current = element
+              }}
               onFocus={event => revealTab(event.currentTarget)}>
               {editing?.id === tab.id ? (
                 <div className={styles.renameField}>
@@ -174,11 +177,11 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
                       if (event.nativeEvent.isComposing) return
                       if (event.key === 'Enter') {
                         event.preventDefault()
-                        finishRename()
+                        finishRename(true)
                       } else if (event.key === 'Escape') {
                         event.preventDefault()
                         renameFinished.current = true
-                        restoreTabFocus.current = true
+                        restoreTabFocus.current = editing.id
                         setEditing(null)
                       }
                     }} />

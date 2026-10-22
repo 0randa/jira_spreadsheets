@@ -104,6 +104,17 @@
   display: flex;
 }
 
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.tabPanel[hidden] {
+  display: none;
+}
+
 .filterFields {
   width: 232px;
   flex-shrink: 0;

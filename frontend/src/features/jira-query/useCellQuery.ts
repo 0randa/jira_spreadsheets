@@ -1,5 +1,5 @@
 // React: track query status and invalidate stale Basic-filter responses
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 // Shared API contracts: the count returned by a query
@@ -7,7 +7,8 @@ import type { RunQueryResponse } from '../../../../shared/api'
 
 // Frontend API and filter logic: execute queries and describe their grid writes
 import { runQuery } from '@/api/queries'
-import type { CellInput, CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import type { CellState, CellTicket } from '@/features/grid/cellState'
 import { EMPTY_FILTER } from './fields'
 import { buildFilterJql } from './jql'
 
@@ -20,14 +21,25 @@ type FilterResult =
 export const useCellQuery = (
   gridRef: RefObject<SpreadsheetGridHandle>,
   selectedCellRef: RefObject<CellPosition | null>,
-  enqueue: (inputs: CellInput[]) => void,
+  cells: CellState | null,
 ) => {
   const [filter, setFilter] = useState(EMPTY_FILTER)
   const [filterResult, setFilterResult] = useState<FilterResult>(null)
   const filterRequestRef = useRef(0)
+  const pending = useRef(new Set<CellTicket>())
+  const basicTicket = useRef<CellTicket | null>(null)
+  useEffect(() => {
+    const requests = pending.current
+    return () => {
+      filterRequestRef.current += 1
+      for (const ticket of requests) cells?.cancelQuery(ticket)
+      requests.clear()
+    }
+  }, [cells])
 
   const handleFilterChange = (next: typeof filter) => {
     filterRequestRef.current += 1
+    if (basicTicket.current) cells?.cancelQuery(basicTicket.current)
     setFilter(next)
     setFilterResult(null)
   }
@@ -44,7 +56,7 @@ export const useCellQuery = (
       return
     }
 
-    if (!grid?.isReady()) {
+    if (!grid?.isReady() || !cells) {
       setFilterResult({
         state: 'error',
         message: 'Spreadsheet is not ready.',
@@ -52,6 +64,10 @@ export const useCellQuery = (
       return
     }
 
+    grid.commitEdit()
+    const ticket = cells.beginQuery(selected)
+    pending.current.add(ticket)
+    basicTicket.current = ticket
     const jql = buildFilterJql(filter)
     const requestId = ++filterRequestRef.current
 
@@ -66,30 +82,26 @@ export const useCellQuery = (
       // Ignore stale results if the filter changed during execution.
       if (filterRequestRef.current !== requestId) return
 
-      grid.writeCell(
-        selected,
-        String(result.value),
-        'jql-result',
-      )
-
-      enqueue([
-        {
-          rowIdx: selected.rowIdx,
-          colIdx: selected.colIdx,
-          kind: 'jql',
-          value: { jql, metric: 'count' },
-        },
-      ])
+      if (!cells.finishQuery(ticket, { jql, metric: 'count' }, result.value)) {
+        setFilterResult(null)
+        return
+      }
 
       setFilterResult({ state: 'success', result })
     } catch (error) {
-      if (filterRequestRef.current === requestId) {
+      if (filterRequestRef.current === requestId && cells.current(ticket)) {
         setFilterResult({
           state: 'error',
           message:
             error instanceof Error ? error.message : String(error),
         })
+      } else if (filterRequestRef.current === requestId) {
+        setFilterResult(null)
       }
+    } finally {
+      pending.current.delete(ticket)
+      cells.cancelQuery(ticket)
+      if (basicTicket.current === ticket) basicTicket.current = null
     }
   }
 
@@ -99,7 +111,7 @@ export const useCellQuery = (
     const grid = gridRef.current
     const selected = selectedCellRef.current
 
-    if (!grid?.isReady()) {
+    if (!grid?.isReady() || !cells) {
       throw new Error('The spreadsheet is not ready yet.')
     }
 
@@ -109,27 +121,18 @@ export const useCellQuery = (
       )
     }
 
-    const { rowIdx, colIdx } = selected
-
-    const response = await runQuery({
-      metric: 'count',
-      jql,
-    })
-
-    grid.writeCell(
-      { rowIdx, colIdx },
-      String(response.value),
-      'jql-result',
-    )
-
-    enqueue([
-      {
-        rowIdx,
-        colIdx,
-        kind: 'jql',
-        value: { jql, metric: 'count' },
-      },
-    ])
+    grid.commitEdit()
+    const ticket = cells.beginQuery(selected)
+    pending.current.add(ticket)
+    try {
+      const response = await runQuery({ metric: 'count', jql })
+      cells.finishQuery(ticket, { jql, metric: 'count' }, response.value)
+    } catch (error) {
+      if (cells.current(ticket)) throw error
+    } finally {
+      pending.current.delete(ticket)
+      cells.cancelQuery(ticket)
+    }
   }
 
 

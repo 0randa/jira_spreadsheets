@@ -7,14 +7,15 @@ import type { useSheet } from '@/features/grid/useSheet'
 // Local styles: status messages and error colours
 import styles from './WorkbookShell.module.css'
 
-type Props = Pick<ReturnType<typeof useSheet>, 'load' | 'saveError' | 'retryLoad' | 'retrySave'> & {
+type Props = Pick<ReturnType<typeof useSheet>, 'load' | 'saveStatus' | 'retryLoad' | 'retrySave'> & {
+  hasDraft: boolean
   refreshMessage: string
   filterLoading: boolean
   filterError: string | null
 }
 
 export function SheetStatus({
-  load, saveError, retryLoad, retrySave, refreshMessage, filterLoading, filterError,
+  load, saveStatus, hasDraft, retryLoad, retrySave, refreshMessage, filterLoading, filterError,
 }: Props) {
   return (
     <>
@@ -25,10 +26,17 @@ export function SheetStatus({
           Couldn't apply filter: {filterError}
         </div>
       )}
-      {saveError && (
+      {load.state === 'ready' && (
+        <div role="status" className={styles.status}>
+          {saveStatus.saving ? 'Saving changes…' : saveStatus.error ? 'Changes not saved'
+            : hasDraft || saveStatus.unsaved ? 'Unsaved changes' : 'All changes saved'}
+        </div>
+      )}
+      {saveStatus.error && (
         <div role="alert" className={`${styles.sheetMessage} ${styles.error}`}>
-          Couldn't save some changes: {saveError}
-          <Button appearance="subtle" spacing="compact" onClick={retrySave}>Retry</Button>
+          Couldn't save some changes: {saveStatus.error}
+          {saveStatus.retryable && <Button appearance="subtle" spacing="compact" onClick={retrySave}>Retry</Button>}
+          {!saveStatus.pending && ' Correct the rejected cell to save it.'}
         </div>
       )}
       {load.state === 'loading' && <div className={styles.sheetMessage}>Loading sheet…</div>}

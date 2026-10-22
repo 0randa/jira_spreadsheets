@@ -3,9 +3,11 @@ import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type { CellChange, ChangeSource } from 'handsontable'
 import { registerAllModules } from 'handsontable/registry'
-import { forwardRef, useImperativeHandle, useRef } from 'react'
+import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react'
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
+import type { CellState } from './cellState'
+import { managedHistorySources, recordCellAction } from './cellHistory'
 import { COL_COUNT, ROW_COUNT } from './types'
 import type { CellPosition, SpreadsheetGridHandle } from './types'
 
@@ -17,6 +19,7 @@ import './SpreadsheetGrid.css'
 registerAllModules()
 
 type Props = {
+  cells?: CellState | null
   data: string[][]
   selectedCell: CellPosition | null
   onSelection: (position: CellPosition) => void
@@ -24,8 +27,27 @@ type Props = {
 }
 
 export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
-  function SpreadsheetGrid({ data, selectedCell, onSelection, onChange }, ref) {
+  function SpreadsheetGrid({ cells, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
+
+    useEffect(() => {
+      const hot = hotRef.current?.hotInstance
+      if (!hot || !cells) return
+      return cells.attach({
+        write: (values, source) => hot.setDataAtCell(values.map(({ input, display }) =>
+          [input.rowIdx, input.colIdx, display]), source),
+        hasDraft: () => {
+          const editor = hot.getActiveEditor()
+          if (!editor?.isOpened() || editor.row === null || editor.col === null) return false
+          return String(editor.getValue() ?? '') !== (cells.snapshot({ rowIdx: editor.row, colIdx: editor.col })?.display ?? '')
+        },
+        isEditing: position => {
+          const editor = hot.getActiveEditor()
+          return Boolean(editor?.isOpened() && editor.row === position.rowIdx && editor.col === position.colIdx)
+        },
+        record: action => recordCellAction(hot, cells, action),
+      })
+    }, [cells])
 
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hotRef.current?.hotInstance),
@@ -57,6 +79,10 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
             ? 'query-target-cell'
             : '',
         })}
+        beforeUndoStackChange={(_actions, source) => {
+          if (cells && source && managedHistorySources.has(source)) return false
+        }}
+        afterBeginEditing={(row, col) => cells?.invalidate({ rowIdx: row, colIdx: col })}
         afterChange={onChange}
         afterSelection={(rowIdx, colIdx) => {
           if (rowIdx >= 0 && colIdx >= 0) onSelection({ rowIdx, colIdx })

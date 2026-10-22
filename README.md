@@ -355,6 +355,14 @@ Use this full workflow when developing with host tools. Section 5 provides the D
   - do not copy another pair's unfinished files manually
   - integrate through committed branches and Merge Requests
 
+## Local browser regression tests
+
+Run existing frontend unit tests with `npm run test:frontend`. For real Handsontable and DOM interaction regressions, install Chromium once with `cd frontend && npx playwright install chromium`, then run `npm run test:browser --prefix frontend` from the repository root. The suite mounts actual frontend components in StrictMode and controls only external Forge responses; Jira authentication is not required.
+
+The browser suite starts a separate local Vite harness on `127.0.0.1:5174`; keep that port free. Traces and results go to ignored `frontend/.cache/playwright/`. Browser tests are separate from existing validation and CI commands.
+
+Run Chromium on the host. The current Docker development image does not include browsers or their Linux system libraries, so synchronising npm dependencies alone does not make browser tests runnable inside it. Existing unit tests, lint, typecheck and build continue to run in Docker; no Docker configuration change is required.
+
 # 5. Docker Development Workflow
 
 > One `dev` container runs Node 24, npm, Forge CLI 14.2.0, Vite, and the Forge tunnel. Jira and Forge SQL remain hosted by Atlassian. Live Jira/tunnel verification requires your private credentials and an already-installed personal development environment.

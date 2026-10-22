@@ -2,10 +2,18 @@
 import { cellKey } from './types'
 import type { CellInput, SaveCellsResponse } from './types'
 
-export type SaveStatus = { pending: boolean; error: string | null }
+export type SaveStatus = {
+  pending: boolean
+  saving: boolean
+  unsaved: boolean
+  retryable: boolean
+  error: string | null
+}
+export const SAVED_STATUS: SaveStatus = { pending: false, saving: false, unsaved: false, retryable: false, error: null }
 
 export type SaveQueue = {
   enqueue: (inputs: CellInput[]) => void
+  whenSaved: () => Promise<void>
   retry: () => void
   onChange: (listener: (status: SaveStatus) => void) => () => void
 }
@@ -34,7 +42,13 @@ export const createSaveQueue = (
 
   const notify = () => {
     const error = [...failed.values()].at(-1) ?? null
-    const status = { pending: inFlight || pending.size > 0, error }
+    const status: SaveStatus = {
+      pending: inFlight || pending.size > 0,
+      saving: inFlight,
+      unsaved: inFlight || pending.size > 0 || failed.size > 0,
+      retryable: !inFlight && pending.size > 0,
+      error,
+    }
     for (const listener of listeners) listener(status)
   }
 
@@ -49,8 +63,14 @@ export const createSaveQueue = (
     save(batch)
       .then(
         ({ results }) => {
-          for (const result of results) {
-            const key = cellKey(result.rowIdx, result.colIdx)
+          for (const input of batch) {
+            const key = cellKey(input.rowIdx, input.colIdx)
+            const result = results.find(item => item.rowIdx === input.rowIdx && item.colIdx === input.colIdx)
+            if (!result) {
+              if (!pending.has(key)) pending.set(key, input)
+              failed.set(key, `No save acknowledgement for ${cellName(input.rowIdx, input.colIdx)}.`)
+              continue
+            }
             if (result.ok) {
               failed.delete(key)
             } else {
@@ -59,7 +79,7 @@ export const createSaveQueue = (
               failed.set(key, `${name}: ${result.error}`)
             }
           }
-          return true
+          return batch.every(input => results.some(result => result.rowIdx === input.rowIdx && result.colIdx === input.colIdx))
         },
         (err: unknown) => {
           // put the batch back, unless the cell was edited again meanwhile
@@ -87,6 +107,15 @@ export const createSaveQueue = (
       }
       if (inputs.length > 0) flush()
     },
+    whenSaved: () => new Promise<void>((resolve, reject) => {
+      const check = () => {
+        if (inFlight) return
+        if (failed.size) { listeners.delete(check); reject(new Error('Save changes successfully before refreshing.')); return }
+        if (pending.size === 0) { listeners.delete(check); resolve() }
+      }
+      listeners.add(check)
+      check()
+    }),
     retry: flush,
     onChange: (listener) => {
       listeners.add(listener)

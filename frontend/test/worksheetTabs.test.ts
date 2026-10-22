@@ -93,7 +93,7 @@ function update(next: Partial<typeof props>) {
   act(() => renderer.update(createElement(WorksheetTabs, props)))
 }
 
-test('Enter finishes inline rename without focusing the tab and showing a new focus outline', () => {
+test('Enter finishes inline rename once and restores keyboard focus to the tab', () => {
   props.onCommitRename = vi.fn(() => null)
   open()
   const startEditing = () => act(() => {
@@ -107,7 +107,7 @@ test('Enter finishes inline rename without focusing the tab and showing a new fo
   act(() => input.onBlur())
   expect(props.onCommitRename).toHaveBeenCalledExactlyOnceWith('0', 'Planning')
   expect(renderer.root.findAllByType('input')).toHaveLength(0)
-  expect(focusTab).not.toHaveBeenCalled()
+  expect(focusTab).toHaveBeenCalledWith({ preventScroll: true })
 
   // Escape retains the existing keyboard focus restoration when cancelling.
   startEditing()

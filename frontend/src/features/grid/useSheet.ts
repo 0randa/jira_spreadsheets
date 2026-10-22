@@ -6,10 +6,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { saveCells } from '@/api/cells'
 import { getSheet } from '@/api/sheets'
 import { cellsToGrid, changesToInputs } from './grid'
-import { createSaveQueue } from './saveQueue'
+import { createSaveQueue, SAVED_STATUS } from './saveQueue'
 import type { SaveQueue } from './saveQueue'
-import { cellKey } from './types'
-import type { CellInput, JqlValue } from './types'
+import { createCellState } from './cellState'
+import type { CellState } from './cellState'
+import type { CellInput } from './types'
 
 type LoadState =
   | { state: 'loading' }
@@ -24,22 +25,27 @@ type LoadState =
 export const useSheet = () => {
   const [load, setLoad] = useState<LoadState>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
-  const [saveError, setSaveError] = useState<string | null>(null)
-  const jqlRef = useRef(new Map<string, JqlValue>())
+  const [saveStatus, setSaveStatus] = useState(SAVED_STATUS)
+  const [cells, setCells] = useState<CellState | null>(null)
+  const cellsRef = useRef<CellState | null>(null)
   const queueRef = useRef<SaveQueue | null>(null)
 
   useEffect(() => {
     // strict mode runs this twice in dev, so ignore the stale one
     let cancelled = false
     let unsubscribe = () => {}
+    let session: CellState | null = null
 
     getSheet().then(
       ({ sheet, cells }) => {
         if (cancelled) return
         const { data, jql } = cellsToGrid(cells)
         const queue = createSaveQueue((inputs) => saveCells(sheet.id, inputs))
-        unsubscribe = queue.onChange((status) => setSaveError(status.error))
-        jqlRef.current = jql
+        unsubscribe = queue.onChange(setSaveStatus)
+        session = createCellState(data, jql, queue)
+        cellsRef.current = session
+        setCells(session)
+        setSaveStatus(SAVED_STATUS)
         queueRef.current = queue
         setLoad({ state: 'ready', grid: data, sheet })
       },
@@ -53,6 +59,8 @@ export const useSheet = () => {
     return () => {
       cancelled = true
       unsubscribe()
+      session?.dispose()
+      if (cellsRef.current === session) cellsRef.current = null
     }
   }, [attempt])
 
@@ -65,12 +73,9 @@ export const useSheet = () => {
 
   // Explicit query writes and user edits share the same ordered save queue.
   const enqueue = useCallback((inputs: CellInput[]) => {
-    for (const input of inputs) {
-      const key = cellKey(input.rowIdx, input.colIdx)
-      if (input.kind === 'jql') jqlRef.current.set(key, input.value)
-      else jqlRef.current.delete(key)
-    }
-    queueRef.current?.enqueue(inputs)
+    cellsRef.current?.apply(inputs.map(input => ({
+      input, display: input.kind === 'jql' ? `JQL: ${input.value.jql}` : input.value ?? '',
+    })))
   }, [])
 
   const onAfterChange = useCallback(
@@ -82,7 +87,9 @@ export const useSheet = () => {
 
   return {
     load,
-    saveError,
+    cells,
+    saveError: saveStatus.error,
+    saveStatus,
     retryLoad,
     retrySave,
     enqueue,

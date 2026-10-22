@@ -12,6 +12,7 @@ import { saveCells } from '@/api/cells'
 import { refreshSheet } from '@/api/sync'
 import { runQuery } from '@/api/queries'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse } from '../../shared/api'
+import type { CellState } from '@/features/grid/cellState'
 import type { SpreadsheetGridHandle } from '@/features/grid/types'
 
 vi.mock('@/api/sheets', () => ({ getSheet: vi.fn() }))
@@ -69,6 +70,12 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       grid.mounted()
       return () => { grid.unmounted() }
     }, [])
+    const cells = props.cells as CellState | null
+    useEffect(() => cells?.attach({
+      write: (values, source) => values.forEach(({ input, display }) => grid.write(
+        { rowIdx: input.rowIdx, colIdx: input.colIdx }, display, source === 'refresh' ? 'refresh' : 'jql-result')),
+      record: () => {},
+    }), [cells])
     useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, writeCell: grid.write }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),
@@ -180,6 +187,10 @@ test('a query completing under the chooser still writes and saves to the origina
 })
 
 test('refresh completes under the chooser without reloading the sheet', async () => {
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
+    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: '', metric: 'count' },
+    isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+  }] })
   const root = await openWorkbook()
   const request = deferred<Awaited<ReturnType<typeof refreshSheet>>>()
   vi.mocked(refreshSheet).mockReturnValueOnce(request.promise)
@@ -192,7 +203,7 @@ test('refresh completes under the chooser without reloading the sheet', async ()
   await act(async () => { request.resolve({ results: [{ cell: 'A1', ok: true, count: 7 }] }) })
   act(() => button('Delivery summary').props.onClick())
   expect(button('Refresh').props.disabled).toBe(false)
-  expect(grid.write).toHaveBeenCalledWith({ rowIdx: 0, colIdx: 0 }, 7, 'refresh')
+  expect(grid.write).toHaveBeenCalledWith({ rowIdx: 0, colIdx: 0 }, '7', 'refresh')
   expect(getSheet).toHaveBeenCalledOnce()
   expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
 })
