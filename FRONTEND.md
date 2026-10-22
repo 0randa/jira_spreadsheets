@@ -1,10 +1,31 @@
 # Frontend guide
 
-The frontend is a React 18 + TypeScript application built with Vite and embedded in Jira through Forge Custom UI. Connected mode displays one project sheet: a fixed 200 × 26 Handsontable grid, a toolbar, a Basic/raw JQL filter popup, and a bottom worksheet bar. A development-only preview supports multiple editable Blank Grids in memory for UI refinement. Atlaskit supplies controls such as buttons, selects, modals and popups.
+Jira Project Spreadsheets is a React + TypeScript application embedded in Jira through Atlassian Forge Custom UI. It uses Handsontable for spreadsheet interactions and Atlaskit for standard UI controls.
 
-Connected mode loads saved cells, saves user edits, inserts Jira issue counts into selected cells, and refreshes saved queries automatically after loading or when Refresh is clicked. Its worksheet bar shows the existing saved sheet and an Add button; all four creation options remain placeholders. Preview mode implements local Blank Grid creation, switching, renaming and deletion without Forge data calls. Spreadsheet calculations, persistent multi-sheet management and import/export are not implemented.
+Backend implementation details are in [BACKEND.md](BACKEND.md). Setup, commands, validation, Docker, Git, and deployment workflows are in [README.md](README.md).
 
-Sections 1–8 describe the implemented frontend. Section 9 records planned MVP behaviour; [Appendix A](#appendix-a-future-architecture-direction) gives the flexible longer-term folder structure. Backend details are in [BACKEND.md](BACKEND.md). Setup, command references, validation, Docker, Git, and deployment workflows live in [README.md](README.md).
+## Document sections and change policy
+
+All sections are living documents, but each has a distinct purpose and reason to change.
+
+| Section | Purpose | When to update |
+|---|---|---|
+| Project overview | What the application is | When fundamental project information changes |
+| Current development status | What is implemented and unfinished | As development progresses |
+| Sections 1–8 | Current architecture, code structure and development guidance | When meaningful implementation changes occur |
+| Section 9: Target MVP behaviour | What the finished application should do | When the team agrees on changes to intended behaviour |
+| Appendix A: Future architecture | Proposed frontend structure | When architectural decisions change |
+
+**General rule:** Update only the sections materially affected by the task. Keep documentation focused on architecture, developer guidance, current status and agreed behaviour. Do not record routine code changes, minor UI adjustments or debugging history.
+
+## Current development status (living)
+
+Keep temporary implementation details here rather than in the project introduction. Update or remove them as the relevant work is completed.
+
+- **Connected mode:** One saved 200 × 26 Blank Grid with editing, Basic/raw Count JQL, saved cells, and on-open/manual refresh. Multi-sheet creation and persistence are not yet integrated.
+- **Development preview:** Multiple editable Blank Grids support local creation, selection, renaming and confirmed deletion; their data stays in memory and resets on reload. Preview does not call Forge data resolvers.
+- **Other creation options:** From Jira, Sprint Capacity Planning and Import CSV are not yet implemented as working worksheets. Export and formula calculation are also unfinished.
+- **Current code and limitations:** Sections 1–8 document actual structure, behaviour and known gaps. **Section 9 describes the intended completed MVP**, regardless of what preview mode currently supports.
 
 ## 1. Finding the code
 
@@ -280,9 +301,9 @@ Dialog tests cover the tab-specific Save action; hook tests include project-wide
 - Pending saves live in memory; leaving or reloading the page can lose unfinished work.
 - The build can warn about the large Handsontable-containing bundle. The warning is not suppressed.
 
-## 9. Target multi-sheet workspace behaviour (MVP, not yet implemented)
+## 9. Target MVP multi-sheet behaviour (living)
 
-**Target integrated behaviour, not a claim of backend completion.** Connected mode has one real saved Blank Grid and a presentation-only chooser/tab bar. The development preview implements the local creation, navigation, rename and deletion interactions for Blank Grids described above; reload persistence, async saves, Jira results and notifications remain unimplemented for multiple sheets. The table below remains the intended integrated experience. The four creation options are **Blank Grid**, **From Jira**, **Sprint Capacity Planning**, and **Import CSV**.
+**Current target behaviour for the completed MVP, not a record of what is currently implemented.** The four creation options are **Blank Grid**, **From Jira**, **Sprint Capacity Planning**, and **Import CSV**. This section may evolve as frontend and backend integration decisions are made.
 
 | Scenario | Expected behaviour |
 |---|---|
@@ -295,11 +316,12 @@ Dialog tests cover the tab-specific Save action; hook tests include project-wide
 | Click Back from Add Sheet | Return to the previously active worksheet without creating anything. |
 | Click Back from a creation configuration screen | Return to the four creation options. |
 | Cancel or fail worksheet creation | Preserve all existing worksheets and data; do not add a tab. Show an error for failure. |
-| Create an additional worksheet successfully | Add its tab and automatically activate the new worksheet. |
+| Create an additional worksheet successfully | Append its tab at the end of the existing tab order and automatically activate it. |
+| Reorder worksheet tabs | Not supported in the MVP. Tabs stay in their saved order; drag-and-drop reordering is out of scope. |
 | Rename a worksheet | Update and persist the worksheet name and tab label. |
 | Click Delete on any worksheet (including an empty one) | Display a confirmation dialog stating that deletion is permanent and cannot be undone. |
 | Cancel worksheet deletion | Close the confirmation dialog without changing data or tabs. |
-| Confirm worksheet deletion | Delete only that worksheet and its associated saved data, after handling pending saves. |
+| Confirm worksheet deletion | Delete only that worksheet and its associated saved data, after handling pending saves. Preserve the relative order of all remaining tabs. |
 | Delete an inactive worksheet | Keep the current active worksheet open. |
 | Delete the active worksheet, with other worksheets remaining | Open the tab immediately to the right; if none exists, open the tab to the left. |
 | Delete the active worksheet, with no other worksheets remaining | Display the four worksheet creation options. No worksheet tabs remain. |
@@ -318,9 +340,7 @@ Dialog tests cover the tab-specific Save action; hook tests include project-wide
 | Reload Jira | Restore all persisted worksheets and open the first worksheet in saved tab order. |
 | Jira data changes while a worksheet is closed | Store the updated Jira-derived data and show an updated-since-last-visit notification when the relevant user returns, per approved Strategy A. |
 
-**Scope:** Persistent worksheet management, backend save/query coordination across sheets, supported templates and import, and Strategy A realtime/return notifications require later implementation work. Local Blank Grid management exists only in the development preview; this table does not assert the integrated behaviours are already built.
-
-Update this guide when an implemented change materially affects how the frontend is understood; routine internal changes do not require documentation edits. Keep planned behaviour and architecture clearly labelled, and update the architectural guidance when responsibilities or boundaries change.
+**Change policy:** This is a living target-behaviour table. Update it when the team agrees to refine a user-visible requirement or integration behaviour; do not automatically rewrite it to match unfinished code or temporary preview limitations.
 
 ## Appendix A. Future architecture direction
 
