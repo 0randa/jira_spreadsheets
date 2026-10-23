@@ -9,9 +9,9 @@
 }
 
 /* Atlaskit owns the modal surface, header, footer and blanket. */
-/* Stable, modal-scoped selectors also survive CSS-module hot updates in Forge.
+/* Both dialogs use this class so the module is retained in production builds.
    Initial focus announces the message; interactive controls retain ADS focus rings. */
-:global([data-testid="worksheet-rename-conflict"] #worksheet-rename-error:focus) {
+.message:focus {
   outline: none;
 }
 

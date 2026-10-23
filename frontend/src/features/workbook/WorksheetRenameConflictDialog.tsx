@@ -4,7 +4,7 @@ import Button from '@atlaskit/button/default/button'
 import IconButton from '@atlaskit/button/icon/button'
 import { CrossIcon } from './icons'
 import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
-import './WorksheetDialogs.module.css'
+import styles from './WorksheetDialogs.module.css'
 
 type Props = {
   message: string
@@ -26,7 +26,7 @@ export function WorksheetRenameConflictDialog({ message, onClose, returnFocusRef
         <IconButton appearance="subtle" icon={CrossIcon} label="Close rename conflict" onClick={close} />
       </ModalHeader>
       <ModalBody>
-        <p ref={messageRef} tabIndex={-1} id="worksheet-rename-error"
+        <p ref={messageRef} className={styles.message} tabIndex={-1} id="worksheet-rename-error"
           onKeyDown={event => {
             if (event.key === 'Enter') { event.preventDefault(); close() }
           }}>{message}</p>

@@ -4,7 +4,7 @@ import Button from '@atlaskit/button/default/button'
 import IconButton from '@atlaskit/button/icon/button'
 import { CrossIcon } from './icons'
 import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
-import './WorksheetDialogs.module.css'
+import styles from './WorksheetDialogs.module.css'
 
 type Props = {
   sheet: { id: string; name: string }
@@ -28,7 +28,7 @@ export function WorksheetActionsDialog({ sheet, onClose, onDelete, returnFocusRe
         <ModalTitle appearance="danger">Delete {sheet.name}?</ModalTitle>
         <IconButton appearance="subtle" icon={CrossIcon} label="Close delete confirmation" onClick={close} isDisabled={isPending} />
       </ModalHeader>
-      <ModalBody><p>Are you sure you want to delete this sheet?</p>
+      <ModalBody><p className={styles.message}>Are you sure you want to delete this sheet?</p>
         <p>This permanently deletes the sheet and its data and cannot be undone.</p>
         {error && <p role="alert">{error}</p>}
       </ModalBody>
