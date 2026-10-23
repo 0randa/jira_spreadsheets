@@ -1044,10 +1044,10 @@ Use only if the tutor must reproduce their own Forge installation.
 - Jason Widjaja
 - Andy Ruan
 - Arshia John
-- Unaiza Hubab
 - Guangsi Zeng
+- Unaiza Hubab
 - Regan Benedetti
 
 # 10. License
 
-TODO.
+MIT License

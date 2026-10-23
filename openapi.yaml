@@ -331,6 +331,33 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /getFilterOptions:
+    post:
+      tags: [Jira]
+      operationId: getFilterOptions
+      summary: Look up choices for a Basic query field
+      description: |
+        Uses trusted Forge project context and calls Jira as the viewing user.
+        Never supply a project or user identity in the payload. Search text is
+        used for assignee, reporter and parent choices. This lookup does not
+        execute or save a worksheet query. Jira errors, including consent
+        requirements, propagate as failed invokes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetFilterOptionsRequest"
+      responses:
+        "200":
+          description: Available choices, possibly an empty list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetFilterOptionsResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
   /refreshSheet:
     post:
       tags: [Refresh]
@@ -525,6 +552,40 @@ components:
               type: string
               nullable: true
               enum: [null]
+
+    GetFilterOptionsRequest:
+      type: object
+      required: [field]
+      properties:
+        field:
+          type: string
+          enum: [parent, assignee, status, type, labels, priority, reporter, component, fixVersion]
+        query:
+          type: string
+          description: Optional search text for assignee, reporter and parent choices
+
+    GetFilterOptionsResponse:
+      type: object
+      required: [options]
+      properties:
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/FilterOption"
+
+    FilterOption:
+      type: object
+      required: [value, label]
+      properties:
+        value:
+          type: string
+          description: JQL value, such as a status name, account ID or issue key
+        label:
+          type: string
+          description: Display label
+        category:
+          type: string
+          description: Optional Jira status category key (new, indeterminate, done)
 
     SheetMutationError:
       type: object

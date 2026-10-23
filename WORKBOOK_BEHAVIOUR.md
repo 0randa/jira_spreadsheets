@@ -1,359 +1,846 @@
 # Workbook behaviour and implementation status
 
-This living document owns workbook behaviour, feature-specific interactions and current frontend/backend implementation status. Shared frontend architecture and development guidance belong in [FRONTEND.md](FRONTEND.md). Each numbered subsection states the **target behaviour**; its two bullets describe the **current frontend and backend**, each with **Status**, **How** (the implementation path, or “Not implemented yet”) and **Why**. Unimplemented approaches are explicitly labelled as target/proposed rationale, not completed work.
-
-**How to read each frontend/backend entry:**
-
-- **Status:** Is the functionality implemented?
-- **How:** How does the code implement it? Identify the existing implementation, or state “Not implemented yet”.
-- **Why:** Why was the approach described in **How** chosen? Explain the problem it solves or the tradeoff behind that implementation, rather than simply why the feature is useful. If no implementation exists, state “Not implemented yet” or explicitly label any proposed rationale.
-
-**Status meanings:**
-- **✅ Implemented** means the described frontend or backend capability exists; it does not imply end-to-end integration or verification inside Jira or on hosted Forge SQL.
-- **❌ Not implemented** includes UI placeholders: controls without backend integration do not count as an implemented workflow.
-- **❌ Not fully implemented** means some functionality exists but the described capability remains incomplete.
-- **✅ No backend work required** means the action is frontend-only, not that a backend operation exists. Details beside each status explain the remaining gaps.
-
-**Current integration boundary:** Saved Blank Grid listing, creation, loading, switching, saves and Count query/refresh use explicit worksheet IDs. One active grid uses retained per-sheet sessions. Persisted rename/delete use typed errors and pending-save coordination; the other three creation workflows remain placeholders. Development and deployment use the same backend-connected frontend. Deployed-build integration, full-workspace visual parity, concurrent hosted creation, hosted partial-failure recovery and cross-browser races remain unverified in Jira. Each installation must complete its database prerequisites; see [BACKEND.md](BACKEND.md).
-
-**References and ownership:**
-- [FRONTEND.md](FRONTEND.md) describes shared frontend structure, implementation boundaries and verification guidance
-- [BACKEND.md](BACKEND.md) describes SQL and backend details
-- [shared/api.ts](shared/api.ts) owns request/response contracts
-
-**Unresolved import scope:** The existing UI and former section 9 name **Import CSV**; the target presenter workflows name **Import Excel** (and call Blank Grid **Blank Workbook**). Keep this distinction explicit until the team resolves import scope. The immediate integration milestone remains saved Blank Grids; the other three creation workflows are deferred.
-
-**Change policy:** Update implementation descriptions/statuses when code changes. Change target behaviour only when the team agrees a requirement change; do not rewrite it to match unfinished code. Preserve meaningful failure and concurrency requirements. Verification limits belong beside the relevant status.
-
-
-**Page organisation:** Sections 1–5 describe the creation chooser and each worksheet page, including its toolbar behaviour. “Page” describes a user-visible view, not a separate implemented route or component. Sections 6–7 cover shared header/tab behaviour and data operations so they are not duplicated under every page. Placeholder screens are not implemented worksheet pages.
-
-## 1. Creation chooser
-
-One shared chooser has two states, determined by whether any worksheets exist. Both show the same four cards: Blank Grid, From Jira, Sprint Capacity Planning and Import CSV. Navigation within an option’s own screen is documented under that worksheet page, not here.
-
-### 1.1 No worksheets
-
-**Target:** Show the four creation cards with **no bottom tabs and no Back button**. Do not automatically create a Blank Grid. This state applies whenever the workspace is empty, including after deleting the last worksheet. Keep the shared toolbar visible; header Refresh and Export are hidden because no worksheet exists. Successful Blank Grid creation opens the first worksheet and reveals its tab. If creation fails, keep the chooser visible, show an error and do not add a tab.
-
-- **Frontend:** Connected startup shows the empty chooser only after a successful empty list response. Tabs, Back and header actions are absent. The toolbar remains visible but inert. List failure shows Retry; creation failure preserves the chooser.
-  - **Status:** ✅ Implemented — connected code; live Jira verification pending.
-  - **How:** `useWorkbook` subscribes to `workbookState`, which calls `listSheets` and distinguishes loading, error and empty states. `WorkbookShell` conditionally supplies Back and renders tabs/header actions from the returned list.
-  - **Why:** A separate list state prevents failed requests from being mistaken for an empty project; conditional navigation avoids a Back action with no worksheet destination.
-- **Backend:** `listSheets` returns an empty array for a project with no worksheets and never creates one. `createSheet` creates a Blank Grid only when explicitly requested and returns success after insertion; failures propagate to the caller.
-  - **Status:** ✅ Implemented — list/create operations exist; frontend integrated for Blank Grids; live verification pending.
-  - **How:** The `listSheets` resolver gets the trusted project context and calls `listProjectSheets`; the repository filters by `project_id`, returning `{ sheets: [] }` when empty. `createSheet` calls `addSheet`, which returns only after insertion and retries only recognised name/order conflicts. See section 2.1 for the creation implementation. Displaying the chooser/toolbar requires no additional backend operation.
-  - **Why:** A read-only list lets the frontend distinguish an empty workspace without creating unwanted data. Returning creation success only after insertion prevents a failed request from being represented as a saved tab; unrelated database errors must surface rather than be hidden by retries.
-
-### 1.2 Existing worksheets
-
-**Target:** Clicking `+` opens the same four creation cards with **existing tabs and a Back button visible**. Back returns to the previously active worksheet; clicking a tab opens that worksheet. Opening or leaving the chooser creates nothing and preserves existing data. Successful Blank Grid creation appends and activates the new worksheet. If creation fails, keep the chooser and existing tabs/data intact and show an error. Keep the shared toolbar visible; its current interaction differences are recorded below.
-
-- **Frontend:** The chooser preserves existing saved tabs and the previous worksheet. Back/tab selection returns without creating. Creation blocks repeat submissions and navigation; uncertain outcomes reload the list. The toolbar and Refresh are disabled while choosing.
-  - **Status:** ✅ Implemented for connected Blank Grids — live verification pending.
-  - **How:** `workbookState` retains `activeId` and sessions while `isChoosing` is true. `WorkbookShell` commits the editor before navigation; creation and reconciliation guards disable controls until the outcome is known. Sessions are not disposed on tab switches.
-  - **Why:** Retaining sessions makes the chooser temporary navigation without losing pending writes. Blocking creation until reconciliation prevents an automatic duplicate after a lost response.
-- **Backend:** Entering or leaving the chooser does not mutate saved worksheets. Existing list/load operations support retrieving tabs and a selected worksheet; explicit `createSheet` requests append a persisted Blank Grid. Navigation alone does not call creation.
-  - **Status:** ✅ Implemented — list/load/create operations exist; frontend integrated for Blank Grids; live verification pending. No backend mutation is required for opening the chooser or pressing Back.
-  - **How:** `listSheets` returns stable saved order; `getSheet({ sheetId })` checks project ownership and loads that sheet’s cells. `createSheet({ type: "blank" })` inserts at the end and returns metadata only after success. Its bounded retries handle name/order collisions; other failures propagate. No chooser-open or Back resolver exists or is needed.
-  - **Why:** Explicit sheet IDs keep loads associated with the selected worksheet. Separating navigation from creation avoids accidental writes when users return to an existing sheet; database-controlled append positions handle concurrent creation safely, subject to the migration and verification requirements in section 2.1.
-
-## 2. Blank Grid page
-
-### 2.1 Creating a Blank Grid
-
-**Target:** First worksheet created successfully: Open the new worksheet and display the bottom tab bar. Create an additional worksheet successfully: Append its tab at the end of the existing tab order and automatically activate it.
-
-- **Frontend:** Blank Grid invokes persisted creation once, appends the returned tab and opens it. A load failure after successful creation retains the tab and retries loading that ID.
-  - **Status:** ✅ Implemented — mocked integration verified; hosted SQL/Jira pending.
-  - **How:** `workbookState.createBlank` guards repeated calls, invokes `createSheet({ type: "blank" })`, adds the returned metadata in backend order and creates/loads its session. On an uncertain failure it reconciles with `listSheets` before permitting another attempt.
-  - **Why:** Separate creation and loading states prevent a failed load from creating an extra worksheet. Reconciliation avoids blindly replaying an uncertain mutation.
-- **Backend:** `createSheet({ type: "blank" })` claims a project-specific `Sheet N` name and inserts after the current last position. Unique name/position indexes reject collisions; each retry claims a fresh name and rereads the end, up to five attempts. Success is returned only after insertion. Name numbers may have gaps.
-  - **Status:** ✅ Implemented — requires the `v3_008` unique-position migration; simultaneous creation on hosted Forge SQL remains unverified.
-  - **How:** `addSheet` in [sheet.ts](src/services/sheet.ts) rejects non-blank types, claims `projects.next_sheet_number` through a conditional update in [sheets.ts](src/repositories/sheets.ts), reads the current last order and inserts a UUID-backed sheet at `last.order + 1` (or 0). The unique name/order indexes reject collisions; a retry repeats the claim and order lookup.
-  - **Why:** Concurrent requests can read the same last position. Database uniqueness arbitrates competing inserts; rereading on retry appends after intervening creations. Bounded retries surface contention instead of looping indefinitely. See BACKEND.md for duplicate-position preflight before running the migration.
-
-### 2.2 Blank Grid worksheet behaviour
-
-**Target:** Open Blank Grid: Shared editable grid and cell-level Jira Query, including Metric when that control is implemented.
-
-- **Frontend:** Blank Grid reuses Handsontable, the toolbar and Basic/raw cell-level Count queries. The Metric dropdown and other missing spreadsheet features remain unfinished.
-  - **Status:** ❌ Not fully implemented — connected Blank Grid editing/Count works; additional metrics remain pending.
-  - **How:** `WorkbookShell` renders only the active grid using a retained session from `workbookState`; `useSheet` adapts that session to grid changes and status controls. Existing query/refresh hooks use its retained controllers.
-  - **Why:** The session outlives the grid instance, allowing the existing UI to be reused without losing worksheet-specific state.
-- **Backend:** The creation contract accepts only `type: "blank"`; loading, manual/JQL saves and Count query execution exist.
-  - **Status:** ❌ Not fully implemented — Blank Grid backend operations exist; other metrics and formula saving are not implemented.
-  - **How:** [sheet.ts](src/resolvers/sheet.ts) exposes create/load/save operations backed by [sheet.ts](src/services/sheet.ts); `runCountQuery` in [query.ts](src/services/query.ts) supplies scoped Count results. Other metrics and formula writes are not implemented yet.
-  - **Why:** The minimum persisted worksheet type can use the existing cell model without inventing results for unfinished features.
-
-### 2.3 Blank Grid toolbar behaviour
-
-**Target:** Use the shared editing toolbar with cell-level Basic/raw Jira Query and a Metric control when implemented. Keep header Refresh/Export distinct from the editing toolbar.
-
-- **Frontend:** The toolbar displays Copy, Paste, Bold, Italic, font size, font colour, Filter and Sum. These visible controls are not all functional: formatting/clipboard buttons have no action handlers, font size only logs a selection, and Sum opens placeholder content. Filter uses the active worksheet’s cell query callbacks.
-  - **Status:** ❌ Not fully implemented — toolbar UI and existing Count query handling exist; editing actions and Metric remain unfinished; connected sessions are integrated.
-  - **How:** [SpreadsheetToolbar.tsx](frontend/src/features/toolbar/SpreadsheetToolbar.tsx) composes Atlaskit controls and accepts `queryControl`. `WorkbookShell` injects `CellQueryDialog` with callbacks from `useCellQuery`. Grid-native editing/clipboard behaviour is separate from these unimplemented toolbar buttons. Filter opens Basic. Save appears only on Basic and permits empty criteria to count the current project's issues; raw JQL uses Run query, trims input and rejects empty text. The modes are not synchronised. Cancel closes the popup without reverting Basic selections; closing it or leaving raw JQL loses unsaved raw text. Opening the popup does not restore the selected cell's saved query. Saved filters is disabled. Basic/JQL use linked tab panels and one tab stop, with Left/Right/Home/End navigation. Escape/Cancel restore Filter focus; outside clicks retain their destination focus.
-  - **Why:** An injected query control allows the same toolbar presentation to be reused while its enclosing worksheet owns query actions and cell state. A visible button alone does not establish an editing implementation.
-- **Backend:** Existing Count queries and manual/JQL cell saves support part of the intended toolbar workflow. There are no separate Copy/Paste/Bold/Sum resolvers.
-  - **Status:** ❌ Not fully implemented — Count and existing saves are available; other metrics and formula writes are missing.
-  - **How:** `runQuery` invokes `runCountQuery` for project-scoped counts; `saveCells` validates and saves supported cell inputs. See the shared saving/query section for execution and persistence details. Missing toolbar operations are not implemented yet.
-  - **Why:** Jira execution and persistence remain behind validated backend operations, while local editing controls belong to the frontend; missing operations must not be inferred from toolbar appearance.
-
-## 3. From Jira page
-
-### 3.1 From Jira worksheet behaviour
-
-**Target:** Open From Jira worksheet: Jira-owned fields are read-only; custom columns are editable; a sheet-level Jira filter is available without a Metric dropdown.
-
-- **Frontend:** The From Jira card opens Not yet available with Back; it does not create a table.
-  - **Status:** ❌ Not implemented — placeholder only.
-  - **How:** Not implemented yet — the card only opens the shared Not yet available state.
-  - **Why:** Target rationale: read-only Jira-owned fields and separate editable custom columns make ownership clear; a sheet filter differs from a cell aggregate query.
-- **Backend:** No From Jira worksheet creation workflow exists. The current creation contract supports only Blank Grid.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet — no From Jira worksheet creation or issue-table persistence workflow exists.
-  - **Why:** Proposed rationale: this sheet type needs Jira row ownership and custom-data preservation rules; the existing Count query endpoint is not a full issue-table implementation.
-
-### 3.2 From Jira toolbar behaviour
-
-**Target:** Provide a sheet-level Jira filter without a Metric dropdown. Jira-owned fields stay read-only; editing actions must respect custom-column ownership.
-
-- **Frontend:** There is no From Jira worksheet page or sheet-level filter toolbar. Selecting the card shows the chooser’s unavailable state, not an implemented Jira-table toolbar.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet — the surrounding shared toolbar on the placeholder is not a From Jira toolbar.
-  - **Why:** Proposed rationale: a sheet-level filter changes the issue table, whereas a cell query inserts an aggregate into one cell; those actions need different controls.
-- **Backend:** No From Jira sheet-filter/update workflow exists.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet.
-  - **Why:** Proposed rationale: applying a table filter must preserve the defined ownership and custom-data rules; the existing Count endpoint cannot implement issue-row updates.
-
-## 4. Sprint Capacity Planning page
-
-### 4.1 Sprint Capacity Planning behaviour
-
-**Target:** Open Sprint Capacity Planning: Predefined Jira-derived sprint/assignee fields, manual-only Available Hours and editable custom columns; no generic Jira Query control or Metric dropdown.
-
-- **Frontend:** The Sprint Capacity Planning card opens Not yet available with Back; no planning worksheet is created.
-  - **Status:** ❌ Not implemented — placeholder only.
-  - **How:** Not implemented yet — the card only opens the shared Not yet available state.
-  - **Why:** Target rationale: a dedicated planning interface distinguishes Jira-derived fields from manually entered capacity instead of presenting generic query/metric controls.
-- **Backend:** No sprint-capacity worksheet creation workflow exists. The current creation contract supports only Blank Grid.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet — no sprint-capacity worksheet workflow exists.
-  - **Why:** Proposed rationale: sprint-derived data and editable capacity have different ownership rules that cannot be supplied by creating an ordinary blank sheet alone.
-
-### 4.2 Sprint Capacity Planning toolbar behaviour
-
-**Target:** Do not expose a generic Jira Query or Metric control on the planning worksheet. Editing controls must respect Jira-derived fields and the manual-only Available Hours/custom columns.
-
-- **Frontend:** No planning worksheet toolbar is implemented. The placeholder is still part of the chooser and does not establish sprint-specific control availability.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet.
-  - **Why:** Proposed rationale: the worksheet’s sprint configuration owns its Jira-derived data; a generic cell-query control would not represent that workflow.
-- **Backend:** No sprint-specific toolbar/data-update workflow exists.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet.
-  - **Why:** Proposed rationale: sprint-derived values and manual capacity require distinct update rules rather than a generic aggregate write.
-
-## 5. Import page — CSV / Excel scope unresolved
-
-### 5.1 Import worksheet behaviour — format unresolved
-
-**Target:** Open Import CSV worksheet: Independent editable grid; cell-level Jira Query and Metric when implemented. CSV contains values, not Excel formatting.
-
-- **Frontend:** The card is currently labelled Import CSV and opens Not yet available with Back. No import parser or imported worksheet is created.
-  - **Status:** ❌ Not implemented — placeholder only.
-  - **How:** Not implemented yet — the card only opens the shared Not yet available state; there is no import parser.
-  - **Why:** Target rationale: imported values should become an independent editable sheet. CSV versus Excel scope must be resolved before implementation, not silently decided by the card label.
-- **Backend:** No import creation workflow is implemented; `createSheet` accepts only Blank Grid.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet — no import workflow exists.
-  - **Why:** Proposed rationale: imported content needs a defined format and validated persistence path. The target presenter workflows specify Import Excel, while the moved section 9 requirement specifies CSV.
-
-### 5.2 Import worksheet toolbar behaviour
-
-**Target:** For the existing CSV target, use the shared editable-grid toolbar with cell-level Jira Query and Metric when implemented. Import format remains unresolved; no Excel formatting support is implied.
-
-- **Frontend:** There is no imported worksheet toolbar. The Import CSV card opens a placeholder; the surrounding chooser toolbar is not evidence of a working imported grid.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet.
-  - **Why:** Proposed rationale: an imported editable worksheet should reuse the ordinary grid controls rather than have a duplicate editing implementation.
-- **Backend:** No import-specific creation/persistence path exists to connect to the shared editing/query operations.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet.
-  - **Why:** Proposed rationale: import needs validated worksheet data before the existing sheet-specific editing and query operations can be used.
-
-## 6. Shared workspace, header and tabs
-
-### 6.1 Reopening and reloading a project
-
-**Target:** Reopen project with one worksheet: Automatically open the existing worksheet. Reopen project with multiple worksheets: Open the first worksheet by saved `sheet_order` (ascending). Reload Jira: Restore all persisted worksheets and open the first worksheet in saved tab order.
-
-- **Frontend:** Startup loads saved tabs and opens the first in backend order; reload rebuilds sessions from saved data. A failed list/load has its own Retry state and does not create a sheet.
-  - **Status:** ✅ Implemented — mocked integration verified; Jira pending.
-  - **How:** `workbookState.start` lists tabs and selects the first metadata entry. `getSheet(sheetId)` creates its session; load responses never change later tab selections. Retry loading addresses the same ID.
-  - **Why:** Separate listing/loading makes the startup choice explicit and keeps errors distinct from an empty workspace.
-- **Backend:** `listSheets` returns metadata in `sheet_order, created_at, id` order. `getSheet({ sheetId })` checks project ownership and returns the requested metadata and saved cells without creating a sheet.
-  - **Status:** ✅ Implemented — list/load APIs exist; connected callers now pass explicit worksheet IDs; live verification pending.
-  - **How:** [sheets.ts](src/repositories/sheets.ts) sorts by `sheet_order, created_at, id`. `loadSheet` in [sheet.ts](src/services/sheet.ts) calls `findProjectSheet`, loads cells by sheet ID and converts stored rows with `rowToCell`; missing and wrong-project sheets both return “Sheet not found.”.
-  - **Why:** Stable sorting makes reopening predictable. Explicit IDs and ownership checks prevent silently loading the wrong sheet or another project’s data.
-
-### 6.2 Shared header actions
-
-**Target:** Keep the Spreadsheets heading and logo in the shared header, with Refresh and Export on the right when a worksheet exists. These are header actions, separate from the page’s editing toolbar; unfinished actions must remain identified as such.
-
-- **Frontend:** Refresh and Export render only when `hasWorksheet` is true. Refresh disables during a refresh, while the chooser is open, or when worksheet work is blocked. Export is currently a visible icon button without a handler.
-  - **Status:** ❌ Not fully implemented — shared header UI exists; connected refresh is integrated; Export remains pending.
-  - **How:** [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx) receives worksheet availability and refresh callbacks/state from its shell. It displays “Refreshing...” while pending and renders Export without an `onClick` callback.
-  - **Why:** Keeping shell-owned actions separate from cell editing avoids duplicating the header per worksheet type. Availability comes from the shell that knows which worksheet is open.
-- **Backend:** The explicit-sheet refresh endpoint exists. The current Export button performs no operation and sends no request.
-  - **Status:** ❌ Not fully implemented — refresh support exists; the Export workflow is not implemented.
-  - **How:** `refreshSheet({ sheetId })` loads that worksheet’s saved JQL definitions and returns query results; the frontend wrapper passes the selected sheet ID. No export operation is wired to the button.
-  - **Why:** Refresh must target a specific saved worksheet. The placeholder Export button does not justify inventing an export API or claiming a download occurred.
-
-### 6.3 Selecting worksheets and navigating tabs
-
-**Target:** Click another worksheet tab: Switch to the selected worksheet and display its content and worksheet-specific toolbar. Reorder worksheet tabs: Not supported in the MVP. Tabs stay in their saved order; drag-and-drop reordering is out of scope.
-
-- **Frontend:** Connected tabs select saved worksheets and retain their sessions. Fixed arrows scroll without selecting; the count follows saved metadata. Only the active grid mounts. Creating disables tab selection until completion. No reorder control exists.
-  - **Status:** ✅ Implemented for saved Blank Grids — other worksheet types remain unavailable.
-  - **How:** `WorkbookShell` commits the editor before `workbookState.select(id)`. The owner loads an unopened session or reuses one, while the grid is keyed by worksheet ID. `WorksheetTabs` continues to manage strip scrolling independently.
-  - **Why:** Keeping data ownership outside the mounted grid preserves pending work and keeps scroll gestures separate from worksheet selection.
-- **Backend:** Scrolling makes no request. `getSheet({ sheetId })` supports explicit loading; creation assigns order and `listSheets` returns it. There is no reorder resolver.
-  - **Status:** ✅ Implemented — loading/ordering support exists; frontend integrated for Blank Grids; live verification pending. Reordering is intentionally out of scope.
-  - **How:** `getSheet` in [sheet.ts](src/resolvers/sheet.ts) validates the supplied ID and calls `loadSheet`; [sheets.ts](src/repositories/sheets.ts) provides saved order for listing. There is no request for scrolling and no reorder implementation.
-  - **Why:** Display scrolling does not alter persisted order. Backend-assigned append positions provide the required stable sequence without a reordering workflow.
-
-### 6.4 Renaming worksheets
-
-Rename/delete are persisted operations. Their local save and request safeguards do not coordinate other browsers; hosted partial-failure and cross-browser race scenarios remain unverified.
-
-**Target:** Rename a worksheet: Update and persist the worksheet name and tab label.
-
-- **Frontend:** Double-click or menu Rename opens the existing inline field. Enter/blur submits once; Escape cancels before submission, empty/unchanged input restores the name, and acknowledged renames update the tab and session metadata. Opening an inactive tab's menu does not select it; outside clicks or Escape dismiss the menu without an action.
-  - **Status:** ✅ Implemented — persisted workflow; basic rename/conflict flow passed the user-run Jira checks.
-  - **How:** `WorksheetTabs` accepts an asynchronous callback to `workbookState.rename`. Conflicts use the existing modal; OK, close or Escape returns to the attempted name for correction. Other errors retain the entry for correction/retry. After Enter, focus returns to the tab group and the next Tab reaches the name button; Escape restores the name button. Lost responses reconcile metadata before another mutation, without replacing cell sessions.
-  - **Why:** The saved name must not be presented as changed before acknowledgement; retaining the entry avoids losing the user's attempted name.
-- **Backend:** `renameSheet` updates only metadata within the trusted project.
-  - **Status:** ✅ Implemented — basic persistence passed the user-run Jira checks; direct child-table inspection was not performed.
-  - **How:** Validate ownership and a trimmed 1–255 character name, check case-insensitive duplicates, update the name and return its saved summary. Return typed failures, including database unique-name collisions.
-  - **Why:** Server validation prevents bypassing UI checks. The unique index arbitrates database conflicts; the preliminary case-insensitive check is not a distributed lock and index collation still governs concurrent uniqueness.
-
-### 6.5 Confirming or cancelling deletion
-
-**Target:** Click Delete on any worksheet (including an empty one): Display a confirmation dialog stating that deletion is permanent and cannot be undone. Cancel worksheet deletion: Close the confirmation dialog without changing data or tabs.
-
-- **Frontend:** Delete opens the existing Atlaskit confirmation naming the target and warning that deletion is permanent. Cancel, close or Escape before submission preserves all data and selection.
-  - **Status:** ✅ Implemented — persisted workflow; cancellation and confirmation passed the user-run Jira checks.
-  - **How:** `WorkbookShell` retains the target ID and renders `WorksheetActionsDialog`. Confirmation starts the asynchronous operation; pending state disables repeated submission and dismissal. Failures keep the dialog open with an error.
-  - **Why:** Opening a menu must not delete data or change the active worksheet, and network failures must remain visible.
-- **Backend:** Opening or cancelling the prompt makes no mutation request.
-  - **Status:** ✅ No backend work required for the prompt.
-  - **How:** Only confirmed deletion calls `deleteSheet`.
-  - **Why:** Confirmation is a frontend interaction preceding the destructive action.
-
-### 6.6 Deleting a worksheet and choosing the next tab
-
-**Target:** Confirm worksheet deletion: Delete only that worksheet and its associated saved data, after handling pending saves. Preserve the relative order of all remaining tabs. Delete an inactive worksheet: Keep the current active worksheet open. Delete the active worksheet, with other worksheets remaining: Open the tab immediately to the right; if none exists, open the tab to the left. Delete the active worksheet, with no other worksheets remaining: Display the four worksheet creation options. No worksheet tabs remain.
-
-- **Frontend:** Confirmed success removes only the targeted tab/session. Inactive deletion preserves selection; active deletion selects right, then left, otherwise the empty chooser.
-  - **Status:** ✅ Implemented — basic deletion/reload passed the user-run Jira checks; neighbour and final-sheet selection are covered by automated tests.
-  - **How:** `workbookState.delete` disposes the target's controllers/subscriptions and removes its session only after server acknowledgement or successful reconciliation proving it absent. Remaining order and cell sessions are retained.
-  - **Why:** Removing the UI before confirming deletion would conceal failures; preserving sessions avoids losing unrelated pending work.
-- **Backend:** Delete checks ownership and removes dependent rows before the worksheet row.
-  - **Status:** ✅ Implemented — basic persistence passed the user-run Jira checks; direct child-table inspection was not performed.
-  - **How:** Delete `jira_row_inputs`, `jira_rows`, `sheet_user_state`, `cells`, then `sheets`, with worksheet/project predicates. Preserve project numbering and other tab positions.
-  - **Why:** Forge SQL has no cascading deletes. Parent-last cleanup retains an ownership anchor for retry after a partial failure.
-
-### 6.7 Deletion failures and outstanding saves
-
-**Target:** Worksheet deletion fails: Keep the tab visible and show an actionable error/retry option. Delete a worksheet with pending saves: Wait for the outstanding saves or require the user to resolve save failures; never silently discard unsaved edits.
-
-- **Frontend:** Wait for pending saves; failed saves block deletion and preserve correction/retry controls. Partial/uncertain deletion retains the tab and cached data read-only with Retry deletion.
-  - **Status:** ✅ Implemented for this workbook; cross-browser coordination remains outside the approved MVP.
-  - **How:** Commit the editor, suspend target edits, invalidate query/refresh callbacks and await the existing queue. Reconcile uncertain requests before retry; never automatically resend cached data after partial cleanup. Ignore late loads/results for disposed sessions. Creation, navigation and repeated mutations are disabled while a mutation is pending.
-  - **Why:** Outstanding work must not recreate deleted data, and a lost response must not be mistaken for success or rollback. The recovery marker is local to the current workbook lifetime.
-- **Backend:** Cleanup stops on failure and returns `DELETE_INCOMPLETE`; repeating it safely handles already-removed child rows.
-  - **Status:** ✅ Implemented with the agreed non-atomic MVP limitation; hosted verification pending.
-  - **How:** Run scoped statements sequentially, keeping the parent until all child statements succeed. Missing/cross-project targets return `NOT_FOUND` without deleting anything.
-  - **Why:** No transaction or distributed deletion lock is introduced. Another browser can race writes with cleanup; this milestone does not claim atomicity or cross-browser exclusion.
-
-### 6.8 Returning to a worksheet
-
-**Target:** Return to a previously opened worksheet: Restore its saved and pending content, with per-sheet selection where practical. Switching may reset Handsontable undo/redo history for the MVP.
-
-- **Frontend:** Connected worksheets retain values, pending edits, cell selection and operation state across switches. The selected grid remounts from that session; undo/redo may reset.
-  - **Status:** ✅ Implemented — browser and mocked backend coverage; Jira pending.
-  - **How:** `workbookState` caches sessions by ID. `cellState` updates the retained display array when detached, and `WorkbookShell` supplies that array and selection when the grid mounts again.
-  - **Why:** Retained sessions avoid reloading over pending edits, while a single mounted grid avoids multiple hidden Handsontable instances.
-- **Backend:** `getSheet({ sheetId })` returns persisted cells. Unsaved client edits, selection and undo history are not returned by this API.
-  - **Status:** ✅ Implemented for saved content; not applicable to client-only pending state and undo history.
-  - **How:** `loadSheet` in [sheet.ts](src/services/sheet.ts) verifies project ownership, calls `listCells(sheet.id)` and maps stored rows into the shared response. This returns saved values and definitions, not client pending edits or selection.
-  - **Why:** Loading saved data cannot reconstruct unacknowledged edits. The frontend retains those edits separately in its worksheet sessions.
-
-## 7. Shared saving, Jira queries and synchronisation
-
-### 7.1 Editing and saving cells
-
-**Target:**  Edits belong to their worksheet; successful writes are acknowledged and failed saves remain visible and retryable.
-
-- **Frontend:** Connected edits save through each worksheet’s own ordered queue. Manual edits, paste, cut and autofill use the same cell-state and save path. Unchanged values are skipped; blank values become `kind: 'empty'`, and other values become manual strings. Errors remain unsaved; transport failures can be retried. Inactive failures are shown by worksheet name. Editing a JQL cell replaces its query definition with manual text or clears it. Undo/redo restores and saves both the definition and displayed value; refresh adds no history entry and does not clear redo.
-  - **Status:** ✅ Implemented for supported manual/JQL inputs — formula saving remains unsupported.
-  - **How:** `workbookState` constructs a queue whose callback captures the session ID. `useSheet` forwards edits to `cellState`; queue subscriptions update retained save status. The first edit sends immediately, with one request at a time and the latest pending value retained per cell. A whole-request failure retains edits and waits for another edit or Retry before resending; per-cell rejection requires correction rather than replaying the invalid value. Failed edits remain visible without rollback, and older acknowledgements cannot mark newer edits saved. Managed edits and successful queries record complete cell state in Handsontable history. Unload warnings check every session and the active cell draft, but cannot guarantee interception of Jira parent-page navigation. No save is attempted during unload.
-  - **Why:** A fixed worksheet ID prevents a tab switch from redirecting writes. Retaining errors prevents another sheet’s successful save from hiding a failure.
-- **Backend:** `saveCells` validates project ownership and each input, writes manual values/JQL definitions or clears cells, and returns per-cell results. Formula saving is not implemented.
-  - **Status:** ❌ Not fully implemented — manual/JQL save path exists; formula persistence is not implemented.
-  - **How:** `saveCells` in [sheet.ts](src/resolvers/sheet.ts) checks payload shape and batch size. `saveSheetCells` in [sheet.ts](src/services/sheet.ts) checks ownership, validates each input, keeps the last valid input per cell position, deletes cleared cells, upserts manual values/JSON JQL definitions and touches the sheet timestamp before returning results. Database failures reject the request; formula writes are not implemented yet.
-  - **Why:** Explicit sheet IDs scope writes to the intended worksheet. Per-cell results distinguish successful writes from rejected inputs; saves are not an all-or-nothing batch.
-
-### 7.2 Switching while saving and handling inactive-sheet errors
-
-**Target:** Switch worksheets while autosaving: Pending/in-flight saves remain associated with the original `sheetId` and are not discarded. Save fails for an inactive worksheet: Retain that worksheet's error and retry state; do not show the error as belonging to another sheet.
-
-- **Frontend:** Pending/in-flight saves continue for the originating worksheet after switching. Its failures remain retained and a sheet-named Open action leads to its correction/retry controls.
-  - **Status:** ✅ Implemented — controlled delayed-request tests cover switching and retry.
-  - **How:** The workbook owns queues and their subscriptions until teardown. Grid unmount only detaches the display adapter. `WorkbookShell` reports inactive errors and `useSheet` retries the selected session’s queue.
-  - **Why:** Queue lifetime must not be tied to which grid is mounted; this keeps pending writes and errors with their worksheet.
-- **Backend:** `saveCells` receives an explicit sheet ID, checks project ownership and acknowledges individual cells. It does not own frontend tab selection or client retry state.
-  - **Status:** ✅ Implemented — sheet-specific save endpoint; frontend session integration implemented; live verification pending.
-  - **How:** `saveCells` passes the supplied `sheetId` and trusted context into `saveSheetCells` in [sheet.ts](src/services/sheet.ts); repository writes use that ID, independent of frontend tab selection.
-  - **Why:** Addressing writes by sheet ID keeps them independent of whichever tab is visible when a response arrives.
-
-### 7.3 Switching while a Jira query runs
-
-**Target:** Switch worksheets while a JQL query runs: The result remains associated with the originating worksheet and target; it must not write into the newly active worksheet.
-
-- **Frontend:** Queries capture their original worksheet and cell. Valid late results update/save that session even when inactive; newer cell revisions invalidate stale results. Basic filter state and query errors are retained per session. Changing selection does not redirect an in-flight query; changing Basic criteria invalidates its pending result.
-  - **Status:** ✅ Implemented for supported Count queries — additional metrics remain pending.
-  - **How:** `createQueryController` in `useCellQuery.ts` belongs to the session and captures a cell revision ticket before execution. It calls that session’s `finishQuery`; detached `cellState` updates its own array and queue. Basic and raw loading/error states remain separate. The returned count and query definition form one cell action; the definition is then saved through the queue. A displayed result does not mean saving has finished. The API marks counts as approximate, but the UI currently shows no approximation indicator.
-  - **Why:** Session ownership prevents a late response from following the active tab. Revision tickets protect newer edits, and separate query-mode feedback preserves the ability to supersede an outstanding raw query with Basic.
-- **Backend:** `runQuery` evaluates supported Count JQL within the trusted project scope. The caller applies the result to a cell; query execution alone does not choose or persist a worksheet cell.
-  - **Status:** ❌ Not fully implemented — scoped Count execution exists; other metrics are unfinished.
-  - **How:** `runCountQuery` in [query.ts](src/services/query.ts) calls `buildProjectScopedJql`, which groups the supplied filter under the trusted project clause, then obtains a count through the Jira client. It returns the count without writing a worksheet cell.
-  - **Why:** Backend project enforcement protects query scope, while the frontend must preserve the originating worksheet/cell identity when applying the result.
-
-### 7.4 Refreshing and switching during refresh
-
-**Target:** Switch worksheets while Jira refresh runs: Obsolete responses must not overwrite the active worksheet or its unsaved manual edits. Click Refresh Jira data: Refresh only the active Jira-connected worksheet, preserving unsaved manual edits.
-
-- **Frontend:** Refresh uses the selected worksheet ID, waits for its saves and retains pending/error state when switching. Late results affect only unchanged query cells in the originating session, never another worksheet or newer manual input. There is no periodic polling or merging of other users' edits.
-  - **Status:** ✅ Implemented — mocked integration and existing browser regressions; hosted Jira pending.
-  - **How:** `createRefreshController` captures the worksheet ID and `cellState`, starts once when that loaded session is first shown, and calls `refreshSheet(sheetId)` after `prepareRefresh`. Cell tickets gate writes even with no attached grid, and an active editor is protected. Workbook teardown invalidates pending responses. Successful cells display counts; failed cells display `#ERROR: <reason>`, and invalid cell references are skipped. Request failure shows “Refresh failed. Please try again.”; there is no success banner. Refresh writes do not enter the save queue.
-  - **Why:** Capturing the session rather than the visible grid keeps late results correctly scoped; waiting for saves avoids refreshing old query definitions.
-- **Backend:** `refreshSheet({ sheetId })` verifies project ownership, loads the requested worksheet and evaluates its saved JQL cells within that project.
-  - **Status:** ✅ Implemented — explicit-sheet refresh exists; connected frontend now passes the worksheet ID; live verification pending.
-  - **How:** `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts) calls `loadSheet`, extracts saved JQL cells and scopes each query to the project. `refreshCells` uses `Promise.allSettled` to return per-cell counts/errors while allowing designated errors such as consent failures to propagate. It does not persist refreshed counts.
-  - **Why:** Refresh uses the requested worksheet’s saved definitions rather than another sheet’s queries, and keeps project enforcement on the backend.
-
-### 7.5 Jira changes while a worksheet is closed
-
-**Target:** Jira data changes while a worksheet is closed: Store the updated Jira-derived data and show an updated-since-last-visit notification when the relevant user returns, per approved Strategy A.
-
-- **Frontend:** There is no updated-since-last-visit notification workflow. Current manual/on-open refresh code is not the planned closed-sheet notification system.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet — no updated-since-last-visit UI or client lifecycle exists.
-  - **Why:** Target rationale: returning users need to know that Jira-derived data changed while they were away.
-- **Backend:** Automatic closed-sheet synchronisation and per-user notification tracking are not implemented. The approved Strategy A document describes the target.
-  - **Status:** ❌ Not implemented.
-  - **How:** Not implemented yet — no background synchronisation or per-user last-seen tracking exists.
-  - **Why:** Proposed rationale: background updates and per-user last-seen state are needed to distinguish new changes from data a user already viewed; manual refresh alone cannot provide that behaviour.
+- Quick reference for agreed behaviour and current implementation.
+- Update implementation details when code changes. Change Behaviour only when the team agrees.
+
+## Table of contents
+
+- [Entry format](#entry-format)
+- [References](#references)
+- [1. Header](#1-header)
+  - [1.1 Shared header](#11-shared-header)
+  - [1.2 Export](#12-export)
+  - [1.3 Refresh](#13-refresh)
+  - [1.4 Synchronisation and change notifications](#14-synchronisation-and-change-notifications)
+- [2. Worksheet space](#2-worksheet-space)
+  - [2.1 Creation chooser](#21-creation-chooser)
+    - [2.1.1 No worksheets](#211-no-worksheets)
+    - [2.1.2 Existing worksheets](#212-existing-worksheets)
+  - [2.2 Blank Grid](#22-blank-grid)
+    - [2.2.1 Creating a Blank Grid](#221-creating-a-blank-grid)
+    - [2.2.2 Blank Grid toolbar](#222-blank-grid-toolbar)
+      - [2.2.2.1 Jira Query: Basic / raw JQL](#2221-jira-query-basic--raw-jql)
+    - [2.2.3 Blank Grid worksheet](#223-blank-grid-worksheet)
+  - [2.3 From Jira](#23-from-jira)
+    - [2.3.1 From Jira toolbar](#231-from-jira-toolbar)
+    - [2.3.2 From Jira worksheet](#232-from-jira-worksheet)
+  - [2.4 Sprint Capacity Planning](#24-sprint-capacity-planning)
+    - [2.4.1 Sprint Capacity Planning toolbar](#241-sprint-capacity-planning-toolbar)
+    - [2.4.2 Sprint Capacity Planning worksheet](#242-sprint-capacity-planning-worksheet)
+  - [2.5 Import CSV](#25-import-csv)
+    - [2.5.1 Imported worksheet toolbar](#251-imported-worksheet-toolbar)
+    - [2.5.2 Imported worksheet](#252-imported-worksheet)
+- [3. Worksheet tabs](#3-worksheet-tabs)
+  - [3.1 Selecting and scrolling tabs](#31-selecting-and-scrolling-tabs)
+  - [3.2 Returning to an opened worksheet](#32-returning-to-an-opened-worksheet)
+  - [3.3 Renaming worksheets](#33-renaming-worksheets)
+  - [3.4 Deleting worksheets](#34-deleting-worksheets)
+    - [3.4.1 Confirming or cancelling deletion](#341-confirming-or-cancelling-deletion)
+    - [3.4.2 Deleting and selecting the next tab](#342-deleting-and-selecting-the-next-tab)
+    - [3.4.3 Deletion failures and pending saves](#343-deletion-failures-and-pending-saves)
+- [4. Spreadsheet behaviour](#4-spreadsheet-behaviour)
+  - [4.1 Opening and reloading the workbook](#41-opening-and-reloading-the-workbook)
+  - [4.2 Editing and saving cells](#42-editing-and-saving-cells)
+  - [4.3 Switching tabs before autosave finishes](#43-switching-tabs-before-autosave-finishes)
+
+## Entry format
+
+- Behaviour: what the feature should do.
+- Status: ✅ Implemented; ❌ Partly implemented; ❌ Not implemented; ✅ Not required.
+  - Include supported scope, missing work and verification limits. Implemented does not mean fully verified.
+  - Personal development Jira checks refer to user-confirmed basic flows through the tunnel, not deployed-build verification or proof of concurrency/partial-failure handling.
+- How: concrete implementation steps, responsible code and important failure handling.
+- Justification: the problem addressed and the implementation choice. Compare alternatives when the difference matters.
+- Leave How and Justification blank when not implemented.
+- Keep bullets short without removing implementation steps, failure handling or concurrency limits.
+
+## References
+
+- [FRONTEND.md](FRONTEND.md): frontend structure, boundaries and verification guidance.
+- [BACKEND.md](BACKEND.md): backend and SQL details.
+- [shared/api.ts](shared/api.ts) and `openapi.yaml`: request/response contracts.
+
+## 1. Header
+
+### 1.1 Shared header
+
+- Behaviour:
+  - Keep the Spreadsheets heading and logo in the shared header.
+  - Show Refresh and Export on the right when a worksheet exists.
+  - Separate these from editing controls; identify unfinished actions.
+- Frontend:
+  - Status: ✅ Implemented.
+    - Shared header layout and worksheet-based visibility exist.
+  - How:
+    - [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx) receives worksheet availability from WorkbookShell.
+    - Show actions only when hasWorksheet is true.
+  - Justification:
+    - The shell knows whether a worksheet exists, so it controls header action visibility.
+    - One shared header avoids duplicating layout across worksheet types.
+- Backend:
+  - Status: ✅ Not required.
+    - Header layout needs no dedicated backend operation.
+  - How:
+    - The header uses existing workbook state to determine which actions are visible.
+  - Justification:
+    - Rendering the header is a frontend responsibility; worksheet loading already supplies its availability state.
+
+### 1.2 Export
+
+- Behaviour:
+  - Provide Export in the shared header when a worksheet exists.
+  - Export the **currently selected worksheet** only.
+  - Offer **CSV and PDF** in the MVP; do not offer XLSX.
+  - Export the worksheet's current displayed/derived data supported by the export implementation.
+
+- Frontend:
+  - Status: ❌ Not implemented.
+    - Export is a visible icon button without an `onClick` callback; no export workflow is connected.
+  - How:
+  - Justification:
+
+- Backend:
+  - Status: ❌ Not implemented.
+    - The Export button sends no request and performs no backend operation.
+  - How:
+  - Justification:
+
+### 1.3 Refresh
+
+- Behaviour:
+  - Refresh the selected worksheet's Jira data while preserving unsaved manual edits.
+  - Late results must not overwrite another worksheet or newer input.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Mocked integration and browser regression coverage exist; hosted Jira verification is pending.
+    - Periodic polling and merging other users' edits are not implemented.
+  - How:
+    - [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx) receives refresh callbacks and state from `WorkbookShell`.
+    - Show "Refreshing..." during the request; disable Refresh while refreshing, choosing a worksheet or worksheet work is blocked.
+    - `createRefreshController` captures the worksheet ID and `cellState`; retain pending/error state across tab switches.
+    - Start once when the loaded session first appears; header Refresh also uses this worksheet's controller.
+    - Call `prepareRefresh` to wait for saves before requesting `refreshSheet(sheetId)`.
+    - Use cell revision tickets to update only unchanged query cells in the original session, including when its grid is detached.
+    - Protect the active editor, skip invalid cell references and invalidate pending responses when the workbook is torn down.
+    - Display counts for successful cells and `#ERROR: <reason>` for failed cells.
+    - Show "Refresh failed. Please try again." on request failure; show no success banner.
+    - Keep refresh writes outside the save queue.
+  - Justification:
+    - The shell knows the active worksheet and whether work is blocked, so it controls action availability.
+    - Waiting for saves lets the backend read current query definitions; refreshing first could evaluate an older saved definition.
+    - Capturing the session keeps results with their original worksheet; using the active tab when results arrive could target another worksheet.
+    - Cell tickets protect newer edits. Applying every returned count would overwrite cells changed after refresh started.
+    - Keeping refresh outside the edit queue separates recalculation from manual entry; manual-edit handling could replace the saved JQL definition.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Explicit-sheet refresh is connected; live verification is pending.
+  - How:
+    - The frontend wrapper passes the selected ID to `refreshSheet({ sheetId })`.
+    - `refreshSheet({ sheetId })` calls `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts).
+    - Call `loadSheet` to check ownership and load the requested worksheet's saved cells.
+    - Extract saved JQL cells and scope each query to the trusted project.
+    - `refreshCells` uses `Promise.allSettled` to return per-cell counts or errors.
+    - Propagate designated errors, including consent failures.
+    - Return refreshed counts without persisting them.
+  - Justification:
+    - Loading saved definitions ties refresh to the requested worksheet's acknowledged state, rather than unsaved frontend input.
+    - Backend project scoping keeps every refreshed query within the trusted project, even when a saved definition contains raw JQL.
+    - Per-cell results preserve successful counts when another query fails; rejecting the whole result would discard those usable results.
+    - Returning counts without saving them leaves this as a display refresh; stored-data synchronisation remains a separate, unfinished capability.
+
+### 1.4 Synchronisation and change notifications
+
+- Behaviour:
+  - Follow approved Strategy A: update and store Jira-derived data while the worksheet is closed.
+  - Apply this to Jira-derived cells/rows in Blank Grid, Import CSV, From Jira and Sprint Capacity according to each worksheet model.
+  - Import CSV values themselves are not Jira-backed; only JQL cells added after import participate in Jira synchronisation.
+  - On return, notify the relevant user of changes since their last visit.
+
+- Frontend:
+  - Status: ❌ Not implemented.
+    - Manual/on-open refresh exists; notifications of changes since the last visit do not.
+  - How:
+  - Justification:
+
+- Backend:
+  - Status: ❌ Not implemented.
+    - Automatic closed-sheet synchronisation and per-user notification tracking are missing.
+  - How:
+  - Justification:
+
+## 2. Worksheet space
+
+### 2.1 Creation chooser
+
+- Use one chooser for empty projects and projects with saved worksheets.
+
+#### 2.1.1 No worksheets
+
+- Behaviour:
+  - Show four creation cards whenever no worksheets exist, including after the last deletion.
+  - Hide tabs, Back, Refresh and Export. Keep the toolbar visible but inactive.
+  - Create nothing automatically. Successful Blank Grid creation opens the worksheet and its tab.
+  - Failed creation keeps the chooser open, shows an error and adds no tab.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Basic empty-workspace flow verified in the personal development Jira installation.
+  - How:
+    - `useWorkbook` subscribes to `workbookState`, which calls `listSheets`.
+    - Track loading, error and empty states separately; show the empty chooser only after a successful empty response.
+    - `WorkbookShell` uses the saved list to control tabs, Back and header actions.
+    - List failures show Retry; creation failures preserve the chooser and show an error.
+  - Justification:
+    - Loading and failed requests can both lack data. Treating either as an empty list would show the wrong creation screen.
+    - Back requires a saved worksheet destination; hiding it avoids an action with nowhere to go.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Basic Blank Grid flow verified in the personal development Jira installation.
+  - How:
+    - `listSheets` gets trusted project context and calls `listProjectSheets`.
+    - The repository filters by `project_id` and returns `{ sheets: [] }` when empty.
+    - Listing, displaying the chooser and displaying the toolbar perform no creation.
+    - Explicit `createSheet` calls `addSheet` and returns success only after insertion.
+    - Retry recognised name/order conflicts; propagate other failures. See section 2.2.1.
+  - Justification:
+    - Read-only listing avoids creating unwanted worksheets merely because someone opens the app.
+    - Trusted project context determines which data can be read, instead of accepting an arbitrary project from the client.
+    - Waiting for insertion prevents a failed write from being reported as a saved worksheet.
+
+#### 2.1.2 Existing worksheets
+
+- Behaviour:
+  - `+` opens the four cards with saved tabs and Back visible.
+  - Back returns to the previous worksheet; selecting a tab opens that worksheet.
+  - Entering or leaving the chooser preserves data and creates nothing.
+  - Successful Blank Grid creation appends and activates it; failure preserves the chooser, tabs and data, and shows an error.
+  - Keep the toolbar visible but inactive.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Basic chooser navigation and Blank Grid creation verified in the personal development Jira installation.
+  - How:
+    - `workbookState` retains `activeId` and worksheet sessions while `isChoosing` is true.
+    - `WorkbookShell` commits the cell editor before navigation; tab switches retain sessions.
+    - Keep saved tabs visible; disable toolbar actions and Refresh while choosing.
+    - Back and tab selection return to a worksheet without creating one.
+    - Creation guards block repeat submissions and navigation until the outcome is known.
+    - Reload the saved list after an uncertain creation outcome before allowing another attempt.
+  - Justification:
+    - Committing the editor moves its draft into worksheet state before the view changes.
+    - Retained sessions preserve pending writes; rebuilding them on each navigation could lose that pending state.
+    - A lost response can follow a successful insert. Rechecking the list avoids blindly sending another creation request.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Basic Blank Grid flow verified in the personal development Jira installation.
+  - How:
+    - `listSheets` returns saved order.
+    - `getSheet({ sheetId })` checks project ownership and loads that worksheet's cells.
+    - `createSheet({ type: "blank" })` appends a worksheet and returns metadata after insertion.
+    - Bounded retries handle name/order collisions; other failures propagate.
+    - Opening the chooser or pressing Back requires no mutation or dedicated resolver.
+  - Justification:
+    - Explicit IDs tie each load to the requested worksheet, independently of later frontend selection changes.
+    - Separate reads and creation prevent navigation from accidentally writing data.
+    - Database-controlled ordering handles competing creation requests; frontend tab order alone cannot coordinate other requests.
+
+### 2.2 Blank Grid
+
+#### 2.2.1 Creating a Blank Grid
+
+- Behaviour:
+  - Create and open the worksheet, append its tab and show the tab bar.
+  - If loading then fails, keep the saved tab and retry the same worksheet.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Basic creation verified in the personal development Jira installation; uncertain-response and load-failure recovery remain covered by mocked checks, not hosted verification.
+  - How:
+    - `workbookState.createBlank` guards repeat submissions.
+    - Call `createSheet({ type: "blank" })`.
+    - Add returned metadata in backend order, then create and load the worksheet session.
+    - A later load failure keeps the tab and retries the same worksheet ID.
+    - After an uncertain creation failure, reconcile with `listSheets` before another attempt.
+  - Justification:
+    - The local guard prevents repeated clicks from sending concurrent requests from this workbook; backend checks handle competing requests.
+    - Creation and loading are separate outcomes. Retrying `getSheet` preserves a created worksheet; calling `createSheet` again would add another.
+    - A lost response does not prove insertion failed. Rechecking the saved list avoids blindly replaying a request that may have succeeded.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Simultaneous hosted creation remains unverified.
+  - How:
+    - `addSheet` in [sheet.ts](src/services/sheet.ts) rejects non-blank types.
+    - Claim `projects.next_sheet_number` through a conditional update in [sheets.ts](src/repositories/sheets.ts).
+    - Use the claimed number for the project-specific `Sheet N` name; numbers may have gaps.
+    - Read the last saved position; insert a UUID-backed worksheet at `last.order + 1`, or 0 for the first worksheet.
+    - Unique name/position indexes reject collisions.
+    - On a recognised conflict, claim a fresh name and reread the last position. Retry up to five attempts.
+    - Return metadata only after insertion; propagate other failures.
+  - Justification:
+    - A conditional counter claim detects competing updates; an unchecked read-then-write could allocate the same `Sheet N` twice.
+    - Two requests can read the same last position. Unique indexes enforce the final database check; a lookup before insertion alone cannot prevent this race.
+    - Fresh claims and position reads account for intervening creations. Retrying the same stale values would keep colliding.
+    - Five attempts bound persistent contention; unbounded retries could leave the request running indefinitely.
+
+#### 2.2.2 Blank Grid toolbar
+
+- Behaviour:
+  - Use the shared editing toolbar with cell-level Basic/raw Jira Query and Metric when implemented.
+  - Keep header Refresh and Export separate.
+
+- Frontend:
+  - Status: ❌ Partly implemented.
+    - Toolbar editing actions remain unfinished.
+    - Copy/Paste, Bold/Italic and font colour buttons have no handlers; font size only logs a selection; Sum opens placeholder content.
+  - How:
+    - [SpreadsheetToolbar.tsx](frontend/src/features/toolbar/SpreadsheetToolbar.tsx) composes Atlaskit controls and accepts `queryControl`.
+    - Grid-native editing and clipboard handling operate separately from the toolbar buttons.
+  - Justification:
+    - Injected query controls let worksheets reuse the toolbar while retaining their own query and cell state.
+
+- Backend:
+  - Status: ❌ Partly implemented.
+    - Manual/JQL saving exists; formula writes are missing.
+    - No separate Copy/Paste/Bold/Sum resolvers exist.
+  - How:
+    - `saveCells` validates and persists supported inputs.
+    - See section 4.2 for saving and section 2.2.2.1 for Jira query execution.
+  - Justification:
+    - The backend owns Jira execution and validated persistence; local editing controls belong to the frontend.
+    - Shared `saveCells` avoids needing a separate persistence contract for each supported editing action.
+
+##### 2.2.2.1 Jira Query: Basic / raw JQL
+
+- Behaviour:
+  - Provide cell-level Basic/raw Jira Query and Metric when implemented.
+  - Keep each result with its original worksheet and cell, including after tab or selection changes.
+  - Newer edits must not be overwritten by older query results.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Supported Count queries and connected sessions work; additional metrics and the Metric control remain unfinished.
+    - Saved filters remains disabled.
+    - The API marks counts as approximate; the UI has no approximation indicator.
+  - How:
+    - `WorkbookShell` injects `CellQueryDialog` through `queryControl`, using `useCellQuery` callbacks from the active worksheet.
+    - `useFilterOptions` loads and caches selectable filter values, ignores stale replies and surfaces lookup failures.
+    - `jql.ts` builds supported Basic JQL by quoting/escaping ordinary values, grouping choices within a field with `IN`, joining fields with `AND`, and preserving expressions such as `currentUser()` and `EMPTY`.
+    - Filter opens Basic; Save appears only on Basic. Empty Basic criteria count the current project's issues.
+    - Raw JQL uses Run query, trims input and rejects empty text.
+    - Basic and raw JQL remain independent; they do not synchronise.
+    - Cancel closes the popup but retains Basic selections.
+    - Closing the popup or leaving raw JQL discards unsaved raw text.
+    - Opening the popup does not restore the selected cell's saved query.
+    - Basic/JQL use linked tab panels and one tab stop, with Left/Right/Home/End navigation.
+    - Escape/Cancel restores Filter focus; outside clicks keep their destination focus.
+    - Each worksheet session owns a controller created by `createQueryController` in `useCellQuery.ts`.
+    - Capture a cell revision ticket before execution, then call that session's `finishQuery`.
+    - Apply valid late results to the original session, including when it is inactive.
+    - Newer cell revisions invalidate stale results. Changing Basic criteria invalidates its pending result; selection changes do not redirect it.
+    - Detached `cellState` updates its own display array and save queue.
+    - Retain Basic filter state and query errors per session; keep Basic/raw loading and error states separate.
+    - Apply the count and query definition as one undoable cell action, then save the definition through the queue.
+    - Displaying a result does not mean saving its definition has finished.
+  - Justification:
+    - Independent Basic/raw inputs avoid an implicit conversion between the two formats; the tradeoff is that switching modes does not transfer the filter.
+    - Linked panels and arrow-key navigation let keyboard users switch modes without adding a Tab stop for every tab.
+    - Returning focus after Escape/Cancel keeps keyboard users at the trigger; restoring it after an outside click would steal focus from the clicked control.
+    - Session ownership fixes the destination before the request starts; applying results to the active tab could change another worksheet.
+    - Revision checks protect edits made while Jira responds. Blindly applying a late result could overwrite newer manual input or query criteria.
+    - Applying value and definition together keeps undo/redo consistent; changing only the display would separate the count from its query.
+    - Separate Basic/raw feedback lets Basic supersede an outstanding raw query without sharing its loading or error state.
+
+- Backend:
+  - Status: ❌ Partly implemented.
+    - Scoped Count execution works; other metrics remain unfinished.
+  - How:
+    - `runQuery` delegates Count execution to `runCountQuery` in [query.ts](src/services/query.ts).
+    - Validate raw filter structure, then `buildProjectScopedJql` groups it under the trusted project clause.
+    - The Jira client executes through `api.asUser()`, so results respect the viewing user's Jira permissions.
+    - Use Jira's approximate-count API and return `approximate: true`.
+    - Jira validation/consent errors are allowed to propagate so Forge can surface its access prompt when required.
+    - Obtain the count and return it without writing a worksheet cell.
+    - `getFilterOptions` supports `parent`, `assignee`, `status`, `type`, `labels`, `priority`, `reporter`, `component` and `fixVersion`.
+    - `assignee`, `reporter` and `parent` use text search; other fields load their available list.
+    - Parent lookup sanitises its search text and remains project-scoped; app/bot accounts are skipped from user choices.
+    - Unexpected Jira response shapes return no options; Jira errors propagate through the shared Jira response handler.
+    - The frontend chooses the destination cell and saves the query definition separately.
+  - Justification:
+    - Grouping the filter under a trusted project clause enforces scope even for raw JQL; frontend filtering alone would be bypassable.
+    - Returning a result without writing the cell lets the frontend check its revision before applying it.
+    - Writing immediately during execution would bypass that frontend check for edits made while the query was running.
+
+#### 2.2.3 Blank Grid worksheet
+
+- Behaviour:
+  - Use the shared editable grid with cell-level Jira Query and Metric when implemented.
+
+- Frontend:
+  - Status: ❌ Partly implemented.
+    - Editing and Basic/raw Count queries work; Metric and other spreadsheet features remain unfinished.
+  - How:
+    - `WorkbookShell` renders the active Handsontable grid from a retained `workbookState` session.
+    - `useSheet` connects that session to grid changes and status controls.
+    - Query and refresh hooks use the session's retained controllers.
+  - Justification:
+    - Sessions outlive the mounted grid, so switching views preserves worksheet state and pending operations.
+    - Keeping this state inside the grid component alone would tie its lifetime to whichever worksheet is currently visible.
+
+- Backend:
+  - Status: ❌ Partly implemented.
+    - Loading, manual/JQL saving and Count queries exist; other metrics and formula saving are missing.
+  - How:
+    - [Sheet resolvers](src/resolvers/sheet.ts) expose create/load/save operations; [sheet services](src/services/sheet.ts) implement them.
+    - Creation accepts only `type: "blank"`.
+    - Store manual values and JQL definitions through the shared cell model.
+    - `runCountQuery` in [query.ts](src/services/query.ts) returns project-scoped Count results.
+  - Justification:
+    - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
+    - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.
+
+### 2.3 From Jira
+
+#### 2.3.1 From Jira toolbar
+
+- Behaviour:
+  - Provide a **sheet-level** Basic/raw JQL filter without Metric; it controls the whole Jira issue table, not a selected cell.
+  - Allow editing only in custom columns; Jira-owned fields remain read-only.
+  - When the user deliberately changes the saved filter and custom values/formulas exist, warn that confirming the replacement clears **all custom row values/formulas**.
+  - Cancel leaves the existing filter, Jira rows, custom values and column definitions unchanged.
+  - Invalid JQL or Jira failure leaves the existing saved filter/data unchanged.
+  - On confirmed valid replacement, rebuild the Jira issue set and clear custom row values while preserving custom column definitions.
+
+- Frontend:
+  - Status: ❌ Not implemented.
+    - No worksheet or sheet-filter toolbar; the chooser shows a placeholder.
+  - How:
+  - Justification:
+
+- Backend:
+  - Status: ❌ Not implemented.
+    - No sheet-filter or update workflow.
+  - How:
+  - Justification:
+
+#### 2.3.2 From Jira worksheet
+
+- Behaviour:
+  - Keep Jira-owned fields read-only and custom columns editable.
+  - Match custom values to stable Jira issue identity, not visual row position, so sorting/refresh cannot move a note/value to another issue.
+  - Normal Jira refresh preserves custom values for continuing issues; new issues start blank; issues that stop matching are removed with their row-specific custom values.
+  - Deliberately replacing the saved filter follows the separate confirmation/reset behaviour in section 2.3.1.
+
+- Frontend:
+  - Status: ❌ Not implemented.
+    - The card shows Not yet available with Back; no worksheet is created.
+  - How:
+  - Justification:
+
+- Backend:
+  - Status: ❌ Not implemented.
+    - No From Jira creation workflow; creation currently accepts only Blank Grid.
+  - How:
+  - Justification:
+
+### 2.4 Sprint Capacity Planning
+
+#### 2.4.1 Sprint Capacity Planning toolbar
+
+- Behaviour:
+  - Hide generic Jira Query and Metric controls.
+  - Sprint Capacity uses the sprint chosen during creation, not a user-authored JQL action.
+  - Respect Jira-owned fields and editable Available Hours/custom columns.
+  - Available Hours and custom columns must not expose cell-level Jira Query in the MVP.
+
+- Frontend:
+  - Status: ❌ Not implemented.
+    - No planning toolbar; the chooser shows a placeholder.
+  - How:
+  - Justification:
+
+- Backend:
+  - Status: ❌ Not implemented.
+    - No sprint-specific toolbar or data-update workflow.
+  - How:
+  - Justification:
+
+#### 2.4.2 Sprint Capacity Planning worksheet
+
+- Behaviour:
+  - Select one sprint when creating the worksheet; the sprint is fixed afterward.
+  - Show one row per assignee with at least one issue in that sprint **and current project**.
+  - **Allocated Hours** comes from the sum of Jira **Original Estimate** hours, not Story Points or Time Spent.
+  - Surface missing estimates instead of treating them as confirmed zero-hour work.
+  - Keep **Available Hours** manual-only and initially blank; never populate it from JQL.
+  - Custom columns may contain manual values and supported formulas, but no cell-level JQL in the MVP.
+  - Remaining Capacity = Available Hours - Allocated Hours; Utilisation = Allocated Hours / Available Hours when Available Hours is valid and non-zero.
+  - Preserve Available Hours/custom inputs for continuing assignees; new assignees start blank; remove row-specific inputs when an assignee no longer has matching work.
+  - Hide generic Jira Query and Metric controls.
+
+- Frontend:
+  - Status: ❌ Not implemented.
+    - The card shows Not yet available with Back; no planning worksheet is created.
+  - How:
+  - Justification:
+
+- Backend:
+  - Status: ❌ Not implemented.
+    - No planning creation workflow; creation currently accepts only Blank Grid.
+  - How:
+  - Justification:
+
+### 2.5 Import CSV
+
+#### 2.5.1 Imported worksheet toolbar
+
+- Behaviour:
+  - Reuse the Blank Grid editing toolbar after import, including cell-level Jira Query (section 2.2.2.1) and Metric when implemented.
+  - Imported/manual cells and later JQL-backed cells can coexist in the same worksheet.
+
+- Frontend:
+  - Status: ❌ Not implemented.
+    - No imported worksheet toolbar is connected.
+  - How:
+  - Justification:
+
+- Backend:
+  - Status: ❌ Not implemented.
+    - Import creation/persistence is not implemented; target behaviour reuses shared saving and cell-level Jira-query operations.
+  - How:
+  - Justification:
+
+#### 2.5.2 Imported worksheet
+
+- Behaviour:
+  - Choose Import CSV in the workbook chooser and accept **`.csv` only**; reject XLSX for the MVP.
+  - Parse the CSV into a **new independent editable worksheet** populated with its tabular values.
+  - Do not claim CSV imports Excel styling or reliably preserves spreadsheet formulas.
+  - After import, use the shared Blank Grid editing experience with formulas/formatting as implemented and cell-level Jira Query + Metric when implemented.
+  - Adding a JQL cell later does not make unrelated imported cells Jira-controlled.
+  - Jira refresh/synchronisation updates only JQL-backed cells and preserves unrelated imported/manual values.
+  - Do not report the import as successful until the required worksheet/cell persistence completes.
+
+- Frontend:
+  - Status: ❌ Not implemented.
+    - Chooser shows Not yet available with Back; CSV parsing and imported worksheets are not implemented.
+  - How:
+  - Justification:
+
+- Backend:
+  - Status: ❌ Not implemented.
+    - No Import CSV creation workflow exists; current creation accepts only Blank Grid.
+  - How:
+  - Justification:
+
+## 3. Worksheet tabs
+
+### 3.1 Selecting and scrolling tabs
+
+- Behaviour:
+  - Selecting a tab opens its content and toolbar.
+  - Keep saved tab order; reordering and drag-and-drop are outside the MVP.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Saved Blank Grids only; other worksheet types remain unavailable.
+  - How:
+    - `WorkbookShell` commits the cell editor before calling `workbookState.select(id)`.
+    - Load an unopened worksheet session or reuse its retained session.
+    - Mount only the active grid and key it by worksheet ID.
+    - `WorksheetTabs` uses fixed arrows to scroll without selecting; the count follows saved metadata.
+    - Disable tab selection during creation. No reorder control exists.
+  - Justification:
+    - Committing before switching captures the current cell draft before its grid unmounts.
+    - Sessions outlive the grid, so switching does not discard pending saves as grid-owned state would.
+    - Independent scrolling lets users reach hidden tabs without changing the worksheet they are editing.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Basic Blank Grid loading and appended tab order verified in the personal development Jira installation.
+    - Reordering remains outside the MVP.
+  - How:
+    - `getSheet` in `src/resolvers/sheet.ts` validates the supplied ID and calls `loadSheet`.
+    - Creation assigns the append position; `listSheets` returns saved ordering.
+    - Scrolling sends no request. No reorder resolver exists.
+  - Justification:
+    - Stored positions keep tab order consistent when worksheets are reopened.
+    - Scrolling changes only which tabs are visible, so it needs no database write.
+
+### 3.2 Returning to an opened worksheet
+
+- Behaviour:
+  - Restore saved/pending content and per-sheet selection where practical.
+  - Switching may reset Handsontable undo/redo history in the MVP.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Basic switching and independent worksheet values verified in the personal development Jira installation; controlled late-response scenarios have browser/mocked coverage only.
+  - How:
+    - `workbookState` caches sessions by ID, retaining values, pending edits, selection and operation state.
+    - `cellState` updates the session's display array while the grid is detached.
+    - `WorkbookShell` supplies that array and selection when the grid remounts.
+    - Only the selected grid mounts; switching may reset its undo/redo history.
+  - Justification:
+    - Reloading only saved cells on every switch could overwrite pending edits. Retained sessions preserve the newer local state.
+    - Keeping sessions outside the grid preserves worksheet state without mounting multiple hidden Handsontable instances.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - The API covers saved content; unsaved edits, selection and undo history remain client-only.
+  - How:
+    - `getSheet({ sheetId })` calls `loadSheet`, which verifies project ownership.
+    - Call `listCells(sheet.id)` and convert stored rows into the shared response.
+    - Return saved values and definitions, excluding unsaved edits, selection and undo history.
+  - Justification:
+    - Unacknowledged edits may never have reached the database. Loading saved rows cannot reconstruct them, so the frontend retains them in worksheet sessions.
+
+### 3.3 Renaming worksheets
+
+- Behaviour:
+  - Save the new name and update its tab label.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Basic rename/conflict flow passed user-run Jira checks.
+    - Hosted partial failures and cross-browser races remain unverified.
+  - How:
+    - Double-click or menu Rename opens inline editing; opening an inactive tab's menu does not select it.
+    - Outside clicks or Escape dismiss the menu without an action.
+    - `WorksheetTabs` calls `workbookState.rename` asynchronously; Enter/blur submits once.
+    - Escape cancels before submission. Empty or unchanged input restores the saved name.
+    - Update the tab label and session metadata only after acknowledgement.
+    - Name conflicts open a modal; OK, close or Escape returns to the attempted name for correction.
+    - Other errors retain the input for correction/retry.
+    - Enter returns focus to the tab group; the next Tab reaches the name button. Escape focuses that button.
+    - Lost responses trigger metadata reconciliation before another mutation, preserving cell sessions.
+    - These safeguards do not coordinate other browsers.
+  - Justification:
+    - Updating the label before acknowledgement could display a failed rename as saved.
+    - Enter can also trigger blur. Submitting once prevents duplicate requests for the same edit.
+    - A lost response may follow a successful rename. Reconciliation checks saved metadata before another mutation without replacing pending cell edits.
+    - Retaining the attempted name lets users correct it instead of retyping after an error.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Basic persistence passed user-run Jira checks; child tables were not inspected directly.
+  - How:
+    - `renameSheet` validates project ownership and a trimmed name of 1–255 characters.
+    - Check for case-insensitive duplicates before updating.
+    - Update only worksheet metadata and return its saved summary.
+    - Return typed failures, including database unique-name collisions.
+    - The unique index's collation governs concurrent name uniqueness; the preliminary duplicate check is not a distributed lock.
+  - Justification:
+    - UI checks can be bypassed, so the backend validates ownership and names itself.
+    - Concurrent renames can both pass a preliminary duplicate check. The database unique index resolves conflicting writes when they occur.
+
+### 3.4 Deleting worksheets
+
+#### 3.4.1 Confirming or cancelling deletion
+
+- Behaviour:
+  - Always confirm deletion, including empty worksheets; warn it is permanent.
+  - Cancelling preserves data, tabs and selection.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Confirmation and cancellation passed user-run Jira checks.
+  - How:
+    - `WorkbookShell` retains the target ID and renders `WorksheetActionsDialog` with an Atlaskit confirmation.
+    - Name the target worksheet and warn that deletion is permanent and cannot be undone.
+    - Cancel, close or Escape before submission preserves data and selection.
+    - Confirmation starts asynchronous deletion; while pending, disable repeated submission and dismissal.
+    - On failure, keep the dialog open and show the error.
+  - Justification:
+    - The retained target identifies the worksheet chosen from the menu, even when it is not the active tab.
+    - Blocking repeat submissions avoids overlapping deletion requests; keeping failures visible gives the user a recovery path.
+
+- Backend:
+  - Status: ✅ Not required.
+    - The confirmation prompt needs no backend operation.
+  - How:
+    - Opening or cancelling sends no mutation; call `deleteSheet` only after confirmation.
+  - Justification:
+    - Opening a prompt does not authorise deletion. Waiting for confirmation lets cancellation leave saved data untouched.
+
+#### 3.4.2 Deleting and selecting the next tab
+
+- Behaviour:
+  - Handle pending saves before deleting the worksheet/data; see section 3.4.3.
+  - Preserve remaining tab order; deleting an inactive worksheet keeps the active one open.
+  - Deleting the active worksheet opens its right neighbour, or its left neighbour if none exists.
+  - Deleting the last worksheet shows four creation options with no tabs.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Basic deletion/reload passed user-run Jira checks; neighbour/final-tab selection has automated coverage.
+  - How:
+    - `workbookState.delete` waits for acknowledgement or reconciliation proving the worksheet absent.
+    - Remove only the target tab/session; dispose its controllers and subscriptions.
+    - Preserve other sessions and tab order. Inactive deletion keeps the current selection.
+    - After active deletion, select right, then left, otherwise show the empty chooser.
+  - Justification:
+    - Removing the tab optimistically could hide a failed deletion. Waiting for acknowledgement or confirmed absence keeps the UI tied to saved state.
+    - Keeping unrelated sessions avoids discarding their pending work while removing the target.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Basic persistence passed user-run Jira checks; child tables were not inspected directly.
+  - How:
+    - Check ownership and scope every statement to the worksheet and project.
+    - Delete `jira_row_inputs`, `jira_rows`, `sheet_user_state`, `cells`, then `sheets`.
+    - Preserve project numbering and other tab positions.
+  - Justification:
+    - Forge SQL has no cascading deletes, so dependent rows require explicit cleanup.
+    - Keeping the parent until last preserves ownership checks on retry. Deleting it first could leave child rows behind after a failure without that parent check.
+
+#### 3.4.3 Deletion failures and pending saves
+
+- Behaviour:
+  - Resolve pending or failed saves before deletion; never silently discard edits.
+  - Failed deletion preserves the tab and offers Retry.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Local workbook safeguards exist; cross-browser coordination remains outside the approved MVP.
+  - How:
+    - Commit the cell editor, suspend target edits and invalidate its query/refresh callbacks.
+    - Wait for that worksheet's save queue. Failed saves block deletion and retain correction/retry controls.
+    - Partial or uncertain deletion keeps the tab and cached data read-only, with Retry deletion.
+    - Reconcile uncertain requests before retrying. Never resend cached data automatically after partial cleanup.
+    - Ignore late loads/results for disposed sessions.
+    - Disable creation, navigation and repeated mutations while a mutation is pending.
+    - The recovery marker lasts only for the current workbook session.
+  - Justification:
+    - A pending save could recreate rows after cleanup. Suspending edits and draining the local queue prevents those local writes from racing deletion.
+    - A lost response proves neither success nor rollback. Reconciliation checks the outcome before another attempt.
+    - Cached cells may already have been deleted on the server. Keeping them read-only avoids automatically writing removed data back.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - The agreed MVP accepts non-atomic deletion; hosted verification pending.
+  - How:
+    - Run scoped cleanup statements sequentially; keep the parent until every child statement succeeds.
+    - Stop on failure and return `DELETE_INCOMPLETE`.
+    - Retrying cleanup safely handles child rows already removed.
+    - Missing or cross-project targets return `NOT_FOUND` without deleting anything.
+    - There is no transaction or distributed deletion lock.
+    - Another browser can race writes with cleanup; deletion is not atomic or coordinated across browsers.
+  - Justification:
+    - Sequential execution keeps child cleanup ahead of parent deletion and stops at the first failure.
+    - Retrying cleanup can finish partially completed work without restoring deleted rows. The retained parent still supports project ownership checks.
+    - These safeguards support recovery within the non-atomic workflow; they do not provide rollback or prevent another browser from writing concurrently.
+
+## 4. Spreadsheet behaviour
+
+### 4.1 Opening and reloading the workbook
+
+- Behaviour:
+  - Open the first worksheet in saved order, also after reload.
+  - Restore saved tabs/cells without creating worksheets.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Basic startup and saved-value restoration after reload verified in the personal development Jira installation; failure/retry scenarios have mocked coverage only.
+  - How:
+    - `workbookState.start` calls `listSheets` and selects the first returned worksheet.
+    - `getSheet(sheetId)` loads that worksheet and creates its session.
+    - Reload rebuilds tabs and sessions from saved data.
+    - List and worksheet-load failures have separate Retry states; neither creates a worksheet.
+    - Retry loads the same worksheet ID. Late load responses preserve any newer tab selection.
+  - Justification:
+    - A failed list request does not mean the project is empty. Separate error states offer Retry without showing the empty chooser.
+    - A load may finish after the user selects another tab. Preserving the newer selection prevents that response from reopening the previous worksheet.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Basic list/load persistence verified in the personal development Jira installation.
+  - How:
+    - `listSheets` in `src/repositories/sheets.ts` sorts by `sheet_order, created_at, id`.
+    - `loadSheet` in `src/services/sheet.ts` calls `findProjectSheet` to check project ownership.
+    - Load cells by worksheet ID and convert stored rows with `rowToCell`.
+    - Missing and wrong-project worksheets both return "Sheet not found." Loading never creates a worksheet.
+  - Justification:
+    - Stored ordering and tie-breakers make the first worksheet predictable across reloads.
+    - The explicit ID identifies the requested worksheet; the ownership check prevents that ID from exposing another project's data.
+
+### 4.2 Editing and saving cells
+
+- Behaviour:
+  - Keep edits with their worksheet.
+  - Acknowledge successful writes; keep failed saves visible and retryable.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Manual/JQL inputs work; formula saving remains unsupported.
+  - How:
+    - `workbookState` creates each save queue with a callback capturing its worksheet session ID.
+    - `useSheet` forwards manual edits, paste, cut and autofill to `cellState`; queue subscriptions retain save status.
+    - Skip unchanged values. Convert blanks to `kind: 'empty'` and other values to manual strings.
+    - Editing a JQL cell replaces its query definition with manual text or clears it.
+    - Send the first edit immediately, with one request at a time. Merge pending edits by cell, keeping the latest value.
+    - After a whole-request failure, retain edits without rollback. Wait for another edit or Retry before resending.
+    - Require correction for per-cell rejection; do not replay invalid values.
+    - Keep failures associated with their worksheet; identify inactive failures by name.
+    - Prevent older acknowledgements from marking newer edits saved.
+    - `cellHistory` records complete cell actions in Handsontable history for managed edits and successful queries.
+    - Keep new editing actions on the shared `cellState` → `saveQueue` path rather than changing only the displayed grid value or bypassing persistence.
+    - Undo/redo restores and saves the definition and displayed value together. Refresh adds no history entry and preserves redo.
+    - Check every worksheet session and the active cell draft for unload warnings; never save during unload.
+    - Unload warnings cannot guarantee interception of Jira parent-page navigation.
+  - Justification:
+    - A captured worksheet ID keeps queued writes on their original worksheet, even when the active tab changes.
+    - One request at a time avoids overlapping writes from that queue; merging pending values avoids replaying obsolete intermediate edits.
+    - Retaining failed edits preserves input for correction. Rolling back would remove the user's unsaved changes from the grid.
+    - Checking acknowledgements prevents an earlier save response from falsely reporting that a later edit is saved.
+    - History includes definitions so undo restores query behaviour as well as values; restoring only a number would lose its query.
+
+- Backend:
+  - Status: ❌ Partly implemented.
+    - Manual/JQL saves work; formula persistence remains unfinished.
+  - How:
+    - `saveCells` in [sheet.ts](src/resolvers/sheet.ts) validates payload shape and rejects requests above 5,200 cells.
+    - `saveSheetCells` in [sheet.ts](src/services/sheet.ts) checks project ownership and validates each input: inside the 200 × 26 grid, supported kind and at most 32,767 characters.
+    - Repository writes are processed in batches of 500.
+    - Use the explicit worksheet ID for writes. Keep the last valid input for each cell position.
+    - Delete cleared cells; upsert manual values or JSON JQL definitions.
+    - Update the worksheet timestamp before returning per-cell results.
+    - Reject the request on database failure. The batch is not atomic.
+  - Justification:
+    - Backend ownership and input checks enforce rules even when requests bypass frontend validation.
+    - The explicit ID ties writes to the requested worksheet, independently of later tab changes.
+    - Per-cell results identify rejected inputs; one success flag would hide which cells still need correction.
+    - A request failure does not imply rollback, because the batch is not an all-or-nothing transaction.
+
+### 4.3 Switching tabs before autosave finishes
+
+- Behaviour:
+  - Preserve pending/in-flight saves for their original `sheetId` when switching worksheets.
+  - Keep an inactive worksheet's errors and retry state associated with that worksheet.
+
+- Frontend:
+  - Status: ✅ Implemented.
+    - Controlled delayed-request tests cover switching and retry.
+  - How:
+    - The workbook owns each worksheet's queues and subscriptions until teardown.
+    - Grid unmount detaches only the display adapter; pending/in-flight saves continue for their original worksheet.
+    - `WorkbookShell` reports inactive errors by worksheet name and provides an Open action for correction/retry.
+    - `useSheet` retries the selected worksheet session's queue.
+  - Justification:
+    - Workbook-owned queues survive tab changes. A queue owned only by the mounted grid could lose pending work when that grid unmounts.
+    - Per-worksheet errors remain visible when another worksheet saves successfully; a shared success state could hide the failed save.
+
+- Backend:
+  - Status: ✅ Implemented.
+    - Basic sheet-specific saves and switching verified in the personal development Jira installation; controlled pending/failed-save scenarios still require hosted verification.
+  - How:
+    - `saveCells` passes `sheetId` and trusted context to `saveSheetCells` in [sheet.ts](src/services/sheet.ts).
+    - Check ownership, use that ID for repository writes and acknowledge individual cells.
+    - Frontend tab selection and retry state remain client responsibilities.
+  - Justification:
+    - Carrying the destination in the request keeps writes correctly scoped while the user switches tabs.
+    - Using the currently visible tab as the destination would redirect work that belongs to an earlier selection.
