@@ -1,67 +1,123 @@
-// React: keep selection state and references to the mounted grid
-import { useRef, useState } from 'react'
-
-// Frontend hooks and types: coordinate loading, saving, refresh, and cell queries
+import { useEffect, useRef, useState } from 'react'
+import Button from '@atlaskit/button/default/button'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
+import { useUnsavedChangesWarning } from '@/features/grid/useUnsavedChangesWarning'
 import { useCellQuery } from '@/features/jira-query/useCellQuery'
-
-// UI components: compose the single-sheet screen
 import { SpreadsheetGrid } from '@/features/grid/SpreadsheetGrid'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
 import { SheetStatus } from './SheetStatus'
-
-// Local styles: workbook layout
+import { WorksheetChooser } from './WorksheetChooser'
+import { WorksheetActionsDialog } from './WorksheetActionsDialog'
+import { WorksheetTabs } from './WorksheetTabs'
+import { WorkbookHeader } from './WorkbookHeader'
+import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
 
-/** Composes today's single sheet. Sheet tabs belong to a subsequent feature. */
 export function WorkbookShell() {
-  const sheet = useSheet()
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+  const { workbook, session, sessions, ...workspace } = useWorkbook()
+  const sheet = useSheet(session, workbook)
+  const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
   const gridRef = useRef<SpreadsheetGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
-  const [selectedCell, setSelectedCell] = useState<CellPosition | null>(null)
+  useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
+  const sheetButtonRef = useRef<HTMLButtonElement>(null)
   const data = sheet.load.state === 'ready' ? sheet.load.grid : null
-  const sync = useSheetSync(data, gridRef)
-  const query = useCellQuery(gridRef, selectedCellRef, sheet.enqueue)
+  const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
+  const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
+  const isChoosing = workspace.isChoosing
+  const blocked = Boolean(session && workspace.deletionErrors[session.id])
+  const toolbarDisabled = isChoosing || !data || workspace.creating || workspace.mutating || blocked
+  const dialogSheet = workspace.sheets.find(item => item.id === deleteId)
+  const openDelete = (id: string) => {
+    setDeleteError('')
+    setDeleteId(id)
+  }
+  const activeSheet = workspace.sheets.find(item => item.id === workspace.activeId) ?? null
+  const navigate = (action: () => void) => {
+    if (workspace.creating || workspace.mutating) return
+    gridRef.current?.commitEdit()
+    action()
+  }
+  const openSheet = () => {
+    navigate(workbook.closeChooser)
+    sheetButtonRef.current?.focus({ preventScroll: true })
+  }
 
   return (
-    <div className={styles.workbook}>
-      <SpreadsheetToolbar
-        isRefreshing={sync.isRefreshing}
-        onRefresh={sync.refresh}
-        queryControl={
-          <CellQueryDialog
-            value={query.filter}
-            onChange={query.handleFilterChange}
-            onRunJql={query.handleRunJql}
-            isApplying={query.filterResult?.state === 'loading'}
-            onApply={query.handleApplyFilter}
-          />
-        }
-      />
-      <SheetStatus
-        load={sheet.load}
-        saveError={sheet.saveError}
-        retryLoad={sheet.retryLoad}
-        retrySave={sheet.retrySave}
-        refreshMessage={sync.refreshMessage}
-        filterLoading={query.filterResult?.state === 'loading'}
-        filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null}
-      />
-      {data && (
-        <SpreadsheetGrid
-          ref={gridRef}
-          data={data}
-          selectedCell={selectedCell}
-          onChange={sheet.onAfterChange}
-          onSelection={(position) => {
-            selectedCellRef.current = position
-            setSelectedCell(position)
-          }}
-        />
-      )}
-    </div>
+    <>
+      <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
+        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} isDisabled={toolbarDisabled}
+        status={<>
+          {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
+          {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">
+            Couldn't load worksheets: {workspace.error}
+            <Button appearance="subtle" onClick={workbook.retryList}>Retry</Button>
+          </div>}
+          <SheetStatus load={sheet.load} saveStatus={sheet.saveStatus} hasDraft={hasDraft}
+            retryLoad={sheet.retryLoad} retrySave={blocked ? () => {} : sheet.retrySave} refreshMessage={sync.refreshMessage}
+            filterLoading={query.filterResult?.state === 'loading'}
+            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : query.rawError} />
+          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.query?.getSnapshot().rawError || item.sync?.getSnapshot().refreshMessage)).map(item => {
+            const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
+            return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
+              {name}: {item.saveStatus.error ? 'Changes not saved.' : 'A Jira operation failed.'}
+              <Button appearance="subtle" isDisabled={workspace.creating || workspace.mutating}
+                onClick={() => navigate(() => workbook.select(item.id))}>Open {name}</Button>
+            </div>
+          })}
+          {workspace.createError && <div className={styles.sheetMessage} role="alert">
+            {workspace.createError}
+            {workspace.needsReconcile && <Button appearance="subtle" isDisabled={workspace.creating || workspace.mutating}
+              onClick={workbook.reconcile}>Reload worksheet list</Button>}
+          </div>}
+          {Object.entries(workspace.deletionErrors).map(([id, error]) => <div key={id} role="alert" className={styles.sheetMessage}>
+            {workspace.sheets.find(item => item.id === id)?.name}: {error}
+            <Button appearance="subtle" isDisabled={workspace.mutating} onClick={() => openDelete(id)}>Retry deletion</Button>
+          </div>)}
+          {workspace.creating && <div className={styles.sheetMessage} role="status">Updating worksheet list…</div>}
+        </>} />
+      <div className={styles.workbook}>
+        <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
+          ref={element => { if (element) element.inert = toolbarDisabled }}>
+          <SpreadsheetToolbar queryControl={
+            <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
+              onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
+              isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
+          } />
+        </div>
+        <div id="worksheet-content" className={styles.content}>
+          <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
+            ref={element => { if (element) element.inert = isChoosing || blocked || workspace.mutating }}>
+            {data && session && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cells={sheet.cells}
+              selectedCell={session.selection} onChange={sheet.onAfterChange}
+              onSelection={position => {
+                selectedCellRef.current = position
+                workbook.selectCell(session.id, position)
+              }} />}
+          </div>
+          {workspace.state === 'ready' && isChoosing && <WorksheetChooser
+            onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}
+            isPending={workspace.creating || workspace.mutating} creationBlocked={workspace.needsReconcile} />}
+        </div>
+        {workspace.sheets.length > 0 && <WorksheetTabs sheet={activeSheet} worksheets={workspace.sheets}
+          isChoosing={isChoosing} isDisabled={workspace.creating || workspace.mutating} onOpenSheet={openSheet}
+          onAdd={() => navigate(workbook.openChooser)} onSelectSheet={id => navigate(() => workbook.select(id))}
+          onCommitRename={workbook.rename} onDeleteSheet={openDelete}
+          sheetButtonRef={sheetButtonRef} />}
+        {dialogSheet && <WorksheetActionsDialog sheet={dialogSheet} returnFocusRef={sheetButtonRef}
+          isPending={workspace.mutating} error={deleteError || workspace.deletionErrors[dialogSheet.id]}
+          onClose={() => setDeleteId(null)} onDelete={async id => {
+            gridRef.current?.commitEdit()
+            const deleted = await workbook.delete(id)
+            if (!deleted) setDeleteError(workbook.getSnapshot().deletionErrors[id] || 'Save changes successfully before deleting. Cancel and use the worksheet’s save retry or correction controls.')
+            return deleted
+          }} />}
+      </div>
+    </>
   )
 }

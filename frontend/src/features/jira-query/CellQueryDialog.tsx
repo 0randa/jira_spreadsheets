@@ -1,6 +1,6 @@
 // Atlaskit and React: popup controls, dismissal listeners, and tab state
 import Button from '@atlaskit/button/default/button'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 // Local filter logic and types: count active criteria and type query callbacks
 import { countActiveFields } from './fields'
@@ -28,10 +28,17 @@ export const CellQueryDialog = ({
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<QueryTab>('basic')
   const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const dialogId = useId()
+  const close = () => {
+    setIsOpen(false)
+    triggerRef.current?.focus({ preventScroll: true })
+  }
   const count = countActiveFields(value)
 
   useEffect(() => {
     if (!isOpen) return
+    rootRef.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus()
 
     const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) {
@@ -40,7 +47,11 @@ export const CellQueryDialog = ({
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsOpen(false)
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault()
+        setIsOpen(false)
+        triggerRef.current?.focus({ preventScroll: true })
+      }
     }
 
     document.addEventListener('pointerdown', onPointerDown)
@@ -55,9 +66,11 @@ export const CellQueryDialog = ({
   return (
     <div className={styles.filterRoot} ref={rootRef}>
       <Button
+        ref={triggerRef}
         appearance="subtle"
         aria-expanded={isOpen}
         aria-haspopup="dialog"
+        aria-controls={isOpen ? dialogId : undefined}
         isSelected={isOpen || count > 0}
         onClick={() => {
           if (!isOpen) setTab('basic')
@@ -69,12 +82,12 @@ export const CellQueryDialog = ({
       </Button>
 
       {isOpen && (
-        <div className={styles.filterPopup} role='dialog' aria-label='Filter'>
+        <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>
           <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} tab={tab} onTabChange={setTab} />
           <div className={styles.filterFooter}>
             <Button
               appearance='subtle'
-              onClick={() => setIsOpen(false)}
+              onClick={close}
             >
               Cancel
             </Button>

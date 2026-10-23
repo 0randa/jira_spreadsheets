@@ -33,6 +33,38 @@ const fakeSave = () => {
 
 const settle = () => new Promise((done) => setTimeout(done, 0))
 
+test('an old acknowledgement cannot report a newer queued edit as saved', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+  const statuses: SaveStatus[] = []
+  queue.onChange(status => statuses.push(status))
+  queue.enqueue([manual(0, 0, 'old')])
+  queue.enqueue([manual(0, 0, 'new')])
+  calls[0].resolve(allOk(calls[0].inputs))
+  await settle()
+  expect(statuses.every(status => status.unsaved)).toBe(true)
+  calls[1].resolve(allOk(calls[1].inputs))
+  await settle()
+  expect(statuses.at(-1)?.unsaved).toBe(false)
+})
+
+test('a missing acknowledgement remains unsaved and retryable without a retry loop', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+  const statuses: SaveStatus[] = []
+  queue.onChange(status => statuses.push(status))
+  queue.enqueue([manual(0, 0, 'keep')])
+  calls[0].resolve({ results: [] })
+  await settle()
+  expect(calls).toHaveLength(1)
+  expect(statuses.at(-1)).toMatchObject({ unsaved: true, retryable: true, saving: false })
+  expect(statuses.at(-1)?.error).toContain('No save acknowledgement for A1')
+  queue.retry()
+  calls[1].resolve(allOk(calls[1].inputs))
+  await settle()
+  expect(statuses.at(-1)?.unsaved).toBe(false)
+})
+
 test('sends the first edit straight away', () => {
   const { save, calls } = fakeSave()
   createSaveQueue(save).enqueue([manual(0, 0, 'a')])
@@ -106,12 +138,12 @@ test('reports the error until the failed cells save', async () => {
   queue.enqueue([manual(0, 0, 'a')])
   calls[0].reject(new Error('SQL down'))
   await settle()
-  expect(statuses.at(-1)).toEqual({ pending: true, error: 'SQL down' })
+  expect(statuses.at(-1)).toEqual({ pending: true, saving: false, unsaved: true, retryable: true, error: 'SQL down' })
 
   queue.retry()
   calls[1].resolve(allOk(calls[1].inputs))
   await settle()
-  expect(statuses.at(-1)).toEqual({ pending: false, error: null })
+  expect(statuses.at(-1)).toEqual({ pending: false, saving: false, unsaved: false, retryable: false, error: null })
 })
 
 test('a cell the backend rejects keeps its error until it is fixed', async () => {
@@ -136,5 +168,5 @@ test('a cell the backend rejects keeps its error until it is fixed', async () =>
   queue.enqueue([manual(0, 0, 'short')])
   calls[2].resolve(allOk(calls[2].inputs))
   await settle()
-  expect(statuses.at(-1)).toEqual({ pending: false, error: null })
+  expect(statuses.at(-1)).toEqual({ pending: false, saving: false, unsaved: false, retryable: false, error: null })
 })

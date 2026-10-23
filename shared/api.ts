@@ -70,6 +70,18 @@ export type CreateSheetRequest = { type: SheetType };
 
 export type CreateSheetResponse = { sheet: SheetSummary };
 
+// Expected worksheet mutation failures are data, not parsed Forge error messages.
+export type SheetMutationError = {
+  error: {
+    code: "INVALID_NAME" | "NAME_CONFLICT" | "NOT_FOUND" | "DELETE_INCOMPLETE";
+    message: string;
+  };
+};
+export type RenameSheetRequest = { sheetId: string; name: string };
+export type RenameSheetResponse = { sheet: SheetSummary } | SheetMutationError;
+export type DeleteSheetRequest = { sheetId: string };
+export type DeleteSheetResponse = { deletedSheetId: string } | SheetMutationError;
+
 // invoke("getSheet", payload)
 export type GetSheetRequest = { sheetId: string };
 

@@ -1,6 +1,8 @@
 import { assert, expect, test } from "vitest";
 
 import {
+  renameProjectSheet,
+  deleteProjectSheet,
   addSheet,
   listProjectSheets,
   loadSheet,
@@ -31,16 +33,26 @@ const fakeRepo = () => {
       counters.set(projectId, number + 1);
       return true;
     },
-    // like the unique index on (project_id, name)
+    // Model the unique name and append-position constraints separately from allocation.
     insertSheet: async (sheet) => {
       calls.inserts++;
       const taken = sheets.some(
         (other) =>
-          other.projectId === sheet.projectId && other.name === sheet.name,
+          other.projectId === sheet.projectId &&
+          (other.name === sheet.name || other.order === sheet.order),
       );
       if (taken) return false;
       sheets.push(sheet);
       return true;
+    },
+    updateSheetName: async (projectId, id, name) => {
+      const sheet = sheets.find(item => item.id === id && item.projectId === projectId);
+      if (sheet) sheet.name = name;
+      return true;
+    },
+    removeSheetData: async (projectId, id) => {
+      const index = sheets.findIndex(item => item.id === id && item.projectId === projectId);
+      if (index !== -1) { cells.delete(id); sheets.splice(index, 1); }
     },
     touchSheet: async () => {
       calls.touches++;
@@ -124,6 +136,62 @@ test("sheet numbers are never reused after a tab is gone", async () => {
 
   assert.equal(sheet.name, "Sheet 3");
   assert.equal(sheet.order, 1);
+});
+
+test("a delayed creation retries its occupied position and appends after completed tabs", async () => {
+  const { repo, sheets } = fakeRepo();
+  const insert = repo.insertSheet;
+  let releaseFirst!: () => void;
+  let firstWaiting!: () => void;
+  const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const waiting = new Promise<void>(resolve => { firstWaiting = resolve; });
+  repo.insertSheet = async sheet => {
+    if (sheet.name === "Sheet 1") {
+      firstWaiting();
+      await gate;
+    }
+    return insert(sheet);
+  };
+
+  const delayed = addSheet("10000", "blank", repo);
+  await waiting;
+  const second = await addSheet("10000", "blank", repo);
+  const third = await addSheet("10000", "blank", repo);
+  releaseFirst();
+  const last = await delayed;
+
+  const listed = await listProjectSheets("10000", repo);
+  expect(listed.sheets.map(sheet => sheet.id)).toEqual([
+    second.sheet.id, third.sheet.id, last.sheet.id,
+  ]);
+  expect(listed.sheets.map(sheet => sheet.order)).toEqual([0, 1, 2]);
+  expect(last.sheet.order).toBe(2);
+  expect(sheets).toHaveLength(3);
+});
+
+test("simultaneous creations get distinct append positions and preserve existing tabs", async () => {
+  const { repo } = fakeRepo();
+  const first = await addSheet("10000", "blank", repo);
+  const created = await Promise.all([
+    addSheet("10000", "blank", repo),
+    addSheet("10000", "blank", repo),
+  ]);
+
+  const { sheets } = await listProjectSheets("10000", repo);
+  expect(sheets[0]).toEqual(first.sheet);
+  expect(sheets.map(sheet => sheet.order)).toEqual([0, 1, 2]);
+  expect(new Set(sheets.map(sheet => sheet.name)).size).toBe(3);
+  for (const { sheet } of created) expect(sheets).toContainEqual(sheet);
+});
+
+test("creation stops after bounded contention without claiming success", async () => {
+  const { repo } = fakeRepo();
+  let attempts = 0;
+  repo.insertSheet = async () => { attempts++; return false; };
+
+  await expect(addSheet("10000", "blank", repo)).rejects.toThrow(/please try again/);
+  expect(attempts).toBe(5);
+  expect((await listProjectSheets("10000", repo)).sheets).toEqual([]);
 });
 
 test("a name someone already picked is skipped", async () => {
@@ -347,4 +415,52 @@ test("rowToCell parses booleans and jql json from the database", () => {
   assert.equal(cell.kind, "jql");
   assert.deepStrictEqual(cell.value, { jql: "status = Done", metric: "count" });
   assert.equal(cell.sheetId, "s1");
+});
+
+
+test("rename trims, persists metadata and preserves order and cells", async () => {
+  const { repo } = fakeRepo();
+  const id = await newSheet(repo);
+  await saveSheetCells("10000", null, id, [{ rowIdx: 0, colIdx: 0, kind: "manual", value: "keep" }], repo);
+  expect(await renameProjectSheet("10000", id, "  Planning  ", repo)).toMatchObject({ sheet: { id, name: "Planning", order: 0 } });
+  expect((await loadSheet("10000", repo, id)).cells[0]).toMatchObject({ value: "keep" });
+  expect(await renameProjectSheet("10000", id, "Planning", repo)).toMatchObject({ sheet: { name: "Planning" } });
+});
+
+test("rename validation, case-insensitive conflicts and database collisions are typed", async () => {
+  const { repo } = fakeRepo();
+  const first = await newSheet(repo);
+  await newSheet(repo);
+  for (const name of ["", " ", null, "x".repeat(256)]) {
+    expect(await renameProjectSheet("10000", first, name, repo)).toMatchObject({ error: { code: "INVALID_NAME" } });
+  }
+  expect(await renameProjectSheet("10000", first, "sheet 2", repo)).toMatchObject({ error: { code: "NAME_CONFLICT" } });
+  repo.updateSheetName = async () => false;
+  expect(await renameProjectSheet("10000", first, "Concurrent name", repo)).toMatchObject({ error: { code: "NAME_CONFLICT" } });
+});
+
+test("cross-project and missing mutation targets do not change data", async () => {
+  const { repo, sheets } = fakeRepo();
+  const id = await newSheet(repo);
+  for (const target of [id, "missing"]) {
+    expect(await renameProjectSheet("other", target, "No", repo)).toMatchObject({ error: { code: "NOT_FOUND" } });
+    expect(await deleteProjectSheet("other", target, repo)).toMatchObject({ error: { code: "NOT_FOUND" } });
+  }
+  expect(sheets).toHaveLength(1);
+  expect(sheets[0].name).toBe("Sheet 1");
+});
+
+test("delete preserves other worksheets, order and numbering; partial cleanup is not success", async () => {
+  const { repo, sheets } = fakeRepo();
+  const first = await newSheet(repo);
+  const second = await newSheet(repo);
+  const remove = repo.removeSheetData;
+  repo.removeSheetData = async () => { throw new Error("timeout"); };
+  expect(await deleteProjectSheet("10000", first, repo)).toMatchObject({ error: { code: "DELETE_INCOMPLETE" } });
+  expect(sheets).toHaveLength(2);
+  repo.removeSheetData = remove;
+  expect(await deleteProjectSheet("10000", first, repo)).toEqual({ deletedSheetId: first });
+  expect(sheets.map(sheet => sheet.id)).toEqual([second]);
+  expect(sheets[0].order).toBe(1);
+  expect((await addSheet("10000", "blank", repo)).sheet).toMatchObject({ name: "Sheet 3", order: 2 });
 });

@@ -1,5 +1,5 @@
 // React test renderer and Vitest: render controls and assert their interactions
-import { createElement } from 'react'
+import { createElement, forwardRef } from 'react'
 import type { ReactNode } from 'react'
 import { act, create } from 'react-test-renderer'
 import type { ReactTestRenderer } from 'react-test-renderer'
@@ -14,11 +14,11 @@ import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 
 // Exercise the actual dialog, tab switching, and JQL editor without Atlaskit's DOM dependencies.
 vi.mock('@atlaskit/button/default/button', () => ({
-  default: ({ children, isDisabled, onClick }: {
+  default: forwardRef<HTMLButtonElement, {
     children: ReactNode
     isDisabled?: boolean
     onClick?: () => void
-  }) => createElement('button', { disabled: isDisabled, onClick }, children),
+  }>(({ children, isDisabled, onClick }, ref) => createElement('button', { ref, disabled: isDisabled, onClick }, children)),
 }))
 vi.mock('@/features/jira-query/BasicFilter', () => ({ BasicFilter: () => null }))
 

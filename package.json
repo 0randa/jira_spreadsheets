@@ -6,7 +6,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "install:all": "npm ci && npm ci --prefix frontend",
+    "install:all": "node docker/dependencies.mjs",
     "build:frontend": "npm run build --prefix frontend",
     "test": "npm run test:backend && npm run test:frontend",
     "test:backend": "vitest run test --exclude 'frontend/**'",

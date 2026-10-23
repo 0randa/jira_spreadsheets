@@ -1,0 +1,327 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createWorkbookState } from '@/features/workbook/workbookState'
+import { listSheets, createSheet, getSheet, renameSheet, deleteSheet } from '@/api/sheets'
+import { saveCells } from '@/api/cells'
+import { runQuery } from '@/api/queries'
+import { refreshSheet } from '@/api/sync'
+import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SheetSummary } from '../../shared/api'
+
+vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
+vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
+vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
+vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
+const sheets: SheetSummary[] = [1, 2].map(n => ({ id: `s${n}`, name: `Sheet ${n}`, type: 'blank', order: n - 1 }))
+const stores: ReturnType<typeof createWorkbookState>[] = []
+const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+async function open() {
+  const store = createWorkbookState()
+  stores.push(store)
+  store.start()
+  await tick()
+  return store
+}
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(listSheets).mockResolvedValue({ sheets })
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, cells: [] }))
+  vi.mocked(saveCells).mockImplementation(async (_id, cells) => ({ results: cells.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) }))
+  vi.mocked(refreshSheet).mockResolvedValue({ results: [] })
+})
+afterEach(() => { stores.splice(0).forEach(store => store.dispose()) })
+
+test('startup failures are not empty workspaces; retry loads the first saved sheet without creating', async () => {
+  vi.mocked(listSheets).mockRejectedValueOnce(new Error('offline'))
+  const store = await open()
+  expect(store.getSnapshot()).toMatchObject({ state: 'error', isChoosing: false })
+  expect(getSheet).not.toHaveBeenCalled()
+  await store.retryList()
+  await tick()
+  expect(store.getSnapshot()).toMatchObject({ state: 'ready', activeId: 's1', isChoosing: false })
+  expect(getSheet).toHaveBeenCalledExactlyOnceWith('s1')
+  expect(createSheet).not.toHaveBeenCalled()
+})
+
+test('empty startup and creation guard: one mutation, no navigation, retained tab after load failure', async () => {
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [] })
+  const request = deferred<{ sheet: SheetSummary }>()
+  vi.mocked(createSheet).mockReturnValue(request.promise)
+  const store = await open()
+  expect(store.getSnapshot()).toMatchObject({ activeId: null, isChoosing: true })
+  const operation = store.createBlank()
+  void store.createBlank()
+  store.closeChooser()
+  store.select('s1')
+  expect(createSheet).toHaveBeenCalledTimes(1)
+  expect(store.getSnapshot().creating).toBe(true)
+  vi.mocked(getSheet).mockRejectedValueOnce(new Error('load failed'))
+  request.resolve({ sheet: sheets[0] })
+  await operation
+  await tick()
+  expect(store.getSnapshot()).toMatchObject({ sheets: [sheets[0]], activeId: 's1', isChoosing: false })
+  expect(store.getSession('s1')?.load).toMatchObject({ state: 'error' })
+  store.retryLoad('s1')
+  await tick()
+  expect(store.getSession('s1')?.load.state).toBe('ready')
+  expect(createSheet).toHaveBeenCalledTimes(1)
+})
+
+test('uncertain creation reconciles without retrying the mutation; failed reconciliation blocks another create', async () => {
+  const store = await open()
+  store.openChooser()
+  vi.mocked(createSheet).mockRejectedValue(new Error('response lost'))
+  vi.mocked(listSheets).mockRejectedValueOnce(new Error('offline'))
+  await store.createBlank()
+  expect(store.getSnapshot()).toMatchObject({ needsReconcile: true, activeId: 's1', sheets, isChoosing: true })
+  await store.createBlank()
+  expect(createSheet).toHaveBeenCalledTimes(1)
+  const created: SheetSummary = { id: 's3', name: 'Sheet 3', type: 'blank', order: 2 }
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [...sheets, created] })
+  await store.reconcile()
+  expect(store.getSnapshot()).toMatchObject({ needsReconcile: false, activeId: 's1', sheets: [...sheets, created] })
+  expect(createSheet).toHaveBeenCalledTimes(1)
+})
+
+test('slow worksheet loads never change the latest selected tab', async () => {
+  const first = deferred<GetSheetResponse>()
+  vi.mocked(getSheet).mockImplementationOnce(() => first.promise)
+  const store = await open()
+  store.select('s2')
+  await tick()
+  first.resolve({ sheet: sheets[0], cells: [] })
+  await tick()
+  expect(store.getSnapshot().activeId).toBe('s2')
+  expect(store.getSession('s1')?.load.state).toBe('ready')
+})
+
+test('independent values, failed inactive saves and retries survive switching without reloading', async () => {
+  const request = deferred<SaveCellsResponse>()
+  vi.mocked(saveCells).mockImplementationOnce(() => request.promise)
+  const store = await open()
+  const first = store.getSession('s1')!
+  first.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'first' }, display: 'first' }])
+  store.select('s2')
+  await tick()
+  const second = store.getSession('s2')!
+  second.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'second' }, display: 'second' }])
+  request.reject(new Error('offline'))
+  await tick()
+  expect(first.saveStatus).toMatchObject({ unsaved: true, error: 'offline' })
+  expect(second.saveStatus.error).toBeNull()
+  first.queue!.retry()
+  await tick()
+  expect(saveCells).toHaveBeenLastCalledWith('s1', [{ rowIdx: 0, colIdx: 0, kind: 'manual', value: 'first' }])
+  store.select('s1')
+  expect(first.load.state === 'ready' && first.load.grid[0][0]).toBe('first')
+  expect(second.load.state === 'ready' && second.load.grid[0][0]).toBe('second')
+  expect(getSheet).toHaveBeenCalledTimes(2)
+})
+
+test('late queries save to their detached originating worksheet and respect newer edits', async () => {
+  const request = deferred<RunQueryResponse>()
+  vi.mocked(runQuery).mockReturnValue(request.promise)
+  const store = await open()
+  const first = store.getSession('s1')!
+  const operation = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  store.select('s2')
+  await tick()
+  request.resolve({ metric: 'count', value: 9, approximate: true })
+  await operation
+  expect(first.load.state === 'ready' && first.load.grid[0][0]).toBe('9')
+  expect(saveCells).toHaveBeenCalledWith('s1', [{ rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } }])
+  expect(store.getSession('s2')!.query!.getSnapshot().filterResult).toBeNull()
+  const late = deferred<RunQueryResponse>()
+  vi.mocked(runQuery).mockReturnValue(late.promise)
+  const next = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Todo')
+  first.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'newer' }, display: 'newer' }])
+  late.resolve({ metric: 'count', value: 17, approximate: true })
+  await next
+  expect(first.load.state === 'ready' && first.load.grid[0][0]).toBe('newer')
+})
+
+test('refresh waits for original saves, runs for that sheet and cannot overwrite a newer manual edit', async () => {
+  const store = await open()
+  const first = store.getSession('s1')!
+  const save = deferred<SaveCellsResponse>()
+  vi.mocked(saveCells).mockReturnValueOnce(save.promise)
+  first.cells!.apply([0, 1].map(colIdx => ({
+    input: { rowIdx: 0, colIdx, kind: 'jql', value: { jql: '', metric: 'count' } }, display: '1',
+  })))
+  const response = deferred<Awaited<ReturnType<typeof refreshSheet>>>()
+  vi.mocked(refreshSheet).mockReturnValue(response.promise)
+  const operation = first.sync!.refresh()
+  store.select('s2')
+  await tick()
+  expect(refreshSheet).not.toHaveBeenCalled()
+  save.resolve({ results: [0, 1].map(colIdx => ({ rowIdx: 0, colIdx, ok: true })) })
+  await tick()
+  expect(refreshSheet).toHaveBeenCalledExactlyOnceWith('s1')
+  first.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'keep' }, display: 'keep' }])
+  response.resolve({ results: [{ cell: 'A1', ok: true, count: 99 }, { cell: 'B1', ok: true, count: 23 }] })
+  await operation
+  expect(first.load.state === 'ready' && first.load.grid[0][0]).toBe('keep')
+  expect(first.load.state === 'ready' && first.load.grid[0][1]).toBe('23')
+  expect(store.getSession('s2')!.sync!.getSnapshot()).toEqual({ isRefreshing: false, refreshMessage: '' })
+  store.select('s1')
+  expect(store.getSession('s1')).toBe(first)
+})
+
+test('unmount invalidates pending loads and query writes; StrictMode restart can load again', async () => {
+  const response = deferred<GetSheetResponse>()
+  vi.mocked(getSheet).mockImplementationOnce(() => response.promise)
+  const store = await open()
+  store.dispose()
+  store.start()
+  await tick()
+  response.resolve({ sheet: sheets[0], cells: [] })
+  await tick()
+  expect(store.getSession('s1')!.load.state).toBe('ready')
+  const query = deferred<RunQueryResponse>()
+  vi.mocked(runQuery).mockReturnValue(query.promise)
+  const operation = store.getSession('s1')!.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  store.dispose()
+  query.resolve({ metric: 'count', value: 5, approximate: true })
+  await operation
+  expect(saveCells).not.toHaveBeenCalled()
+})
+
+test('rename updates tab and session metadata without reloading or changing cells; conflict preserves name', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'keep' }, display: 'keep' }])
+  vi.mocked(renameSheet).mockResolvedValue({ sheet: { ...sheets[0], name: 'Planning' } })
+  expect(await store.rename('s1', ' Planning ')).toBeNull()
+  expect(renameSheet).toHaveBeenCalledExactlyOnceWith({ sheetId: 's1', name: 'Planning' })
+  expect(store.getSnapshot().sheets[0].name).toBe('Planning')
+  expect(session.load).toMatchObject({ sheet: { name: 'Planning' } })
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('keep')
+  expect(getSheet).toHaveBeenCalledTimes(1)
+  await store.rename('s1', ' ')
+  await store.rename('s1', 'Planning')
+  expect(renameSheet).toHaveBeenCalledTimes(1)
+  vi.mocked(renameSheet).mockResolvedValue({ error: { code: 'NAME_CONFLICT', message: 'Duplicate name' } })
+  expect(await store.rename('s1', 'Sheet 2')).toEqual({ kind: 'conflict', message: 'Duplicate name' })
+  expect(store.getSnapshot().sheets[0].name).toBe('Planning')
+})
+
+test('lost rename responses reconcile before retry and keep retained sessions', async () => {
+  const store = await open()
+  const session = store.getSession('s1')
+  vi.mocked(renameSheet).mockRejectedValue(new Error('lost response'))
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [{ ...sheets[0], name: 'Saved remotely' }, sheets[1]] })
+  expect(await store.rename('s1', 'Saved remotely')).toBeNull()
+  expect(store.getSession('s1')).toBe(session)
+  vi.mocked(listSheets).mockRejectedValue(new Error('offline'))
+  expect(await store.rename('s1', 'Another name')).toMatchObject({ kind: 'error' })
+  await store.rename('s1', 'Another name')
+  expect(renameSheet).toHaveBeenCalledTimes(2)
+})
+
+test('delete waits for pending saves and ignores duplicate submission', async () => {
+  const store = await open()
+  const request = deferred<SaveCellsResponse>()
+  vi.mocked(saveCells).mockReturnValueOnce(request.promise)
+  store.getSession('s1')!.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'draft' }, display: 'draft' }])
+  vi.mocked(deleteSheet).mockResolvedValue({ deletedSheetId: 's1' })
+  const operation = store.delete('s1')
+  expect(await store.delete('s1')).toBe(false)
+  expect(deleteSheet).not.toHaveBeenCalled()
+  request.resolve({ results: [{ rowIdx: 0, colIdx: 0, ok: true }] })
+  expect(await operation).toBe(true)
+  expect(deleteSheet).toHaveBeenCalledExactlyOnceWith('s1')
+  expect(store.getSnapshot()).toMatchObject({ activeId: 's2', sheets: [sheets[1]] })
+  expect(store.getSession('s1')).toBeNull()
+})
+
+test('failed saves prevent delete and retain editable values and retry controls', async () => {
+  const store = await open()
+  vi.mocked(saveCells).mockRejectedValueOnce(new Error('offline'))
+  const session = store.getSession('s1')!
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'draft' }, display: 'draft' }])
+  await tick()
+  expect(await store.delete('s1')).toBe(false)
+  expect(deleteSheet).not.toHaveBeenCalled()
+  expect(store.getSnapshot().deletionErrors).toEqual({})
+  session.queue!.retry()
+  await tick()
+  expect(session.saveStatus.unsaved).toBe(false)
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 1, kind: 'manual', value: 'editable' }, display: 'editable' }])
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 1 })?.display).toBe('editable')
+})
+
+test('partial delete keeps read-only cached data and retry cleans up without resaving', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'keep cache' }, display: 'keep cache' }])
+  await tick()
+  vi.mocked(deleteSheet).mockResolvedValueOnce({ error: { code: 'DELETE_INCOMPLETE', message: 'Retry cleanup' } })
+  expect(await store.delete('s1')).toBe(false)
+  expect(store.getSnapshot().deletionErrors.s1).toBe('Retry cleanup')
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'blocked' }, display: 'blocked' }])
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('keep cache')
+  vi.mocked(deleteSheet).mockResolvedValueOnce({ deletedSheetId: 's1' })
+  expect(await store.delete('s1')).toBe(true)
+  expect(saveCells).toHaveBeenCalledTimes(1)
+  expect(store.getSnapshot().deletionErrors).toEqual({})
+})
+
+test('lost delete response is reconciled; failed reconciliation keeps tab blocked', async () => {
+  const store = await open()
+  vi.mocked(deleteSheet).mockRejectedValue(new Error('response lost'))
+  vi.mocked(listSheets).mockRejectedValueOnce(new Error('offline'))
+  expect(await store.delete('s1')).toBe(false)
+  expect(store.getSnapshot().sheets).toHaveLength(2)
+  expect(store.getSnapshot().deletionErrors.s1).toBeTruthy()
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [sheets[1]] })
+  expect(await store.delete('s1')).toBe(true)
+  expect(deleteSheet).toHaveBeenCalledTimes(1)
+})
+
+test('inactive and final deletion preserve selection and restore empty chooser', async () => {
+  const store = await open()
+  vi.mocked(deleteSheet).mockImplementation(async id => ({ deletedSheetId: id }))
+  expect(await store.delete('s2')).toBe(true)
+  expect(store.getSnapshot().activeId).toBe('s1')
+  expect(await store.delete('s1')).toBe(true)
+  expect(store.getSnapshot()).toMatchObject({ activeId: null, sheets: [], isChoosing: true })
+})
+
+test('deleting rightmost active sheet selects its left neighbour', async () => {
+  const store = await open()
+  store.select('s2')
+  await tick()
+  vi.mocked(deleteSheet).mockResolvedValue({ deletedSheetId: 's2' })
+  await store.delete('s2')
+  expect(store.getSnapshot().activeId).toBe('s1')
+})
+
+test('deleted sessions ignore late loads, queries and refreshes', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  const query = deferred<RunQueryResponse>()
+  const refresh = deferred<Awaited<ReturnType<typeof refreshSheet>>>()
+  vi.mocked(runQuery).mockReturnValue(query.promise)
+  vi.mocked(refreshSheet).mockReturnValue(refresh.promise)
+  const querying = session.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  const refreshing = session.sync!.refresh()
+  await tick()
+  const load = deferred<GetSheetResponse>()
+  vi.mocked(getSheet).mockReturnValueOnce(load.promise)
+  store.select('s2')
+  vi.mocked(deleteSheet).mockImplementation(async id => ({ deletedSheetId: id }))
+  await store.delete('s1')
+  await store.delete('s2')
+  query.resolve({ metric: 'count', value: 9, approximate: true })
+  refresh.resolve({ results: [{ cell: 'A1', ok: true, count: 8 }] })
+  load.resolve({ sheet: sheets[1], cells: [] })
+  await Promise.all([querying, refreshing])
+  await tick()
+  expect(saveCells).not.toHaveBeenCalled()
+  expect(store.getSessions()).toEqual([])
+  expect(store.getSnapshot().sheets).toEqual([])
+})

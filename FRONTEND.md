@@ -1,12 +1,39 @@
 # Frontend guide
 
-The frontend is a React 18 + TypeScript application built with Vite and embedded in Jira through Forge Custom UI. It currently displays one project sheet: a fixed 200 × 26 Handsontable grid, a toolbar, and a Basic/raw JQL filter popup. Atlaskit supplies controls such as buttons, selects, and the sum popup.
+Jira Project Spreadsheets is a React + TypeScript application embedded in Jira through Atlassian Forge Custom UI. It uses Handsontable for spreadsheet interactions and Atlaskit for standard UI controls.
 
-The application loads saved cells, saves user edits, inserts Jira issue counts into selected cells, and refreshes saved queries automatically after loading or when Refresh is clicked. Multiple sheet tabs, spreadsheet calculations, and import/export are not implemented.
+- This guide covers frontend folder organisation, architecture, API boundaries, UI standards, verification and future structure.
+- Detailed feature behaviour, implementation status, failure handling and implementation justification belong in [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md).
+- Backend and SQL implementation is documented in [BACKEND.md](BACKEND.md).
+- Setup, commands, Docker, Git and deployment workflows are in [README.md](README.md).
 
-This guide describes the implemented frontend. Backend details are in [BACKEND.md](BACKEND.md). Setup, command references, validation, Docker, Git, and deployment workflows live in [README.md](README.md).
+**General rule:**
+- Update this guide when shared frontend architecture or development practices change.
+- Do not use this file as a feature log.
+- Put feature-specific behaviour, status, edge cases, concurrency handling and user-facing failure behaviour in `WORKBOOK_BEHAVIOUR.md`.
+- Keep routine code changes, minor UI adjustments, individual test runs and debugging history out of this guide.
+- Record shared verification expectations that every teammate should follow.
 
-## 1. Finding the code
+## Table of contents
+
+- [1. Folder organisation](#1-folder-organisation)
+- [2. Frontend architecture](#2-frontend-architecture)
+  - [2.1 Component hierarchy](#21-component-hierarchy)
+  - [2.2 State ownership](#22-state-ownership)
+  - [2.3 Worksheet sessions and Handsontable boundary](#23-worksheet-sessions-and-handsontable-boundary)
+  - [2.4 Worksheet-type capabilities and toolbar dispatch](#24-worksheet-type-capabilities-and-toolbar-dispatch)
+- [3. API boundary](#3-api-boundary)
+- [4. UI standards](#4-ui-standards)
+  - [4.1 Atlassian Design System](#41-atlassian-design-system)
+  - [4.2 CSS and component conventions](#42-css-and-component-conventions)
+  - [4.3 Host theming and layout](#43-host-theming-and-layout)
+- [5. Verification](#5-verification)
+  - [5.1 Production-build verification](#51-production-build-verification)
+- [6. Future architecture direction](#6-future-architecture-direction)
+  - [6.1 Intended feature boundaries](#61-intended-feature-boundaries)
+  - [6.2 Illustrative complete target tree](#62-illustrative-complete-target-tree)
+
+## 1. Folder organisation
 
 - **UI**: a React component that renders something.
 - **HOOK**: React state and request lifecycle logic.
@@ -21,31 +48,45 @@ Paths below are relative to `frontend/`:
 src/
 ├── main.tsx                         # STARTUP: mounts App in React StrictMode
 ├── app/
-│   ├── App.tsx                      # UI: error boundary and single-sheet screen
+│   ├── App.tsx                      # UI: error boundary and backend-connected workbook
 │   └── ErrorBoundary.tsx            # UI: fallback for unexpected rendering errors
 ├── api/
 │   ├── bridge.ts                    # API: lazy Forge Bridge loading
 │   ├── host.ts                      # API: ping and project context helpers
-│   ├── sheets.ts                    # API: getSheet
+│   ├── sheets.ts                    # API: listSheets, createSheet, getSheet, renameSheet, deleteSheet
 │   ├── cells.ts                     # API: saveCells
 │   ├── queries.ts                   # API: runQuery
 │   ├── filters.ts                   # API: getFilterOptions
 │   └── sync.ts                      # API: refreshSheet
 ├── features/
 │   ├── workbook/
-│   │   ├── WorkbookShell.tsx         # UI: connects sheet, selection, query, and refresh
+│   │   ├── WorkbookShell.tsx         # UI: active grid, chooser, tabs and session feedback
+│   │   ├── workbookState.ts          # STATE: saved tab list and retained worksheet sessions
+│   │   ├── useWorkbook.ts            # HOOK: subscribes to workbook state and owns its lifetime
+│   │   ├── WorkbookHeader.tsx        # UI: React page heading and existing Refresh action
 │   │   ├── WorkbookShell.module.css # STYLE: screen and status-message layout
+│   │   ├── WorksheetChooser.tsx      # UI: creation cards and availability state
+│   │   ├── WorksheetChooser.module.css
+│   │   ├── WorksheetTabs.tsx         # UI: saved sheet, Add button and count
+│   │   ├── WorksheetTabs.module.css
+│   │   ├── WorksheetDialogs.module.css
+│   │   ├── WorksheetActionsDialog.tsx # UI: deletion confirmation
+│   │   ├── WorksheetRenameConflictDialog.tsx # UI: duplicate-name alert
+│   │   ├── icons.ts                 # Unwrap Atlaskit CommonJS icon exports for Vite 8
 │   │   └── SheetStatus.tsx           # UI: loading/errors, refresh message, retry buttons
 │   ├── grid/
 │   │   ├── SpreadsheetGrid.tsx       # UI: Handsontable wrapper and typed write interface
 │   │   ├── SpreadsheetGrid.css       # STYLE: selected-cell highlight
-│   │   ├── useSheet.ts               # HOOK: loads the sheet and owns its save queue
+│   │   ├── useSheet.ts               # HOOK: adapts the active retained worksheet session
 │   │   ├── useSheetSync.ts           # HOOK: initial/manual refresh and request feedback
+│   │   ├── useUnsavedChangesWarning.ts # HOOK: draft/save feedback and supported unload warnings
+│   │   ├── cellState.ts              # LOGIC: semantic cell values and request revisions
+│   │   ├── cellHistory.ts            # LOGIC: complete cell actions in Handsontable history
 │   │   ├── grid.ts                   # LOGIC: grid/edit conversion and cell references
 │   │   ├── saveQueue.ts              # LOGIC: ordered saves, batching, and retries
 │   │   └── types.ts                  # TYPES: shared re-exports, grid handle, dimensions
 │   ├── toolbar/
-│   │   ├── SpreadsheetToolbar.tsx    # UI: controls, query slot, and Refresh callback
+│   │   ├── SpreadsheetToolbar.tsx    # UI: controls and query slot
 │   │   └── SpreadsheetToolbar.module.css
 │   └── jira-query/
 │       ├── CellQueryDialog.tsx       # UI: Filter trigger, popup dismissal, Save/Cancel
@@ -69,149 +110,290 @@ test/
 ├── grid.test.ts                     # Cell conversion, change sources, refresh references
 ├── saveQueue.test.ts                # Ordering, merging, retry, rejection handling
 ├── filter.test.ts                   # Basic filter → JQL generation
-└── sheetHooks.test.ts               # Query targeting and refresh/load/save lifecycles
+├── sheetHooks.test.ts               # Query targeting and refresh/load/save lifecycles
+├── bridgeTheme.test.ts              # Host theme initialisation and failure propagation
+├── workbookShell.test.ts            # Chooser navigation preserves mounted sheet operations
+├── worksheetComponents.test.ts      # Real Atlaskit component server rendering
+├── worksheetInteractions.test.ts    # Connected UI actions, independent values and reload
+└── worksheetIcons.test.ts           # Vite browser bundle icon export regression
 ```
 
 `index.html`, the Vite/TypeScript/ESLint configuration, `package.json`, and `public/` remain in the frontend root. The generated build is `frontend/dist/`.
 
 Root `src/` is the Forge backend. Root [shared/api.ts](shared/api.ts) defines request/response types used by both frontend and backend; frontend files import these with `import type`. Root `vitest.config.ts` configures the test runner.
 
-## 2. Components and state ownership
+## 2. Frontend architecture
+
+### 2.1 Component hierarchy
+
+Development and deployment use the same backend-connected application. `App` mounts `WorkbookShell` inside the rendering error boundary.
 
 ```text
 main.tsx
 └── App
     └── ErrorBoundary
         └── WorkbookShell
+            ├── WorkbookHeader
+            │   └── SheetStatus (and workbook operation messages)
             ├── SpreadsheetToolbar
             │   └── CellQueryDialog
             │       └── QueryBuilder
             │           ├── BasicFilter → FilterOptions
             │           └── JqlEditor
-            ├── SheetStatus
-            └── SpreadsheetGrid (only after loading succeeds)
+            ├── SpreadsheetGrid (only after loading succeeds; stays mounted under chooser)
+            ├── WorksheetChooser (when Add is clicked)
+            └── WorksheetTabs
 ```
 
-“WorkbookShell” means the component assembling the spreadsheet screen. There is no workbook library, tab bar, or multi-sheet session provider in this implementation.
+`WorkbookShell` assembles the spreadsheet screen. `workbookState` owns a map of opened sessions keyed by worksheet ID; only the active grid is mounted.
+
+### 2.2 State ownership
 
 | Owner | State/responsibility |
 |---|---|
-| `WorkbookShell` | Instantiates `useSheet` once; holds selected-cell state/ref and the grid handle |
-| `useSheet` | Load state, retry attempt, save errors, the save queue, query-definition map |
-| `useCellQuery` | Basic filter selections, Basic request status, stale-request counter; executes both query modes |
-| `useSheetSync` | Refresh request state and automatic refresh for each loaded grid |
+| `WorkbookShell` / `useWorkbook` | Workbook lifetime/subscription, active grid handle and chooser/tab composition |
+| `workbookState` | List/create/load states; one retained cell state, queue, selection and query/refresh controller per opened worksheet |
+| `useSheet` | Adapts the active session to grid changes and existing status/retry controls; it does not own session lifetime |
+| `useCellQuery` | Uses the session-owned query controller; captures target cells, retains Basic filter/error state, and executes both modes |
+| `useSheetSync` | Uses the session-owned refresh controller; automatic refresh once per opened session and explicit refresh thereafter |
 | `CellQueryDialog` | Popup visibility, active Basic/JQL tab, and outside-click/Escape listeners |
 | `QueryBuilder` | Renders the tab selected by the dialog |
 | `BasicFilter` | Owns the open field pane |
 | `FilterOptions` / `useFilterOptions` | Search text, fetched options, cache and lookup failures |
 | `JqlEditor` | Raw text, raw-query pending state, and raw-query errors |
-| `SpreadsheetToolbar` | Sum popup visibility; other actions come through props |
+| `SpreadsheetToolbar` | Sum popup visibility and the query-control slot |
 | `SpreadsheetGrid` | Handsontable instance and translation of grid events into callbacks |
+
+### 2.3 Worksheet sessions and Handsontable boundary
 
 The grid receives one array built when loading succeeds. Handsontable mutates this array in place. Ordinary React rerenders retain the same array; constructing a fresh blank array during rendering would discard edits.
 
-Only the grid wrapper accesses the Handsontable instance. Its `SpreadsheetGridHandle` exposes `isReady()` and `writeCell(position, value, source)`. Query/refresh hooks use this interface instead of reaching into the grid library.
+Only the grid wrapper and its private grid-adapter helpers, such as `cellHistory.ts`, access the Handsontable instance. Workbook, toolbar and query components use callbacks and the typed `SpreadsheetGridHandle`, which exposes `isReady()`, `commitEdit()` and `writeCell(position, value, source)`. Worksheet navigation uses `commitEdit()` before changing views. Connected query/refresh hooks use semantic cell commands; the grid wrapper attaches their display/history adapter without exposing the Handsontable instance.
 
-## 3. Loading and editing
+### 2.4 Worksheet-type capabilities and toolbar dispatch
 
-```text
-useSheet → api/sheets → invoke('getSheet') → backend
-         ← { sheet: { id, name }, cells }
-         → cellsToGrid → stable grid array → SpreadsheetGrid
-```
+The grid and toolbar are shared UI infrastructure, but they must not assume every worksheet has the same editing or Jira-query model.
 
-The backend derives the project from Forge context and loads or creates its first sheet. `cellsToGrid` fills a 200 × 26 array. Manual and formula cells display their stored text; JQL cells initially display `JQL: <query>`. Query definitions are also collected in a map. That map is bookkeeping, not a read-only enforcement mechanism.
+`WorkbookShell` / worksheet session state should expose the active worksheet type and derive a capability/configuration object for shared UI components. The toolbar consumes capabilities and callbacks; it should not decide backend semantics by inspecting button visibility.
 
-`useSheet` ignores obsolete load responses, including the extra effect setup/cleanup in development StrictMode. Loading failures show Retry. The grid is not mounted until loading succeeds.
+Target capability split:
 
-```text
-User edit → Handsontable afterChange
-          → changesToInputs → enqueue → saveQueue
-          → api/cells → invoke('saveCells', { sheetId, cells })
-```
+| Worksheet type | Shared grid | Jira Query capability | Query target |
+|---|---|---|---|
+| Blank Grid | Editable | Cell-level Basic/raw + Metric | Selected cell |
+| Import CSV | Editable after import | Same cell-level capability as Blank Grid | Selected cell |
+| From Jira | Jira-owned cells locked; custom columns editable | Sheet-level Basic/raw filter; no Metric | Whole Jira issue table |
+| Sprint Capacity | Predefined Jira fields locked; Available Hours/custom columns editable | No generic Jira Query in MVP | Sprint-specific backend logic |
 
-Only `edit`, `CopyPaste.paste`, `CopyPaste.cut`, `Autofill.fill`, `UndoRedo.undo`, and `UndoRedo.redo` are saved through this event path. Unchanged values are skipped. Blank values become `kind: 'empty'`; other values become manual strings. Editing a JQL cell replaces it with manual text (or clears it).
+Architecture rules:
+- Reuse the query-editor UI where practical, but dispatch cell-level and sheet-level query submission through different handlers/contracts.
+- Do not implement From Jira by routing its filter through `useCellQuery`; its filter replaces/reconciles a whole Jira-backed result set.
+- Sprint Capacity does not use the generic Jira Query action. Its Jira data comes from the saved sprint configuration.
+- Per-worksheet selection, query draft/pending state and async request identity stay with the worksheet session rather than the mounted toolbar.
+- Changing worksheet type changes both control visibility and operation semantics. Hiding Metric alone is not sufficient.
+- User-facing toolbar behaviour belongs in `WORKBOOK_BEHAVIOUR.md`.
 
-Programmatic `jql-result` and `refresh` writes are ignored by this conversion, so displayed counts do not overwrite query definitions. A paste arrives as one change batch.
+CSV import/export ownership:
+- The frontend owns file selection and `.csv` parsing in `import-export/`.
+- Parsed CSV values are normalised into ordinary worksheet cells before persistence.
+- The backend owns creating the imported worksheet, validating cell writes and storing those cells.
+- CSV/PDF export is generated in the frontend from the currently selected, already-authorised worksheet state.
+- The MVP does not require a dedicated backend export-history or file-generation service.
+- XLSX import/export is outside the MVP.
 
-The save queue sends the first edit immediately and allows one request at a time. Pending changes are merged by cell position; the latest pending edit wins. After a successful request, the next batch is sent.
-
-A whole-request failure retains the affected edits, preserving newer pending values. It waits for another edit or Retry before sending again. A per-cell backend rejection retains an error but does not requeue the rejected value; the user must correct that cell. Retry cannot repair invalid data. Errors remain until the failed cells save successfully. Edits stay visible on save failure; there is no rollback or Saved indicator.
-
-## 4. Basic filters and raw JQL
-
-The Filter button opens `CellQueryDialog`. Basic offers Parent, Assignee, Status, Work type, and Labels, with Priority, Reporter, Components, and Fix versions under Add field.
-
-Option lists come from `getFilterOptions`. Parent, Assignee, and Reporter use remote searches with a 250 ms delay for nonempty uncached queries. Other fields load a list and filter it in the browser. Stale replies are ignored. The cache belongs to a mounted field component: switching fields remounts it and discards its cache.
-
-`jql.ts` quotes ordinary values, escapes quotes/backslashes, groups choices within a field using `IN`, and joins fields with `AND`. Pinned `currentUser()` and `EMPTY` choices are emitted as JQL expressions. An empty Basic selection produces an empty string; the backend scopes all queries to the current project.
-
-The popup footer's **Save** action:
-
-1. Captures the selected destination cell and generates Basic JQL.
-2. Calls `runQuery({ metric: 'count', jql })`.
-3. Ignores the response if the Basic selections changed or another Basic request superseded it.
-4. Displays the returned count with source `jql-result`.
-5. Enqueues `{ kind: 'jql', value: { jql, metric: 'count' } }` through the existing save queue.
-
-The displayed result and saved definition are different data. Showing a count does not mean the asynchronous save has finished. The API marks counts as approximate; the UI displays the value without an approximation indicator.
-
-The **JQL** tab contains an independent text editor. **Run query** trims the input, rejects empty text, and executes it against the cell selected when the request starts. It displays the count and saves the definition through the same queue. Its pending/error feedback stays in the editor.
-
-Current interaction details:
-
-- Basic and raw JQL are not converted or synchronised with each other.
-- The footer Save appears only on the Basic tab. Empty Basic criteria are allowed and count the current project's issues; raw JQL uses its own Run query action.
-- Cancel closes the popup; it does not revert Basic selections already held by the query hook.
-- Closing the popup or switching away from raw JQL unmounts its editor and loses the unsaved raw text.
-- Opening a query popup does not restore the selected cell's saved query into the controls.
-- Changing selection while a query runs does not redirect that request to another cell.
-- Saved filters is disabled. Count is the only implemented metric.
-
-## 5. Refresh
-
-After a grid loads, `useSheetSync` requests `refreshSheet`. The same backend operation is available through Refresh in the toolbar. The button is disabled while a refresh is pending.
-
-The backend reruns saved JQL cells and returns results such as `{ cell: 'A1', ok: true, count: 7 }`. `cellReferenceToPosition` converts the address to zero-based coordinates. Successful results display a number; failed results display `#ERROR: <reason>`. Invalid address strings are skipped.
-
-Writes use source `refresh` and do not enter the save queue. Request failure displays “Refresh failed. Please try again.” and logs the underlying error. There is no success banner.
-
-Automatic refresh derives its pending state from the newly loaded array and publishes state when the request completes. Cleanup ignores obsolete automatic responses. Manual refresh uses an in-flight guard to avoid duplicate refresh requests.
-
-Refresh reads definitions already saved on the backend. It does not drain the save queue, periodically poll Jira, merge other users' edits, or implement collaboration conflict handling. A count can change on screen before a query definition has finished saving.
-
-## 6. Backend boundary and styling
+## 3. API boundary
 
 | Frontend API file | Resolver | Purpose |
 |---|---|---|
-| `sheets.ts` | `getSheet` | Load the current project's first sheet |
-| `cells.ts` | `saveCells` | Persist changed cells |
-| `queries.ts` | `runQuery` | Return a project-scoped issue count |
-| `filters.ts` | `getFilterOptions` | Look up filter choices |
-| `sync.ts` | `refreshSheet` | Recalculate saved JQL cells |
+| `sheets.ts` | `listSheets`, `createSheet`, `getSheet`, `renameSheet`, `deleteSheet` | Worksheet listing/loading, creation, persisted renaming and deletion |
+| `cells.ts` | `saveCells` | Cell persistence boundary |
+| `queries.ts` | `runQuery` | Jira query execution boundary |
+| `filters.ts` | `getFilterOptions` | Jira filter-option lookup |
+| `sync.ts` | `refreshSheet` | Worksheet refresh boundary |
 | `host.ts` | `ping`, `getContext` | Helpers; not used by the current screen |
+
+
+The current API wrappers support Blank Grid workflows. As worksheet types are added, keep distinct semantic contracts rather than overloading the cell-query path:
+
+- **Cell aggregate query:** Blank Grid and Import CSV selected-cell Jira aggregates.
+- **From Jira filter/reconciliation:** one saved sheet-level filter that replaces/reconciles Jira rows.
+- **Sprint Capacity:** sprint-specific creation/refresh logic; no user-authored JQL contract in the MVP.
+- **CSV import:** frontend parses the file; backend creation/persistence uses worksheet/cell APIs.
+- **CSV/PDF export:** frontend-only generation from current authorised worksheet state unless a later requirement needs server-side generation.
+
+Exact resolver names should be added to this table when the corresponding backend contracts are implemented.
 
 Only `api/bridge.ts` imports `@forge/bridge`. It imports lazily so bridge initialisation failures are rejected requests that existing UI error handling can display. The frontend does not access Forge SQL directly.
 
-CSS Modules sit beside their owning components; query components share `QueryBuilder.module.css`. `SpreadsheetGrid.css` scopes the selected-cell highlight under the grid wrapper. `global.css` retains the existing active root styling. Toolbar PNGs and filter SVG glyphs remain in use. Host-theme integration and a visual redesign are not part of this refactor.
+## 4. UI standards
 
-## 7. Test coverage
+### 4.1 Atlassian Design System
 
-See the README for commands and test commands.
+Prioritise ADS and native Jira conventions when building or changing the UI. Use Atlaskit controls and design tokens for typography, spacing, colours and interaction states. Reuse existing components and patterns before introducing custom controls or styling.
 
-The unit tests cover grid conversion, change-source filtering, refresh references, save ordering/retries, and Basic JQL generation. Headless React tests exercise the extracted hooks with fake APIs and grid handles. They do not verify Handsontable rendering, CSS, or actual Forge/Jira integration.
+### 4.2 CSS and component conventions
 
-Dialog tests cover the tab-specific Save action; hook tests include project-wide Basic queries and blank raw-JQL protection. Actual browser rendering and Jira integration need separate verification.
+Keep CSS Modules beside their owning components. `global.css` owns document sizing, base typography and themed surfaces; Handsontable styles and `SpreadsheetGrid.css` own grid presentation. Check the actual rendered appearance inside Jira, including keyboard focus and light/dark themes; Handsontable's own theme may differ from native Jira.
 
-## 8. Current boundaries
+### 4.3 Host theming and layout
 
-- One fixed-size sheet; no tab management or additional sheet types.
-- Copy/paste toolbar buttons, bold, italic, and font colour have no action handlers. Font size logs its selection; the sum popup displays “Content”. Grid clipboard handling remains Handsontable's responsibility.
-- Formula cells display text; no formula engine is configured.
-- Formatting fields exist in returned cell types, but this UI does not apply or save formatting.
-- Query cells are editable, and raw/Basic query settings are not restored from the selected cell.
-- No periodic synchronisation, collaboration merge, save-completion indicator, or import/export.
-- Pending saves live in memory; leaving or reloading the page can lose unfinished work.
-- The build can warn about the large Handsontable-containing bundle. The warning is not suppressed.
+`main.tsx` loads the Atlaskit CSS reset before application styles and enables Forge host theming before mounting React. Host initialisation has a timeout and displays a warning on failure while allowing the app to render. The theme call runs when embedded in Forge, including through the tunnel. Standalone Vite skips it but still needs Jira for real sheet APIs.
 
-Update this guide when an implemented change materially affects how the frontend is understood; routine internal changes do not require documentation edits. Describe implemented behaviour here and keep proposed features in their own specifications.
+The Forge page uses `layout: blank`, with the heading and workspace rendered by React. The root uses viewport height and a flex column; the grid takes the remaining space with `min-height: 0` and keeps its own scrolling. Keep page layout and grid scrolling separate.
+
+Atlaskit portal compatibility is configured in `main.tsx`; icon export compatibility is handled in `features/workbook/icons.ts`. Check these adapters when changing dependency imports or startup. Keep CSS Module classes referenced by their components so production builds retain the styles, and keep compatibility overrides scoped to their owning components.
+
+## 5. Verification
+
+See [README.md](README.md) for commands. Unit and hook tests cover data transformations, state and request handling with fake APIs. The Playwright suite in `frontend/browser-tests/` exercises real components and Handsontable with controlled Forge responses. These checks do not establish real Jira integration or visual parity.
+
+When changing frontend behaviour or styling:
+
+- Check rendering inside Jira against Atlassian Design System conventions: typography, spacing, colours, sizing, hover, keyboard focus and host light/dark themes.
+- Verify the affected workflow against [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md), including its failure and pending-request behaviour.
+- Run relevant regression, lint, type and build checks. Update expectations when agreed behaviour changes, while preserving regression coverage.
+
+### 5.1 Production-build verification
+
+The deployable production build is the final verification target. Vite processes dependency imports and CSS differently during development and production bundling, so a working development server or Forge tunnel does not guarantee the same behaviour after deployment. Verify the built application's interactions and appearance as well as successful compilation.
+
+From `frontend/`, run `PLAYWRIGHT_PRODUCTION=true npm run test:browser` for production-mode browser regression coverage. It builds a test harness using application components, a separate entry point and mocked Forge Bridge APIs; it does not execute the exact `frontend/dist` artifact or normal host-theme startup. These checks are opt-in and are not enforced by CI.
+
+The final check is the deployed application in the development Jira installation with the tunnel stopped. Follow the README deployment workflow only when deployment is authorised. Local harness checks do not replace this verification. “Production build” refers to compiled assets, not the Forge `production` environment.
+
+## 6. Future architecture direction
+
+### 6.1 Intended feature boundaries
+
+This is proposed guidance, not an inventory of implemented features. Add modules when their functionality is implemented; do not create empty files to match a plan. Existing components can fulfil these roles without being renamed.
+
+| Area | Intended responsibility |
+|---|---|
+| `workbook/` | Compose the screen, tabs, creation controls, status and worksheet management |
+| `grid/` | Shared grid wrapper, worksheet sessions, edit commands, rendering, formulas and save queues |
+| `toolbar/` | Shared editing controls driven by worksheet capabilities/callbacks; no worksheet-specific backend semantics inside the toolbar |
+| `jira-query/` | Reusable Basic/raw query-editor UI; cell-level and sheet-level owners provide different submission handlers |
+| `jira-table/` | Issue-row mapping, Jira-owned fields and editable custom-data rules |
+| `sprint-capacity/` | Sprint selection, assignee rows and capacity calculations |
+| `import-export/` | Frontend CSV parsing plus client-side CSV/PDF export; imported cells reuse shared worksheet infrastructure |
+
+Preserve these principles as the application grows:
+
+- Keep each feature's components, hooks, logic, types and styles together.
+- Reuse one grid and toolbar across worksheet types; keep type-specific rules with the relevant feature.
+- Keep sessions and pending work associated with their worksheet across tab changes.
+- Let query builders edit drafts and enclosing dialogs own submission. Toolbar controls receive commands instead of accessing Forge or Handsontable directly.
+- Keep Forge Bridge access in `api/`. Add operations only when supported backend contracts exist; Jira execution, project scoping and persistence remain in the backend.
+- Extend the existing tests as behaviour is implemented.
+
+Import scope is fixed as CSV. The frontend parses `.csv` values into the ordinary editable worksheet model, then persists them through backend worksheet/cell contracts. Imported worksheets reuse Blank Grid editing and cell-level Jira-query capabilities after import. CSV/PDF export is generated client-side from the selected authorised worksheet state. User-facing behaviour is documented in [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md), section 2.5.
+
+### 6.2 Illustrative complete target tree
+
+The comments explain each file's intended responsibility. **STATE** means a React provider owning shared state; **TEST** means behaviour verification. The proposed test list illustrates coverage areas and does not replace the current test suite.
+
+```text
+frontend/
+├── index.html                           # ENTRY: HTML page containing React's root element
+├── package.json                         # CONFIG: dependencies and frontend commands
+├── package-lock.json                    # CONFIG: exact dependency versions
+├── vite.config.ts                       # CONFIG: React build and development server
+├── eslint.config.js                     # CONFIG: code-quality rules
+├── tsconfig.json                        # CONFIG: connects TypeScript configurations
+├── tsconfig.app.json                    # CONFIG: TypeScript settings for frontend code
+├── tsconfig.node.json                   # CONFIG: TypeScript settings for build/config files
+│
+├── public/
+│   └── favicon.svg                      # ASSET: application favicon
+│
+├── src/
+│   ├── main.tsx                         # STARTUP: initialise host integration and mount React
+│   │
+│   ├── app/
+│   │   ├── App.tsx                      # UI: mounts error boundary, sheet state, and main screen
+│   │   └── ErrorBoundary.tsx            # UI: fallback for unexpected React rendering errors
+│   │
+│   ├── api/                             # All direct Forge Bridge access belongs here
+│   │   ├── bridge.ts                    # API: shared lazy access to @forge/bridge
+│   │   ├── host.ts                      # API: project context, Jira theme setup, ping
+│   │   ├── sheets.ts                    # API: list, load, create/import, rename, and delete sheets
+│   │   ├── cells.ts                     # API: save changed cells and supported formatting
+│   │   ├── queries.ts                   # API: selected-cell Jira aggregates for Blank/Import CSV
+│   │   ├── filters.ts                   # API: load selectable Jira filter options
+│   │   ├── jiraSheets.ts                # API: From Jira sheet-level filter/reconciliation contracts
+│   │   ├── sprints.ts                   # API: Sprint Capacity creation/refresh contracts
+│   │   └── sync.ts                      # API: request refreshed sheet data and updates
+│   │
+│   ├── features/
+│   │   ├── workbook/                    # Project-level screen containing all sheet tabs
+│   │   │   ├── WorkbookShell.tsx        # UI: arranges toolbar, grid, status, tabs, and dialogs
+│   │   │   ├── WorkbookShell.module.css # STYLE: page layout and available grid space
+│   │   │   ├── SheetTabBar.tsx          # UI: switch tabs; add, rename, and delete actions
+│   │   │   ├── SheetTabBar.module.css   # STYLE: tab-strip layout and active-tab appearance
+│   │   │   ├── CreateSheetDialog.tsx    # UI: Blank / From Jira / Sprint / Import choices
+│   │   │   ├── SheetStatus.tsx          # UI: loading, saving, saved, sync status, errors/retry
+│   │   │   ├── useWorkbook.ts           # HOOK: sheet list, active sheet ID, sheet management
+│   │   │   └── types.ts                 # TYPES: frontend workbook state and creation choices
+│   │   │
+│   │   ├── grid/                        # Shared spreadsheet behaviour for every sheet type
+│   │   │   ├── SpreadsheetGrid.tsx      # UI: the single Handsontable wrapper
+│   │   │   ├── SpreadsheetGrid.css      # STYLE: scoped grid headers, locked cells, indicators
+│   │   │   ├── SheetSessionsProvider.tsx # STATE: owns sheet sessions and queues by sheet ID
+│   │   │   ├── useSheet.ts              # HOOK: accesses one shared sheet session and its actions
+│   │   │   ├── useSheetSync.ts          # HOOK: refresh lifecycle and incoming-update handling
+│   │   │   ├── grid.ts                  # LOGIC: sheet data ↔ grid values and change events
+│   │   │   ├── gridCommands.ts          # LOGIC: selected-range editing and formatting commands
+│   │   │   ├── cellRenderers.ts         # GRID UI: draws query indicators and locked-cell markers
+│   │   │   ├── saveQueue.ts             # LOGIC: batches, orders, and retries cell saves
+│   │   │   ├── formulas.ts              # LOGIC: formula-engine integration and recalculation
+│   │   │   └── types.ts                 # TYPES: sheet view data, selections, editing capabilities
+│   │   │
+│   │   ├── toolbar/
+│   │   │   ├── SpreadsheetToolbar.tsx   # UI: formatting, clipboard, formulas, query, refresh
+│   │   │   └── SpreadsheetToolbar.module.css # STYLE: toolbar spacing and control groups
+│   │   │
+│   │   ├── jira-query/                  # Query editing shared by blank and Jira-connected sheets
+│   │   │   ├── QueryBuilder.tsx         # UI: coordinates Basic and raw JQL editing modes
+│   │   │   ├── BasicFilter.tsx          # UI: field list, add/remove fields, selected choices
+│   │   │   ├── FilterOptions.tsx        # UI: field-option search and selection checkboxes
+│   │   │   ├── JqlEditor.tsx            # UI: raw JQL text input and validation messages
+│   │   │   ├── CellQueryDialog.tsx      # UI: selected-cell metric, Insert/Update/Cancel workflow
+│   │   │   ├── QueryBuilder.module.css  # STYLE: query-builder layout and custom presentation
+│   │   │   ├── useFilterOptions.ts      # HOOK: fetch, debounce, cache, and retry option loading
+│   │   │   ├── fields.ts                # LOGIC: field definitions, labels, and pinned choices
+│   │   │   ├── jql.ts                   # LOGIC: generate JQL and parse supported Basic queries
+│   │   │   └── types.ts                 # TYPES: query drafts and Basic filter selections
+│   │   │
+│   │   ├── jira-table/                  # Behaviour specific to “From Jira” sheets
+│   │   │   ├── SheetFilterDialog.tsx    # UI: sheet-level filter and replacement confirmation
+│   │   │   ├── jiraTable.ts             # LOGIC: issue-row mapping, locked fields, custom-data rules
+│   │   │   └── types.ts                 # TYPES: issue-row identities and custom-column models
+│   │   │
+│   │   ├── sprint-capacity/             # Behaviour specific to sprint-planning sheets
+│   │   │   ├── SprintPicker.tsx         # UI: choose the fixed sprint during sheet creation
+│   │   │   ├── capacity.ts              # LOGIC: assignee rows, capacity calculations, warnings
+│   │   │   └── types.ts                 # TYPES: sprint configuration and capacity-row models
+│   │   │
+│   │   └── import-export/
+│   │       ├── ImportCsvDialog.tsx      # UI: choose/validate .csv and display import progress/errors
+│   │       ├── ExportMenu.tsx           # UI: client-side CSV and PDF export for active worksheet
+│   │       ├── csvImport.ts             # LOGIC: parse CSV values → normalised ordinary cells
+│   │       ├── csvExport.ts             # LOGIC: sheet snapshot → CSV file
+│   │       └── pdfExport.ts             # LOGIC: sheet snapshot → PDF file
+│   │
+│   ├── assets/                          # ASSETS: retain existing images until consumers are replaced
+│   │
+│   └── styles/
+│       └── global.css                   # STYLE: document sizing, resets, typography, themed background
+│
+└── test/
+    ├── grid.test.ts                     # TEST: grid data and edit conversion
+    ├── saveQueue.test.ts                # TEST: batching, ordering, failures, and retries
+    ├── sheetSessions.test.tsx           # TEST: tab switching while requests/saves are pending
+    ├── jql.test.ts                      # TEST: JQL generation and supported conversion
+    ├── queryBuilder.test.tsx            # TEST: editing drafts, mode switching, and validation
+    ├── jiraTable.test.ts                # TEST: row identity and custom-data preservation/removal
+    ├── capacity.test.ts                 # TEST: capacity calculations and missing estimates
+    └── fixtures/
+        └── sheets.ts                   # TEST DATA: representative sheets and cells
+```

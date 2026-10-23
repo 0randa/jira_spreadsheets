@@ -73,6 +73,17 @@ repo/
   - `repositories/` → Forge SQL
   - `clients/` → Jira REST API
 
+## Frontend Engineering Standards
+
+See [FRONTEND.md](FRONTEND.md) for frontend engineering guidance, current implementation, provisional areas and planned behaviour.
+
+Use public Atlassian Design System guidance for UI development:
+
+- [Components and their usage guidance](https://atlassian.design/components/)
+- [Design tokens in code](https://atlassian.design/foundations/tokens/use-tokens-in-code)
+- [Typography](https://atlassian.design/foundations/typography/applying-typography/)
+- [Accessibility](https://atlassian.design/foundations/accessibility)
+
 # 2. First-Time Setup
 
 Use this once when setting up the project without Docker.
@@ -140,7 +151,7 @@ Use this once when setting up the project without Docker.
 ## Terminology
 
 - ONE Forge app
-  - App ID: `251bacf6-7886-4062-9e1d-3dbf2c9ccc6b`
+  - App ID: `<your-app-id>` — read the UUID from `app.id` in `manifest.yml`.
 
 - JIRA SITE = where the app runs
   - shared site: `https://one-atlas-qjml.atlassian.net`
@@ -163,6 +174,10 @@ Use this once when setting up the project without Docker.
   - connects a deployed Forge environment to a Jira site
   - normally only required once per environment/site
 
+- installation ID
+  - `<your-installation-id>` — find it with `forge install list` (Docker: `docker compose run --rm --no-deps dev forge install list`).
+  - Match the intended environment and Jira site. Installation IDs are different from the app/environment IDs used in project-page URLs. Keep actual installation IDs out of this public guide.
+
 - `forge install --upgrade`
   - upgrades an existing installation when scopes/permissions require it
 
@@ -170,8 +185,8 @@ Use this once when setting up the project without Docker.
   - `https://.../jira/{projectType}/projects/{projectKey}/apps/{appId}/{envId}`
 
 - production environment
-  - env ID: `e3ac5089-14cb-4930-8ce4-1ba3d343c7a7`
-  - URL: `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/251bacf6-7886-4062-9e1d-3dbf2c9ccc6b/e3ac5089-14cb-4930-8ce4-1ba3d343c7a7`
+  - env ID: `<your-environment-id>` — find the production environment ID with `forge environments list`.
+  - URL: `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/<your-app-id>/<your-environment-id>`
 
 ## Existing Project Setup
 
@@ -344,6 +359,14 @@ Use this full workflow when developing with host tools. Section 5 provides the D
   - do not copy another pair's unfinished files manually
   - integrate through committed branches and Merge Requests
 
+## Local browser regression tests
+
+Run existing frontend unit tests with `npm run test:frontend`. For real Handsontable and DOM interaction regressions, install Chromium once with `cd frontend && npx playwright install chromium`, then run `npm run test:browser --prefix frontend` from the repository root. The suite mounts actual frontend components in StrictMode and controls only external Forge responses; Jira authentication is not required.
+
+The browser suite starts a separate local Vite harness on `127.0.0.1:5174`; keep that port free. Traces and results go to ignored `frontend/.cache/playwright/`. Browser tests are separate from existing validation and CI commands.
+
+Run Chromium on the host. The current Docker development image does not include browsers or their Linux system libraries, so synchronising npm dependencies alone does not make browser tests runnable inside it. Existing unit tests, lint, typecheck and build continue to run in Docker; no Docker configuration change is required.
+
 # 5. Docker Development Workflow
 
 > One `dev` container runs Node 24, npm, Forge CLI 14.2.0, Vite, and the Forge tunnel. Jira and Forge SQL remain hosted by Atlassian. Live Jira/tunnel verification requires your private credentials and an already-installed personal development environment.
@@ -352,7 +375,24 @@ Use this full workflow when developing with host tools. Section 5 provides the D
 
 The default command runs `docker/start-dev.mjs`, which checks dependencies/settings, waits up to 30 seconds for Vite, then starts the personal Forge tunnel. Both processes stream logs to Terminal 1. If either exits unexpectedly, development stops with a failure status. Ctrl+C or Compose shutdown stops both process groups. One-off commands override this default, so installing dependencies and running code checks do not start Vite or Forge.
 
-Vite listens on `0.0.0.0` inside the container, with host access limited to `http://127.0.0.1:5173`. The existing Vite configuration and application behaviour are unchanged. Ordinary source edits are visible through the bind mount. Docker can stay running during commits and pushes; stop it before switching branches or integrating substantial file changes.
+Vite listens on `0.0.0.0` inside the container, with host access limited to `http://127.0.0.1:5173`. Forge CLI 14.2.0 serves the single `main` Custom UI resource on port `8000`, also published only on host loopback. Jira loads this Forge endpoint, which injects the iframe bridge and proxies Vite; publishing Vite alone leaves Jira unable to complete its iframe handshake. Keep port `8000` free for this service. The existing Vite configuration and application behaviour are unchanged. Ordinary source edits are visible through the bind mount. Docker can stay running during commits and pushes; stop it before switching branches or integrating substantial file changes.
+
+If Jira stays on a grey loading bar with an iframe bridge handshake timeout, check `curl --fail http://localhost:8000/` from the host after the tunnel is ready. It should return the app HTML containing `global-bridge.js`. After changing Compose port mappings, use `docker compose up -d dev` to recreate the service; `docker compose restart` does not apply new mappings. This checks iframe delivery, not browser execution or spreadsheet functionality.
+
+## One workbook in development and deployment
+
+The app always uses the backend-connected workbook. There is no preview flag or separate in-memory workspace. Both the Docker tunnel and deployed app list saved worksheets, show the chooser when none exist, and persist Blank Grid creation, edits, rename and deletion. The other three creation workflows remain unavailable.
+
+Stopping Docker stops the tunnel; Jira then uses the code last deployed to that Forge environment. `forge deploy` uploads `frontend/dist` as configured in `manifest.yml`; it does not run the Vite build. To publish the latest source to your personal `development` environment, run these commands from the repository root **when deployment is authorised**:
+
+```bash
+docker compose down
+docker compose run --rm --no-deps dev npm run build:frontend
+docker compose run --rm --no-deps dev forge lint
+docker compose run --rm --no-deps dev forge deploy -e development
+```
+
+The one-off commands work with the long-running development service stopped. Refresh Jira after deployment. Use the same installed Forge environment to compare behaviour and saved data; separate installations have separate databases. Each environment still needs its database prerequisites from [BACKEND.md](BACKEND.md). This change does not deploy or prepare teammates' databases. Direct Vite access without Jira's Forge Bridge is not a standalone app.
 
 ## Docker First-Time Setup
 
@@ -390,6 +430,8 @@ Do this once. Use `main` after the Docker changes are merged; before then, check
     - `docker compose build`
   - install dependencies:
     - `docker compose run --rm dev npm run install:all`
+    - after both installs succeed, this records the root and frontend dependency file hashes inside their dependency volumes; no Forge credentials are required
+    - existing Docker users adopting the dependency check must rebuild the image once, then run this install command to initialise the records
   - verify Forge:
     - `docker compose run --rm dev forge whoami`
     - `docker compose run --rm dev forge environments list`
@@ -487,10 +529,13 @@ Do not work directly on `main`.
     - **Terminal 1**
       - `docker compose up`
 
-- `<new-branch>`: final check before push
+- `<new-branch>`: forge deploy your environement for reviewer + final check before push on website
+  - **Terminal 1: Docker running**
   - **Terminal 2**
-    - `docker compose exec dev npm run validate:forge`
-    - `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
+    - Validate again
+      - `docker compose exec dev npm run validate:forge`
+    - Deploy your current branch
+      - `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
     - stop the tunnel before checking the deployed snapshot:
       - `docker compose down`
   - **Browser**
@@ -547,7 +592,11 @@ Do not work directly on `main`.
 
 Use this section when something changes outside the normal edit → test → validate → commit workflow.
 
-Dependency volumes survive `docker compose down` and image rebuilds. `docker compose up --build` alone does not refresh installed packages: after either root or frontend manifest/lockfile changes, stop development and run `docker compose run --rm dev npm run install:all`. If image inputs also changed, build first, reinstall dependencies second, then start. Set Linux UID/GID before the first build and volume creation; changing them later does not change ownership in existing volumes.
+When a teammate changes either project's `package.json` or `package-lock.json` and you run `git pull`, your files update but Docker's installed packages remain in their persistent volumes. The next `docker compose up` compares all four files with the SHA-256 hashes recorded after the last successful `install:all`. If they differ, or either installation record is missing, startup stops before Vite and Forge and prints the recovery commands. Docker does not reinstall automatically. The same check applies after merges and branch switches; it does not monitor dependency changes while development is already running.
+
+Dependency volumes and their records survive `docker compose down` and image rebuilds. Normal dependency changes require reinstalling, not rebuilding the image; `up --build` alone does not refresh packages. The root `install:all` helper still runs `npm ci` followed by `npm ci --prefix frontend`, then records both installations only if both succeed. Failed installs leave startup blocked. Direct `npm ci` commands do not create these records; use `install:all` for Docker recovery. Host development and CI use the same credential-free command.
+
+The recovery steps below run from the repository root containing `compose.yaml`. The one-off `dev` container works in `/workspace` and shares both dependency volumes; `--rm` removes that container, not its dependencies. Do not add `-v` to `down`. If image inputs also changed, build first, reinstall second, then start. Set Linux UID/GID before the first build and volume creation; changing them later does not change ownership in existing volumes.
 
 - you changed normal application code only
   - this means you changed files such as:
@@ -575,14 +624,15 @@ Dependency volumes survive `docker compose down` and image rebuilds. `docker com
     - added or removed an npm package
     - changed a package version
     - changed an npm script
-    - pulled/merged another branch that changed either dependency file
-  - dependencies inside Docker may now be out of date
-  - **Terminal 2**
+    - pulled/merged another branch that changed either file in the repository root or `frontend/`
+  - Docker stops at startup if installed dependencies are outdated or unverified; no image rebuild is needed for these file changes
+  - **Terminal 2 — host, repository root**
     - stop Docker:
       - `docker compose down`
     - reinstall root + frontend dependencies:
       - `docker compose run --rm dev npm run install:all`
-  - **Terminal 1**
+    - continue only after installation succeeds; resolve any manifest/lockfile mismatch instead of bypassing the lockfile
+  - **Terminal 1 — host, repository root**
     - restart development:
       - `docker compose up`
 
@@ -821,20 +871,6 @@ The existing large-bundle warning remains (main JavaScript chunk approximately 2
 
 To rerun only the Docker helper's simulated-process tests from the repository root, use `docker compose run --rm dev node --test docker/check-start-dev.mjs`. They run separately from the unchanged application validation scripts.
 
-**Second-teammate acceptance remains pending.** On a fresh clone of this branch (or `main` after merge), another teammate should record their results:
-
-- [ ] Record OS, CPU architecture, Docker and Compose versions; on Windows use the WSL2 filesystem and a WSL-connected editor.
-- [ ] Build the image and install both dependency sets into fresh volumes; confirm generated files have usable ownership (set Linux UID/GID first).
-- [ ] Run `docker compose run --rm dev npm run validate` without Forge credentials.
-- [ ] Configure their own private credentials and installed personal Forge environment; confirm identity and Jira access.
-- [ ] Start `docker compose up`; confirm Vite and Forge tunnel stay running.
-- [ ] Open the personal environment in Jira, edit frontend code and verify hot reload; edit backend code and verify rebundling and the resulting Jira behaviour.
-- [ ] Run `docker compose exec dev npm run validate:forge` and relevant grid/query/save smoke checks in Jira.
-- [ ] Stop with Ctrl+C or `docker compose down`, restart without reinstalling, and confirm dependencies persist and development still works.
-- [ ] Stop the tunnel before checking any already-deployed snapshot; report failures and logs with credentials removed.
-
-Docker does not supply a local Jira or Forge SQL instance. Passing container checks does not establish that the app works in Jira, and this verification did not deploy anything.
-
 # 6. Production / Client Demo Release
 
 Production is separate from normal development.
@@ -850,7 +886,7 @@ Production is separate from normal development.
   - normal code-only production deploys do not require another install
 
 - production URL
-  - `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/251bacf6-7886-4062-9e1d-3dbf2c9ccc6b/e3ac5089-14cb-4930-8ce4-1ba3d343c7a7`
+  - `https://one-atlas-qjml.atlassian.net/jira/software/projects/MSD/apps/<your-app-id>/<your-environment-id>`
 
 - release from host tools
   - **Terminal 2 / repository root**
@@ -1008,10 +1044,10 @@ Use only if the tutor must reproduce their own Forge installation.
 - Jason Widjaja
 - Andy Ruan
 - Arshia John
-- Unaiza Hubab
 - Guangsi Zeng
+- Unaiza Hubab
 - Regan Benedetti
 
 # 10. License
 
-TODO.
+MIT License

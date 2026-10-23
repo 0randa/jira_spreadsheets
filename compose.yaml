@@ -10,6 +10,8 @@ services:
     stop_grace_period: 15s
     ports:
       - "127.0.0.1:5173:5173"
+      # Forge serves the main Custom UI resource here, injecting its iframe bridge.
+      - "127.0.0.1:8000:8000"
     # Empty credentials are valid for installation and one-off code checks.
     environment:
       FORGE_EMAIL: ${FORGE_EMAIL:-}

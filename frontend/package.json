@@ -6,17 +6,24 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "npm run lint:js && npm run lint:css",
+    "lint:js": "eslint .",
+    "lint:css": "stylelint \"src/**/*.css\"",
     "typecheck": "tsc -b && tsc --noEmit -p tsconfig.test.json",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@atlaskit/button": "^25.4.4",
     "@atlaskit/css": "^1.1.6",
+    "@atlaskit/css-reset": "^8.4.6",
     "@atlaskit/icon": "^38.0.2",
+    "@atlaskit/modal-dialog": "17.0.1",
+    "@atlaskit/platform-feature-flags": "2.2.1",
     "@atlaskit/popup": "^9.0.2",
     "@atlaskit/primitives": "^22.5.4",
     "@atlaskit/select": "^23.1.2",
+    "@atlaskit/textfield": "10.2.6",
     "@atlaskit/tokens": "^20.4.1",
     "@forge/bridge": "^7.1.0",
     "@forge/react": "^12.3.0",
@@ -26,8 +33,11 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@atlaskit/eslint-plugin-design-system": "16.13.9",
+    "@atlaskit/stylelint-design-system": "5.1.4",
     "@compiled/vite-plugin": "^2.0.4",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.64.1",
     "@types/node": "^24.13.3",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
@@ -40,8 +50,9 @@
     "install": "^0.13.0",
     "npm": "^11.21.0",
     "react-test-renderer": "18.3.1",
+    "stylelint": "17.16.0",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.69.0",
-    "vite": "^8.3.0"
+    "vite": "^8.3.3"
   }
 }

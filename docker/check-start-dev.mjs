@@ -1,7 +1,7 @@
 // Run explicitly with node --test; keep these Node tests out of Vitest discovery.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { setImmediate } from 'node:timers/promises'
@@ -9,6 +9,7 @@ import test from 'node:test'
 
 // Docker startup logic under test; application tests remain unchanged.
 import { checkStartup, runDevelopment } from './start-dev.mjs'
+import { checkDependencies, installDependencies } from './dependencies.mjs'
 
 async function fixture(t) {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'forge-dev-test-'))
@@ -17,6 +18,10 @@ async function fixture(t) {
     await mkdir(path.dirname(path.join(cwd, file)), { recursive: true })
     await writeFile(path.join(cwd, file), '')
   }
+  for (const file of ['package.json', 'package-lock.json', 'frontend/package.json', 'frontend/package-lock.json']) {
+    await writeFile(path.join(cwd, file), '{}\n')
+  }
+  await installDependencies(cwd, () => ({ status: 0 }))
   return {
     cwd,
     env: { FORGE_EMAIL: 'example@example.com', FORGE_API_TOKEN: 'test-only-token', FORGE_ENVIRONMENT: 'example-dev' },
@@ -64,6 +69,62 @@ test('missing dependencies explain the explicit install command', async t => {
   const { cwd, env } = await fixture(t)
   await rm(path.join(cwd, 'frontend/node_modules'), { recursive: true })
   await assert.rejects(checkStartup(cwd, env), /docker compose run --rm dev npm run install:all/)
+})
+
+test('successful installation records both projects using the existing npm commands', async t => {
+  const { cwd } = await fixture(t)
+  const commands = []
+  await installDependencies(cwd, (args, directory) => {
+    commands.push(args)
+    assert.equal(directory, cwd)
+    return { status: 0 }
+  })
+  assert.deepEqual(commands, [['ci'], ['ci', '--prefix', 'frontend']])
+  await checkDependencies(cwd)
+  for (const dir of ['.', 'frontend']) {
+    const record = JSON.parse(await readFile(path.join(cwd, dir, 'node_modules/.forge-dependency-state.json'), 'utf8'))
+    assert.equal(record.version, 1)
+    assert.match(record.hashes['package.json'], /^[a-f0-9]{64}$/)
+    assert.match(record.hashes['package-lock.json'], /^[a-f0-9]{64}$/)
+  }
+})
+
+test('each changed dependency file blocks startup; reinstalling restores it', async t => {
+  const { cwd, env } = await fixture(t)
+  for (const file of ['package.json', 'package-lock.json', 'frontend/package.json', 'frontend/package-lock.json']) {
+    await appendFile(path.join(cwd, file), ' ')
+    await assert.rejects(runDevelopment({ cwd, env, spawnProcess: () => assert.fail('Must not launch tools') }), error => {
+      assert.ok(error.message.includes(file))
+      assert.ok(error.message.includes('docker compose run --rm dev npm run install:all\ndocker compose up'))
+      return true
+    })
+    await installDependencies(cwd, () => ({ status: 0 }))
+    assert.equal(await checkStartup(cwd, env), 'example-dev')
+  }
+})
+
+test('a failed root or frontend install invalidates old records until recovery', async t => {
+  const { cwd } = await fixture(t)
+  for (const failureAt of [0, 1]) {
+    let call = 0
+    await assert.rejects(installDependencies(cwd, () => ({ status: call++ === failureAt ? 7 : 0 })), error => error.exitCode === 7)
+    for (const dir of ['.', 'frontend']) {
+      await assert.rejects(readFile(path.join(cwd, dir, 'node_modules/.forge-dependency-state.json')), { code: 'ENOENT' })
+    }
+    await assert.rejects(checkDependencies(cwd), /unverified/)
+    await installDependencies(cwd, () => ({ status: 0 }))
+    await checkDependencies(cwd)
+  }
+})
+
+test('either volume without its installation record is rejected', async t => {
+  const { cwd } = await fixture(t)
+  for (const dir of ['.', 'frontend']) {
+    await rm(path.join(cwd, dir, 'node_modules/.forge-dependency-state.json'))
+    await assert.rejects(checkDependencies(cwd), /unverified/)
+    await installDependencies(cwd, () => ({ status: 0 }))
+    await checkDependencies(cwd)
+  }
 })
 
 test('missing settings report names without exposing supplied credentials', async t => {

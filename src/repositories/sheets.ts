@@ -5,14 +5,28 @@ const SHEET_COLUMNS = `id, project_id AS projectId, name,
   sheet_type AS type, sheet_order AS \`order\``;
 
 /**
- * Checks if a write failed because the tab name is already taken.
- * the unique index on (project_id, name) throws mysql's duplicate entry error
+ * Retry only collisions with the project's name or append-position indexes.
+ * The installed Forge SDK puts native SQL errors in context.debug; newer
+ * documented responses may expose debug directly. Other failures must surface.
  *
  * @param err whatever the sql call threw
- * @returns true if it was a duplicate name
+ * @returns true if another tab owns this name or append position
  */
-const isDuplicateName = (err: unknown): boolean =>
-  err instanceof Error && err.message.includes("Duplicate entry");
+const isSheetConflict = (err: unknown, index = "name|order"): boolean => {
+  if (!(err instanceof Error)) return false;
+  const context = "context" in err ? err.context : undefined;
+  const debug = "debug" in err
+    ? err.debug
+    : context && typeof context === "object" && "debug" in context
+      ? context.debug : undefined;
+  const message = debug && typeof debug === "object" &&
+    "sqlMessage" in debug && typeof debug.sqlMessage === "string"
+    ? debug.sqlMessage : err.message;
+  return (
+    message.includes("Duplicate entry") &&
+    new RegExp(`\\buq_sheets_project_(${index})\\b`).test(message)
+  );
+};
 
 /**
  * Gets all the project's sheets in tab order.
@@ -97,7 +111,7 @@ export const claimSheetNumber = async (
  * Adds a sheet to a project.
  *
  * @param sheet the new sheet, including where it goes in the tab order
- * @returns false if the project already has a tab with that name
+ * @returns false if the project already has a tab with that name or position
  * @throws any other database error
  */
 export const insertSheet = async (sheet: SheetRow): Promise<boolean> => {
@@ -117,7 +131,7 @@ export const insertSheet = async (sheet: SheetRow): Promise<boolean> => {
       .execute();
     return true;
   } catch (err) {
-    if (isDuplicateName(err)) return false;
+    if (isSheetConflict(err)) return false;
     throw err;
   }
 };
@@ -132,4 +146,27 @@ export const touchSheet = async (sheetId: string): Promise<void> => {
     .prepare("UPDATE sheets SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")
     .bindParams(sheetId)
     .execute();
+};
+
+/** Rename only metadata. The unique index arbitrates competing writes. */
+export const updateSheetName = async (projectId: string, sheetId: string, name: string): Promise<boolean> => {
+  try {
+    await sql.prepare("UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?")
+      .bindParams(name, sheetId, projectId).execute();
+    return true;
+  } catch (error) {
+    if (isSheetConflict(error, "name")) return false;
+    throw error;
+  }
+};
+
+/** No transaction/cascade: keep the parent until every child cleanup succeeds. */
+export const removeSheetData = async (projectId: string, sheetId: string): Promise<void> => {
+  for (const table of ["jira_row_inputs", "jira_rows", "sheet_user_state", "cells"]) {
+    await sql.prepare(`DELETE FROM ${table} WHERE sheet_id = ? AND EXISTS
+      (SELECT 1 FROM sheets WHERE id = ? AND project_id = ?)`)
+      .bindParams(sheetId, sheetId, projectId).execute();
+  }
+  await sql.prepare("DELETE FROM sheets WHERE id = ? AND project_id = ?")
+    .bindParams(sheetId, projectId).execute();
 };

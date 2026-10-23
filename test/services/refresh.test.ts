@@ -92,6 +92,8 @@ const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
     readSheetNumber: async () => 1,
     claimSheetNumber: async () => true,
     insertSheet: async () => true,
+    updateSheetName: async () => true,
+    removeSheetData: async () => {},
     touchSheet: async () => {},
     listCells: async () => rows.map((row) => ({
         rowIdx: 0, colIdx: 0, kind: 'manual', value: '', isBold: false, isItalic: false,
@@ -104,6 +106,16 @@ const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
 
 const jqlRow = (rowIdx: number, colIdx: number, jql: string): Partial<CellRow> => ({
     rowIdx, colIdx, kind: 'jql', value: JSON.stringify({ jql, metric: 'count' }),
+});
+
+test('an empty saved Basic filter reloads and refreshes within the trusted project', async () => {
+    const queries: string[] = [];
+    const response = await refreshProjectSheet('10000', 's1', repoWith([jqlRow(0, 0, '')]), async jql => {
+        queries.push(jql);
+        return 12;
+    });
+    expect(queries).toEqual(['project = 10000']);
+    expect(response.results).toEqual([{ cell: 'A1', ok: true, count: 12 }]);
 });
 
 test('toRefreshCells keeps only jql cells and names them A1-style', () => {

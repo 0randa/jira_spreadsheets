@@ -24,7 +24,7 @@ export const refreshCells = async (
 ): Promise<RefreshSheetResponse> => {
   // keep only the Jira-backed cells (the ones with a jql)
   const jiraCells = cells.filter(
-    (cell): cell is RefreshCell & { jql: string } => Boolean(cell.jql),
+    (cell): cell is RefreshCell & { jql: string } => typeof cell.jql === "string",
   );
 
   // run every query at the same time with Promise.allSettled,

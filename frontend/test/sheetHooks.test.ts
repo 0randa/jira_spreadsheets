@@ -9,15 +9,18 @@ import type { GetSheetResponse, RefreshSheetResponse, RunQueryResponse } from '.
 // Frontend APIs and hooks: exercise loading, saving, refresh, and cell queries
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
-import { getSheet } from '@/api/sheets'
+import { getSheet, listSheets } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import { useWorkbook } from '@/features/workbook/useWorkbook'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
+import { createCellState } from '@/features/grid/cellState'
+import { createSaveQueue } from '@/features/grid/saveQueue'
 import { EMPTY_FILTER } from '@/features/jira-query/fields'
 import { useCellQuery } from '@/features/jira-query/useCellQuery'
 
-vi.mock('@/api/sheets', () => ({ getSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
@@ -51,16 +54,40 @@ function deferred<T>() {
 const gridHandle = () => ({
   current: {
     isReady: vi.fn(() => true),
+    commitEdit: vi.fn(),
     writeCell: vi.fn<SpreadsheetGridHandle['writeCell']>(),
   },
 })
+
+function cellState(grid: ReturnType<typeof gridHandle>, enqueue = vi.fn(), refreshQueries = false) {
+  const data = Array.from({ length: 200 }, () => Array<string>(26).fill(''))
+  const jql = new Map<string, { jql: string; metric: 'count' }>()
+  if (refreshQueries) {
+    jql.set('0:0', { jql: '', metric: 'count' })
+    jql.set('199:25', { jql: 'bad', metric: 'count' })
+  }
+  const state = createCellState(data, jql, createSaveQueue(async inputs => {
+    enqueue(inputs)
+    return { results: inputs.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) }
+  }))
+  state.attach({
+    write: (cells, source) => cells.forEach(({ input, display }) => grid.current.writeCell(
+      { rowIdx: input.rowIdx, colIdx: input.colIdx }, display, source === 'refresh' ? 'refresh' : 'jql-result')),
+    record: () => {},
+  })
+  return state
+}
+
 const count = (value: number): RunQueryResponse => ({ metric: 'count', value, approximate: true })
-const emptySheet: GetSheetResponse = { sheet: { id: 's1', name: 'Sheet 1' }, cells: [] }
+const emptySheet: GetSheetResponse = { sheet: { id: 's1', name: 'Sheet 1', type: 'blank', order: 0 }, cells: [] }
 const doneFilter = {
   ...EMPTY_FILTER, selected: { status: [{ label: 'Done', value: 'Done' }] },
 }
 
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet] })
+})
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
   vi.restoreAllMocks()
@@ -69,7 +96,7 @@ afterEach(() => {
 test('load failure can be retried; edits retain the loaded grid and save through the sheet queue', async () => {
   vi.mocked(getSheet).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(emptySheet)
   vi.mocked(saveCells).mockResolvedValue({ results: [{ rowIdx: 0, colIdx: 0, ok: true }] })
-  const hook = mountHook(() => useSheet(), undefined)
+  const hook = mountHook(() => { const { session, workbook } = useWorkbook(); return useSheet(session, workbook) }, undefined)
   await act(async () => {})
   expect(hook.current.load).toEqual({ state: 'error', message: 'Unavailable' })
 
@@ -85,7 +112,7 @@ test('save errors remain visible until the retained batch is retried successfull
   vi.mocked(getSheet).mockResolvedValue(emptySheet)
   vi.mocked(saveCells).mockRejectedValueOnce(new Error('Save unavailable'))
     .mockResolvedValueOnce({ results: [{ rowIdx: 0, colIdx: 0, ok: true }] })
-  const hook = mountHook(() => useSheet(), undefined)
+  const hook = mountHook(() => { const { session, workbook } = useWorkbook(); return useSheet(session, workbook) }, undefined)
   await act(async () => {})
   await act(async () => { hook.current.onAfterChange([[0, 0, '', 'hello']], 'edit') })
   expect(hook.current.saveError).toBe('Save unavailable')
@@ -100,7 +127,8 @@ test('Basic query captures its destination and saves the definition rather than 
   const grid = gridHandle()
   const selected = { current: { rowIdx: 1, colIdx: 2 } as CellPosition | null }
   const enqueue = vi.fn()
-  const hook = mountHook(() => useCellQuery(grid, selected, enqueue), undefined)
+  const cells = cellState(grid, enqueue)
+  const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
   act(() => hook.current.handleFilterChange(doneFilter))
   let operation!: Promise<void>
   act(() => { operation = hook.current.handleApplyFilter() })
@@ -119,7 +147,8 @@ test('changing Basic selections invalidates an outstanding result', async () => 
   const grid = gridHandle()
   const selected = { current: { rowIdx: 0, colIdx: 0 } }
   const enqueue = vi.fn()
-  const hook = mountHook(() => useCellQuery(grid, selected, enqueue), undefined)
+  const cells = cellState(grid, enqueue)
+  const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
   act(() => hook.current.handleFilterChange(doneFilter))
   let operation!: Promise<void>
   act(() => { operation = hook.current.handleApplyFilter() })
@@ -135,7 +164,8 @@ test('empty Basic criteria run a project-wide count and save the query definitio
   const grid = gridHandle()
   const selected = { current: { rowIdx: 0, colIdx: 0 } }
   const enqueue = vi.fn()
-  const hook = mountHook(() => useCellQuery(grid, selected, enqueue), undefined)
+  const cells = cellState(grid, enqueue)
+  const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
 
   await act(async () => { await hook.current.handleApplyFilter() })
   expect(runQuery).toHaveBeenCalledWith({ metric: 'count', jql: '' })
@@ -152,7 +182,8 @@ test.each(['', ' \n\t '])('blank raw JQL %j cannot run a query or change a cell'
   const grid = gridHandle()
   const selected = { current: { rowIdx: 0, colIdx: 0 } }
   const enqueue = vi.fn()
-  const hook = mountHook(() => useCellQuery(grid, selected, enqueue), undefined)
+  const cells = cellState(grid, enqueue)
+  const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
 
   await expect(hook.current.handleRunJql(jql)).rejects.toThrow('Enter a JQL query before running it.')
   expect(runQuery).not.toHaveBeenCalled()
@@ -165,7 +196,8 @@ test('both query paths require a selected cell; raw queries use the same explici
   const grid = gridHandle()
   const selected = { current: null as CellPosition | null }
   const enqueue = vi.fn()
-  const hook = mountHook(() => useCellQuery(grid, selected, enqueue), undefined)
+  const cells = cellState(grid, enqueue)
+  const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
   await act(async () => { await hook.current.handleApplyFilter() })
   expect(hook.current.filterResult).toEqual({ state: 'error', message: 'Select a spreadsheet cell first.' })
   await expect(hook.current.handleRunJql('status = Done')).rejects.toThrow('select a destination cell')
@@ -185,8 +217,9 @@ test('automatic refresh writes counts/errors once for a loaded grid and ignores 
   vi.mocked(refreshSheet).mockReturnValue(request.promise)
   const grid = gridHandle()
   const data = [['']]
+  const cells = cellState(grid, vi.fn(), true)
   const hook = mountHook<ReturnType<typeof useSheetSync>, string[][] | null>(
-    (input) => useSheetSync(input, grid), null,
+    (input) => useSheetSync('s1', input, grid, cells), null,
   )
   expect(refreshSheet).not.toHaveBeenCalled()
   hook.rerender(data)
@@ -199,7 +232,7 @@ test('automatic refresh writes counts/errors once for a loaded grid and ignores 
     ] })
   })
   expect(grid.current.writeCell.mock.calls).toEqual([
-    [{ rowIdx: 0, colIdx: 0 }, 7, 'refresh'],
+    [{ rowIdx: 0, colIdx: 0 }, '7', 'refresh'],
     [{ rowIdx: 199, colIdx: 25 }, '#ERROR: Bad JQL', 'refresh'],
   ])
   expect(hook.current.isRefreshing).toBe(false)
@@ -211,12 +244,14 @@ test('manual refresh guards duplicate clicks, reports failure, and permits retry
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.mocked(refreshSheet).mockResolvedValueOnce({ results: [] })
   const grid = gridHandle()
-  const hook = mountHook((data: string[][]) => useSheetSync(data, grid), [['']])
+  const cells = cellState(grid, vi.fn(), true)
+  const hook = mountHook((data: string[][]) => useSheetSync('s1', data, grid, cells), [['']])
   await act(async () => {})
   const request = deferred<RefreshSheetResponse>()
   vi.mocked(refreshSheet).mockReturnValueOnce(request.promise).mockResolvedValueOnce({ results: [] })
   let operation!: Promise<void>
   act(() => { operation = hook.current.refresh(); void hook.current.refresh() })
+  await act(async () => {})
   expect(refreshSheet).toHaveBeenCalledTimes(2)
   expect(hook.current.isRefreshing).toBe(true)
   await act(async () => { request.reject(new Error('Offline')); await operation })
@@ -231,12 +266,14 @@ test('an obsolete automatic refresh cannot write into a newly loaded grid', asyn
   const newRequest = deferred<RefreshSheetResponse>()
   vi.mocked(refreshSheet).mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
   const grid = gridHandle()
-  const hook = mountHook((data: string[][]) => useSheetSync(data, grid), [['old']])
+  const cells = cellState(grid, vi.fn(), true)
+  const hook = mountHook((data: string[][]) => useSheetSync('s1', data, grid, cells), [['old']])
+  await act(async () => {})
   hook.rerender([['new']])
   await act(async () => { oldRequest.resolve({ results: [{ cell: 'A1', ok: true, count: 1 }] }) })
   expect(grid.current.writeCell).not.toHaveBeenCalled()
   expect(hook.current.isRefreshing).toBe(true)
   await act(async () => { newRequest.resolve({ results: [{ cell: 'A1', ok: true, count: 2 }] }) })
-  expect(grid.current.writeCell).toHaveBeenCalledWith({ rowIdx: 0, colIdx: 0 }, 2, 'refresh')
+  expect(grid.current.writeCell).toHaveBeenCalledWith({ rowIdx: 0, colIdx: 0 }, '2', 'refresh')
   expect(hook.current.isRefreshing).toBe(false)
 })

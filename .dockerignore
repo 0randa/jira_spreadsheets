@@ -1,5 +1,6 @@
-# Only the startup helper is needed in the image. Source is bind-mounted.
+# Only the startup helpers are needed in the image. Source is bind-mounted.
 **
 !Dockerfile
 !docker/
 !docker/start-dev.mjs
+!docker/dependencies.mjs

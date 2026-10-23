@@ -1,0 +1,30 @@
+/* Centre only these two modals; retain Atlaskit's responsive size limits. */
+:global([data-testid="worksheet-delete--positioner"]),
+:global([data-testid="worksheet-rename-conflict--positioner"]) {
+  /* Atlaskit's desktop top offset is also marked important. */
+  inset-block-start: 0 !important;
+  inset-block-end: 0;
+  margin-block: auto;
+  justify-content: center;
+}
+
+/* Atlaskit owns the modal surface, header, footer and blanket. */
+/* Both dialogs use this class so the module is retained in production builds.
+   Initial focus announces the message; interactive controls retain ADS focus rings. */
+.message:focus {
+  outline: none;
+}
+
+:global([data-testid="worksheet-rename-conflict"] button[data-rename-conflict-ok]) {
+  min-width: 72px;
+  background: var(--ds-background-success-bold, #1f845a);
+  color: var(--ds-text-inverse, #ffffff);
+}
+
+:global([data-testid="worksheet-rename-conflict"] button[data-rename-conflict-ok]:hover) {
+  background: var(--ds-background-success-bold-hovered, #216e4e);
+}
+
+:global([data-testid="worksheet-rename-conflict"] button[data-rename-conflict-ok]:active) {
+  background: var(--ds-background-success-bold-pressed, #164b35);
+}

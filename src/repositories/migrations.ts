@@ -176,6 +176,14 @@ migrationRunner
     "v3_007_sheets_unique_name",
     `ALTER TABLE sheets
      ADD UNIQUE INDEX uq_sheets_project_name (project_id, name)`,
+  )
+  // Reject competing append positions instead of resolving ties by UUID.
+  // Existing duplicate positions must be reviewed before this migration runs;
+  // do not silently renumber worksheets or reset their data.
+  .enqueue(
+    "v3_008_sheets_unique_order",
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_sheets_project_order
+     ON sheets (project_id, sheet_order)`,
   );
 
 let migrated: Promise<string[]> | null = null;
