@@ -107,7 +107,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
-| `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query. Count only for now |
+| `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
 | `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells for one worksheet |
@@ -121,11 +121,10 @@ User-facing success/failure behaviour and current implementation status are docu
 Keep worksheet-type operations semantically separate. Shared UI does not imply one backend query contract.
 
 **Current implemented contract:**
-- `runQuery({ metric: "count", jql })` is a selected-cell aggregate operation used by Blank Grid.
+- `runQuery({ metric, jql })` is a selected-cell aggregate operation used by Blank Grid. `metric` is `count`, `storyPoints` or `timeSpent`.
 
 **Typed in `shared/api.ts` but not implemented yet** (see `docs/design/backend-spec.md`; `TODO(#n)` comments in `src/` mark where each lands):
 - `JqlCellValue.editorMode` is optional. `saveCells` saves it (missing means `"basic"`) and `getSheet` returns older cells as `"basic"`; making it required is a later contract change (#9, spec §2).
-- `metric` allows `storyPoints` and `timeSpent`, but `runQuery` and `saveCells` reject anything except `count` (#2, spec §3).
 - `CellInput` allows formatting fields, but `saveCells` ignores them (#9, spec §2).
 - `SheetType` lists `from_jira`, `sprint_capacity` and `import_csv`, but `createSheet` only makes `blank` (#1, spec §5).
 - `RefreshResult.count` holds the cell's value for any metric. Renaming it to `value` needs a matching frontend change.
