@@ -5,6 +5,13 @@ import RefreshIconModule from '@atlaskit/icon/core/refresh'
 import ChevronLeftIconModule from '@atlaskit/icon/core/chevron-left'
 import ChevronRightIconModule from '@atlaskit/icon/core/chevron-right'
 import CrossIconModule from '@atlaskit/icon/core/cross'
+import UndoIcon from '@atlaskit/icon/core/undo';
+import RedoIcon from '@atlaskit/icon/core/redo';
+import CopyIcon from '@atlaskit/icon/core/copy';
+import ClipboardIcon from '@atlaskit/icon/core/clipboard';
+import TextBoldIcon from '@atlaskit/icon/core/text-bold';
+import TextItalicIcon from '@atlaskit/icon/core/text-italic';
+import FilterIcon from '@atlaskit/icon/core/filter';
 
 // These Atlaskit entry points ship as CommonJS. Vite 8 exposes their module
 // object to ESM callers, while the Node test runner unwraps the default export.
@@ -21,3 +28,10 @@ export const RefreshIcon = iconComponent(RefreshIconModule)
 export const ChevronLeftIcon = iconComponent(ChevronLeftIconModule)
 export const ChevronRightIcon = iconComponent(ChevronRightIconModule)
 export const CrossIcon = iconComponent(CrossIconModule)
+export const UndoIconExp = iconComponent(UndoIcon)
+export const RedoIconExp = iconComponent(RedoIcon)
+export const CopyIconExp = iconComponent(CopyIcon)
+export const PasteIcon = iconComponent(ClipboardIcon)
+export const BoldIcon = iconComponent(TextBoldIcon)
+export const ItalicsIcon = iconComponent(TextItalicIcon)
+export const FilterIconExp = iconComponent(FilterIcon)
