@@ -65,12 +65,13 @@ export type CellFormat = {
 type CellInputBase = { rowIdx: number; colIdx: number } & CellFormat;
 
 // one changed cell, as saveCells takes it
-// formula and formatting are typed but not saved yet
+// leave out kind and value to change only the formatting
 export type CellInput =
   | (CellInputBase & { kind: "manual"; value: string })
   | (CellInputBase & { kind: "formula"; value: string })
   | (CellInputBase & { kind: "jql"; value: JqlCellValue })
-  | (CellInputBase & { kind: "empty"; value: null });
+  | (CellInputBase & { kind: "empty"; value: null })
+  | (CellInputBase & { kind?: undefined; value?: undefined });
 
 // ---- sheet (src/resolvers/sheet.ts) ----
 
