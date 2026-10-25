@@ -305,7 +305,7 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Manual/JQL saving exists; formula writes are missing.
+    - Manual, formula and JQL saving exist.
     - No separate Copy/Paste/Bold/Sum resolvers exist.
   - How:
     - `saveCells` validates and persists supported inputs.
@@ -393,7 +393,7 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Loading, manual/JQL saving and Count queries exist; other metrics and formula saving are missing.
+    - Loading, manual/formula/JQL saving and Count queries exist; other metrics are missing.
   - How:
     - [Sheet resolvers](src/resolvers/sheet.ts) expose create/load/save operations; [sheet services](src/services/sheet.ts) implement them.
     - Creation accepts only `type: "blank"`.
@@ -801,7 +801,7 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Manual/JQL saves work; formula persistence remains unfinished.
+    - Manual, formula and JQL saves work.
   - How:
     - `saveCells` in [sheet.ts](src/resolvers/sheet.ts) validates payload shape and rejects requests above 5,200 cells.
     - `saveSheetCells` in [sheet.ts](src/services/sheet.ts) checks project ownership and validates each input: inside the 200 × 26 grid, supported kind and at most 32,767 characters.

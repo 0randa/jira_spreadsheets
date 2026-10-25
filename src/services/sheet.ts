@@ -40,7 +40,7 @@ export type CellRow = {
 export type CellWrite = {
   rowIdx: number;
   colIdx: number;
-  kind: "manual" | "jql";
+  kind: "manual" | "formula" | "jql";
   value: string;
 };
 
@@ -101,8 +101,15 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
       return { ...base, kind: "manual", value: row.value ?? "" };
     case "formula":
       return { ...base, kind: "formula", value: row.value ?? "" };
-    case "jql":
-      return { ...base, kind: "jql", value: JSON.parse(row.value ?? "") };
+    case "jql": {
+      const query = JSON.parse(row.value ?? "");
+      // cells saved before editorMode existed open in basic
+      return {
+        ...base,
+        kind: "jql",
+        value: { ...query, editorMode: query.editorMode ?? "basic" },
+      };
+    }
     case "empty":
       return { ...base, kind: "empty", value: null };
     default:
@@ -144,12 +151,14 @@ export const parseCellInput = (
       return { ok: true, cell: { ...position, kind, value: null } };
 
     case "manual":
+    case "formula":
       if (typeof value !== "string") {
-        return { ok: false, error: "Manual cell value must be text." };
+        return { ok: false, error: "Cell value must be text." };
       }
       if (value.length > MAX_VALUE_LENGTH) {
         return { ok: false, error: "Cell value is too long." };
       }
+      // formulas are saved as the expression, the frontend works them out
       return { ok: true, cell: { ...position, kind, value } };
 
     case "jql": {
@@ -169,18 +178,22 @@ export const parseCellInput = (
       if (query.jql.length > MAX_VALUE_LENGTH) {
         return { ok: false, error: "JQL is too long." };
       }
-      // TODO(#9): keep editorMode, it's dropped here, see backend-spec §2
+      // the frontend doesn't send it yet, so missing means basic
+      const editorMode = query.editorMode ?? "basic";
+      if (editorMode !== "basic" && editorMode !== "raw") {
+        return { ok: false, error: 'Editor mode must be "basic" or "raw".' };
+      }
       return {
         ok: true,
         cell: {
           ...position,
           kind,
-          value: { jql: query.jql, metric: "count" },
+          value: { jql: query.jql, metric: "count", editorMode },
         },
       };
     }
 
-    // TODO(#9): accept formula and formatting, see backend-spec §2
+    // TODO(#9): accept formatting, see backend-spec §2
     default:
       return {
         ok: false,
@@ -347,10 +360,10 @@ export const saveSheetCells = async (
   for (const cell of changes.values()) {
     const { rowIdx, colIdx } = cell;
 
-    if (cell.kind === "empty" || (cell.kind === "manual" && cell.value === "")) {
+    if (cell.kind === "empty" || cell.value === "") {
       deletes.push({ rowIdx, colIdx });
-    } else if (cell.kind === "manual") {
-      upserts.push({ rowIdx, colIdx, kind: "manual", value: cell.value });
+    } else if (cell.kind === "manual" || cell.kind === "formula") {
+      upserts.push({ rowIdx, colIdx, kind: cell.kind, value: cell.value });
     } else if (cell.kind === "jql") {
       upserts.push({
         rowIdx,
