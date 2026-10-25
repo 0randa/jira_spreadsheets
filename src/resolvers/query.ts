@@ -1,5 +1,5 @@
 import type { Request } from "@forge/resolver";
-import { countIssues, listFields, searchIssuePage } from "../clients/jira";
+import { metricJira } from "../clients/jira";
 import { isMetric, runMetricQuery } from "../services/query";
 import type { RunQueryRequest, RunQueryResponse } from "../../shared/api";
 import { getProjectContext } from "../utils/context";
@@ -26,9 +26,5 @@ export const runQuery = async (req: Request): Promise<RunQueryResponse> => {
   const { metric, jql } = payload as RunQueryRequest;
 
   // Do not catch Forge authorization errors: asUser needs them to reach Forge.
-  return runMetricQuery(projectId, metric, jql, {
-    countIssues,
-    searchPage: searchIssuePage,
-    listFields,
-  });
+  return runMetricQuery(projectId, metric, jql, metricJira);
 };

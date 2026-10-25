@@ -305,6 +305,34 @@ test("text, numbers and jira cells come back after a reload", async () => {
   assert.equal(reloaded.cells[0].updatedBy, "abc123");
 });
 
+test("story points and time spent cells keep their metric", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  const { results } = await saveSheetCells("10000", null, sheet.id, [
+    {
+      rowIdx: 0,
+      colIdx: 0,
+      kind: "jql",
+      value: { jql: "status = Done", metric: "storyPoints" },
+    },
+    {
+      rowIdx: 1,
+      colIdx: 0,
+      kind: "jql",
+      value: { jql: "status = Done", metric: "timeSpent" },
+    },
+  ], repo);
+
+  assert.isTrue(results.every((result) => result.ok));
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => cell.kind === "jql" && cell.value.metric),
+    ["storyPoints", "timeSpent"],
+  );
+});
+
 test("editing a cell overwrites it", async () => {
   const { repo } = fakeRepo();
   const sheet = { id: await newSheet(repo) };

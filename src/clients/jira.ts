@@ -98,6 +98,13 @@ export type JiraField = { id: string; name: string };
 export const listFields = async (): Promise<JiraField[]> =>
   (await requestJson(route`/rest/api/3/field`)) as JiraField[];
 
+// the jira calls runMetricQuery needs, shared by runQuery and refreshSheet
+export const metricJira = {
+  countIssues,
+  searchPage: searchIssuePage,
+  listFields,
+};
+
 /**
  * The raw Jira lookups behind the filter's option lists.
  * services/filter.ts turns each reply into options

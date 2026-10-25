@@ -447,7 +447,6 @@ components:
         metric:
           type: string
           enum: [count, storyPoints, timeSpent]
-          description: Only `count` is accepted for now
         editorMode:
           type: string
           enum: [basic, raw]
@@ -781,7 +780,7 @@ components:
         `Cell is outside the 200 × 26 sheet.`,
         `Manual cell value must be text.`, `Cell value is too long.`,
         `JQL is too long.`,
-        `Jira cell needs a JQL string and the Count metric.`,
+        `Jira cell needs a JQL string and a metric (count, storyPoints or timeSpent).`,
         `Cell kind "…" can't be saved.`
       properties:
         rowIdx:
@@ -846,10 +845,10 @@ components:
         ok:
           type: boolean
         count:
-          type: integer
+          type: number
           description: |
             Only when `ok` is true. The cell's metric value, whichever metric
-            it uses
+            it uses. Story points and hours can be fractional
           example: 7
         error:
           type: string

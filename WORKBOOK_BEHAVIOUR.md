@@ -141,7 +141,7 @@
     - `refreshSheet({ sheetId })` calls `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts).
     - Call `loadSheet` to check ownership and load the requested worksheet's saved cells.
     - Extract saved JQL cells and scope each query to the trusted project.
-    - `refreshCells` uses `Promise.allSettled` to return per-cell counts or errors.
+    - `refreshCells` uses `Promise.allSettled` to return per-cell values or errors. Each cell runs its own metric through `runMetricQuery`; the Story Points field is looked up at most once per refresh.
     - Propagate designated errors, including consent failures.
     - Return refreshed counts without persisting them.
   - Justification:
@@ -357,7 +357,7 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Scoped Count, Story Points and Time Spent execution works through `runQuery`; saving and refreshing non-Count cells remain unfinished.
+    - Scoped Count, Story Points and Time Spent execution works through `runQuery`; JQL cells save, reload and refresh with their own metric.
   - How:
     - `runQuery` delegates every metric to `runMetricQuery` in [query.ts](src/services/query.ts). Story Points and Time Spent page through Jira search and add up the field; Time Spent returns hours.
     - Validate raw filter structure, then `buildProjectScopedJql` groups it under the trusted project clause.
@@ -393,7 +393,7 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Loading, manual/formula/JQL saving and all three metric queries exist; saving and refreshing non-Count cells are missing.
+    - Loading, manual/formula/JQL saving and all three metric queries exist; JQL cells keep their metric through save, reload and refresh.
   - How:
     - [Sheet resolvers](src/resolvers/sheet.ts) expose create/load/save operations; [sheet services](src/services/sheet.ts) implement them.
     - Creation accepts only `type: "blank"`.

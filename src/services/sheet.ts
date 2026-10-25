@@ -11,6 +11,7 @@ import type {
   SheetSummary,
   SheetType,
 } from "../../shared/api";
+import { isMetric } from "./query";
 
 export const ROW_COUNT = 200;
 export const COL_COUNT = 26;
@@ -163,16 +164,17 @@ export const parseCellInput = (
 
     case "jql": {
       const query = value as Record<string, unknown> | null;
-      // TODO(#2): allow storyPoints and timeSpent, see backend-spec §3
       if (
         typeof query !== "object" ||
         query === null ||
         typeof query.jql !== "string" ||
-        query.metric !== "count"
+        !isMetric(query.metric)
       ) {
         return {
           ok: false,
-          error: "Jira cell needs a JQL string and the Count metric.",
+          error:
+            "Jira cell needs a JQL string and a metric " +
+            "(count, storyPoints or timeSpent).",
         };
       }
       if (query.jql.length > MAX_VALUE_LENGTH) {
@@ -188,7 +190,7 @@ export const parseCellInput = (
         cell: {
           ...position,
           kind,
-          value: { jql: query.jql, metric: "count", editorMode },
+          value: { jql: query.jql, metric: query.metric, editorMode },
         },
       };
     }

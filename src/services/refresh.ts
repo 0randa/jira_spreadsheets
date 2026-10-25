@@ -1,25 +1,32 @@
 import type {
   Cell,
+  Metric,
   RefreshResult,
   RefreshSheetResponse,
 } from "../../shared/api";
-import { buildProjectScopedJql, type CountIssues } from "./query";
+import { runMetricQuery, type MetricJira } from "./query";
 import { loadSheet, type SheetRepo } from "./sheet";
 
-export type RefreshCell = { ref: string; jql?: string; value?: unknown };
+// no metric means count
+export type RefreshCell = {
+  ref: string;
+  jql?: string;
+  metric?: Metric;
+  value?: unknown;
+};
 
 /**
- * Reruns every Jira-backed cell and returns the new counts.
+ * Reruns every Jira-backed cell and returns the new values.
  *
  * @param cells all cells in the sheet
- * @param runQuery returns the count for a JQL query
+ * @param runQuery returns the value for a JQL query and metric
  * @param rethrow errors that should fail the whole refresh, not one cell
  * @returns one result per Jira-backed cell, ok or with an error message
  * @throws the first error that rethrow says yes to
  */
 export const refreshCells = async (
   cells: RefreshCell[],
-  runQuery: (jql: string) => Promise<number>,
+  runQuery: (jql: string, metric: Metric) => Promise<number>,
   rethrow: (err: unknown) => boolean = () => false,
 ): Promise<RefreshSheetResponse> => {
   // keep only the Jira-backed cells (the ones with a jql)
@@ -30,7 +37,7 @@ export const refreshCells = async (
   // run every query at the same time with Promise.allSettled,
   // so one failing query doesn't stop the others
   const settled = await Promise.allSettled(
-    jiraCells.map((cell) => runQuery(cell.jql)),
+    jiraCells.map((cell) => runQuery(cell.jql, cell.metric ?? "count")),
   );
 
   // e.g. forge's consent error must reach forge, not become a cell error
@@ -69,23 +76,30 @@ const cellRef = (rowIdx: number, colIdx: number) =>
  * Keeps the jql cells and turns them into what refreshCells wants.
  *
  * @param cells the saved cells from loadSheet
- * @returns one { ref, jql } per jql cell, e.g. { ref: "A1", jql: "status = Done" }
+ * @returns one { ref, jql, metric } per jql cell,
+ *   e.g. { ref: "A1", jql: "status = Done", metric: "count" }
  */
 export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
   cells.flatMap((cell) =>
     cell.kind === "jql"
-      ? [{ ref: cellRef(cell.rowIdx, cell.colIdx), jql: cell.value.jql }]
+      ? [
+          {
+            ref: cellRef(cell.rowIdx, cell.colIdx),
+            jql: cell.value.jql,
+            metric: cell.value.metric,
+          },
+        ]
       : [],
   );
 
 /**
- * Reruns every jql cell in one tab.
+ * Reruns every jql cell in one tab, each with its own metric.
  * each query gets locked to the project the same way runQuery does it
  *
  * @param projectId the project from forge's context
  * @param sheetId the tab to refresh
  * @param repo where sheets and cells are stored
- * @param countIssues asks jira for a count, as the viewing user
+ * @param jira the jira calls to use, as the viewing user
  * @param rethrow errors that should fail the whole refresh, e.g. consent
  * @returns one result per jql cell, ok or with an error message
  * @throws whatever rethrow says yes to, or if the sheet isn't this project's
@@ -94,15 +108,24 @@ export const refreshProjectSheet = async (
   projectId: string,
   sheetId: string,
   repo: SheetRepo,
-  countIssues: CountIssues,
+  jira: MetricJira,
   rethrow?: (err: unknown) => boolean,
 ): Promise<RefreshSheetResponse> => {
   const { cells } = await loadSheet(projectId, repo, sheetId);
 
+  // look up the story points field at most once per refresh,
+  // and not at all if no cell needs it
+  let fields: ReturnType<MetricJira["listFields"]> | undefined;
+  const sharedJira = {
+    ...jira,
+    listFields: () => (fields ??= jira.listFields()),
+  };
+
   // async so a bad filter fails just that cell instead of the whole refresh
   return refreshCells(
     toRefreshCells(cells),
-    async (jql) => countIssues(buildProjectScopedJql(projectId, jql)),
+    async (jql, metric) =>
+      (await runMetricQuery(projectId, metric, jql, sharedJira)).value,
     rethrow,
   );
 };

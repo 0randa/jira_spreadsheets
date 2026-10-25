@@ -125,7 +125,6 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 
 **Typed in `shared/api.ts` but not implemented yet** (see `docs/design/backend-spec.md`; `TODO(#n)` comments in `src/` mark where each lands):
 - `JqlCellValue.editorMode` is optional. `saveCells` saves it (missing means `"basic"`) and `getSheet` returns older cells as `"basic"`; making it required is a later contract change (#9, spec §2).
-- `metric` allows `storyPoints` and `timeSpent`, and `runQuery` runs them, but `saveCells` rejects anything except `count` and refresh counts every cell (#2, spec §3).
 - `CellInput` allows formatting fields, but `saveCells` ignores them (#9, spec §2).
 - `SheetType` lists `from_jira`, `sprint_capacity` and `import_csv`, but `createSheet` only makes `blank` (#1, spec §5).
 - `RefreshResult.count` holds the cell's value for any metric. Renaming it to `value` needs a matching frontend change.
