@@ -54,6 +54,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hotRef.current?.hotInstance),
       commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
+      getData: () => hotRef.current?.hotInstance?.getData() ?? [],
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const hot = hotRef.current?.hotInstance
         if (!hot) throw new Error('Spreadsheet is not ready.')

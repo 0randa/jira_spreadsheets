@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Button from '@atlaskit/button/default/button'
 import { cellKey } from '@/features/grid/types'
+import { downloadCsv, downloadPdf } from '@/features/grid/exportSheet'
+import type { ExportFormat } from '@/features/grid/exportSheet'
 import type { CellFormatting, CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
@@ -20,6 +22,7 @@ import styles from './WorkbookShell.module.css'
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState('')
+  const [exportError, setExportError] = useState('')
   const [formatOverridesBySheet, setFormatOverridesBySheet] = useState<
     Record<string, Map<string, CellFormatting>>
   >({})
@@ -73,6 +76,19 @@ export function WorkbookShell() {
     gridRef.current?.commitEdit()
     action()
   }
+  const exportSheet = async (format: ExportFormat) => {
+    const grid = gridRef.current
+    if (!grid?.isReady()) return
+    grid.commitEdit()
+    const name = activeSheet?.name ?? 'worksheet'
+    try {
+      if (format === 'csv') downloadCsv(grid.getData(), name)
+      else await downloadPdf(grid.getData(), name, cellFormatting)
+      setExportError('')
+    } catch (error) {
+      setExportError(`Couldn't export ${format.toUpperCase()}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
   const openSheet = () => {
     navigate(workbook.closeChooser)
     sheetButtonRef.current?.focus({ preventScroll: true })
@@ -81,7 +97,8 @@ export function WorkbookShell() {
   return (
     <>
       <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
-        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} isDisabled={toolbarDisabled}
+        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} onExport={format => void exportSheet(format)}
+        isDisabled={toolbarDisabled}
         status={<>
           {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
           {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">
@@ -109,6 +126,10 @@ export function WorkbookShell() {
             {workspace.sheets.find(item => item.id === id)?.name}: {error}
             <Button appearance="subtle" isDisabled={workspace.mutating} onClick={() => openDelete(id)}>Retry deletion</Button>
           </div>)}
+          {exportError && <div className={`${styles.sheetMessage} ${styles.error}`} role="alert">
+            {exportError}
+            <Button appearance="subtle" onClick={() => setExportError('')}>Dismiss</Button>
+          </div>}
           {workspace.creating && <div className={styles.sheetMessage} role="status">Updating worksheet list…</div>}
         </>} />
       <div className={styles.workbook}>

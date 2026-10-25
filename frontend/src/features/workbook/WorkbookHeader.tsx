@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react'
+import { useId, useState } from 'react'
 import Button from '@atlaskit/button/default/button'
 import IconButton from '@atlaskit/button/icon/button'
+import { Popup } from '@atlaskit/popup/compositional/popup'
+import { PopupTrigger } from '@atlaskit/popup/compositional/popup-trigger'
+import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
+import type { ExportFormat } from '@/features/grid/exportSheet'
 import { DownloadIcon, RefreshIcon } from './icons'
 import styles from './WorkbookShell.module.css'
 
@@ -9,10 +14,39 @@ type Props = {
   hasWorksheet: boolean
   isRefreshing: boolean
   onRefresh: () => void
+  onExport: (format: ExportFormat) => void
   isDisabled?: boolean
 }
 
-export function WorkbookHeader({ status, hasWorksheet, isRefreshing, onRefresh, isDisabled = false }: Props) {
+function ExportMenu({ onExport, isDisabled }: { onExport: (format: ExportFormat) => void; isDisabled: boolean }) {
+  const [isOpen, setIsOpen] = useState(false)
+  const titleId = useId()
+  const choose = (format: ExportFormat) => {
+    setIsOpen(false)
+    onExport(format)
+  }
+  return (
+    <Popup isOpen={isOpen} role="dialog">
+      <PopupTrigger>
+        {(triggerProps) => (
+          <IconButton {...triggerProps} appearance="default" icon={DownloadIcon} label="Export"
+            isDisabled={isDisabled} isSelected={isOpen} onClick={() => setIsOpen(!isOpen)} />
+        )}
+      </PopupTrigger>
+      {isOpen && <PopupContent onClose={() => setIsOpen(false)} placement="bottom-end"
+        role="dialog" titleId={titleId}>
+        {() => (
+          <div id={titleId} className={styles.exportMenu} aria-label="Export worksheet">
+            <Button appearance="subtle" onClick={() => choose('csv')}>Export as CSV</Button>
+            <Button appearance="subtle" onClick={() => choose('pdf')}>Export as PDF</Button>
+          </div>
+        )}
+      </PopupContent>}
+    </Popup>
+  )
+}
+
+export function WorkbookHeader({ status, hasWorksheet, isRefreshing, onRefresh, onExport, isDisabled = false }: Props) {
   return (
     <header className={styles.header}>
       <div className={styles.headerSummary}>
@@ -31,7 +65,7 @@ export function WorkbookHeader({ status, hasWorksheet, isRefreshing, onRefresh, 
               {isRefreshing ? 'Refreshing...' : 'Refresh Jira data'}
             </span>
           </Button>
-          <IconButton appearance="default" icon={DownloadIcon} label="Export" />
+          <ExportMenu onExport={onExport} isDisabled={isDisabled} />
         </div>
       )}
     </header>
