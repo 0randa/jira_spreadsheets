@@ -107,7 +107,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
-| `runQuery` | `{ metric: "count", jql }` | Execute a project-scoped Jira Count query |
+| `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query. Count only for now |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
 | `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells for one worksheet |
@@ -122,6 +122,13 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 
 **Current implemented contract:**
 - `runQuery({ metric: "count", jql })` is a selected-cell aggregate operation used by Blank Grid.
+
+**Typed in `shared/api.ts` but not implemented yet** (see `docs/design/backend-spec.md`; `TODO(#n)` comments in `src/` mark where each lands):
+- `JqlCellValue.editorMode` is optional and `saveCells` drops it. It must be saved, and older cells defaulted to `"basic"`, before it becomes required (#9, spec §2).
+- `metric` allows `storyPoints` and `timeSpent`, but `runQuery` and `saveCells` reject anything except `count` (#2, spec §3).
+- `CellInput` allows `formula` and formatting fields, but `saveCells` rejects formula and ignores formatting (#9, spec §2).
+- `SheetType` lists `from_jira`, `sprint_capacity` and `import_csv`, but `createSheet` only makes `blank` (#1, spec §5).
+- `RefreshResult.count` holds the cell's value for any metric. Renaming it to `value` needs a matching frontend change.
 
 **Target contracts as worksheet types are implemented:**
 - **Blank Grid / Import CSV:** selected-cell aggregate query contract. Backend returns the aggregate result; the caller associates it with the originating worksheet/cell and persists the JQL definition through the normal cell path.
