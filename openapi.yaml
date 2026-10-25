@@ -282,9 +282,10 @@ paths:
     post:
       tags: [Jira]
       operationId: runQuery
-      summary: Count issues matching a search, in this project
+      summary: Count, story points or time spent for a search, in this project
       description: |
-        `invoke("runQuery", { metric: "count", jql })`.
+        `invoke("runQuery", { metric, jql })`, where `metric` is `count`,
+        `storyPoints` or `timeSpent`.
 
         Send only the filter, e.g. `status = Done`. The backend locks it to
         the current project (`project = <id> AND (<filter>)`). Brackets and
@@ -294,6 +295,13 @@ paths:
         issues they can see. The first use may show Forge's "Allow access"
         prompt. If Jira rejects the JQL, its own error message is passed
         through.
+
+        `storyPoints` and `timeSpent` add the field up over every matching
+        issue, page by page. Empty fields count as 0. They fail with
+        `Too many issues to add up, narrow the filter.` past 5,000 issues,
+        and `storyPoints` fails with `This Jira site has no Story Points
+        field.` if the site has neither "Story Points" nor "Story point
+        estimate".
       requestBody:
         required: true
         content:
@@ -302,7 +310,7 @@ paths:
               $ref: "#/components/schemas/RunQueryRequest"
       responses:
         "200":
-          description: The count
+          description: The metric's value
           content:
             application/json:
               schema:
@@ -805,7 +813,6 @@ components:
         metric:
           type: string
           enum: [count, storyPoints, timeSpent]
-          description: Only `count` is accepted for now
         jql:
           type: string
           description: The filter only. Don't add `project = …`.
@@ -821,13 +828,13 @@ components:
         value:
           type: number
           minimum: 0
-          description: Issues, story points, or hours
+          description: Issues, story points, or hours (`timeSpent` is in hours)
           example: 7
         approximate:
           type: boolean
           description: |
             True for `count`, since Jira's fast count isn't guaranteed exact.
-            Story point and time sums will be exact
+            False for story point and time sums, which are exact
 
     RefreshResult:
       type: object

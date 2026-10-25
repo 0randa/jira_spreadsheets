@@ -357,9 +357,9 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Scoped Count execution works; other metrics remain unfinished.
+    - Scoped Count, Story Points and Time Spent execution works through `runQuery`; saving and refreshing non-Count cells remain unfinished.
   - How:
-    - `runQuery` delegates Count execution to `runCountQuery` in [query.ts](src/services/query.ts).
+    - `runQuery` delegates every metric to `runMetricQuery` in [query.ts](src/services/query.ts). Story Points and Time Spent page through Jira search and add up the field; Time Spent returns hours.
     - Validate raw filter structure, then `buildProjectScopedJql` groups it under the trusted project clause.
     - The Jira client executes through `api.asUser()`, so results respect the viewing user's Jira permissions.
     - Use Jira's approximate-count API and return `approximate: true`.
@@ -393,12 +393,12 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Loading, manual/formula/JQL saving and Count queries exist; other metrics are missing.
+    - Loading, manual/formula/JQL saving and all three metric queries exist; saving and refreshing non-Count cells are missing.
   - How:
     - [Sheet resolvers](src/resolvers/sheet.ts) expose create/load/save operations; [sheet services](src/services/sheet.ts) implement them.
     - Creation accepts only `type: "blank"`.
     - Store manual values and JQL definitions through the shared cell model.
-    - `runCountQuery` in [query.ts](src/services/query.ts) returns project-scoped Count results.
+    - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
   - Justification:
     - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
     - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.

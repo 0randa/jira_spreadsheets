@@ -3,7 +3,7 @@ import { test, assert, expect } from "vitest";
 import {
   buildProjectScopedJql,
   findStoryPointsField,
-  runCountQuery,
+  isMetric,
   runMetricQuery,
   sumIssueField,
   type MetricJira,
@@ -48,27 +48,44 @@ test("ignores parentheses inside quoted values", () => {
 
 test("runs the scoped query and returns the Count result", async () => {
   let receivedJql = "";
-  const result = await runCountQuery("10001", "status = Done", async (jql) => {
-    receivedJql = jql;
-    return 7;
-  });
+  const result = await runMetricQuery(
+    "10001",
+    "count",
+    "status = Done",
+    fakeJira({
+      countIssues: async (jql) => {
+        receivedJql = jql;
+        return 7;
+      },
+    }),
+  );
 
   assert.equal(receivedJql, "project = 10001 AND (status = Done)");
   assert.deepEqual(result, { metric: "count", value: 7, approximate: true });
 });
 
 test("preserves Jira's invalid-JQL error", async () => {
-  // await assert.rejects(
-  //   runCountQuery("10001", "status =", async () => {
-  //     throw new Error("Error in the JQL Query: Expecting a value.");
-  //   }),
-  //   { message: "Error in the JQL Query: Expecting a value." },
-  // );
   await expect(
-    runCountQuery("10001", "status =", async () => {
-      throw new Error("Error in the JQL Query: Expecting a value.");
-    })
-  ).rejects.toThrow("Error in the JQL Query: Expecting a value.")
+    runMetricQuery(
+      "10001",
+      "count",
+      "status =",
+      fakeJira({
+        countIssues: async () => {
+          throw new Error("Error in the JQL Query: Expecting a value.");
+        },
+      }),
+    ),
+  ).rejects.toThrow("Error in the JQL Query: Expecting a value.");
+});
+
+test("only the three metrics are accepted", () => {
+  for (const metric of ["count", "storyPoints", "timeSpent"]) {
+    assert.isTrue(isMetric(metric));
+  }
+  for (const metric of ["sum", "Count", undefined, null, 5]) {
+    assert.isFalse(isMetric(metric));
+  }
 });
 
 // a fake jira with three pages of the given values

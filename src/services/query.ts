@@ -21,6 +21,18 @@ export type MetricJira = {
 // on until forge's 25s limit kills the call with no message
 const MAX_SUM_ISSUES = 5000;
 
+const METRICS: Metric[] = ["count", "storyPoints", "timeSpent"];
+
+/**
+ * Checks a metric from the frontend is one we can run.
+ * types don't exist at runtime, so payloads need this check
+ *
+ * @param value whatever the frontend sent as the metric
+ * @returns true for count, storyPoints or timeSpent
+ */
+export const isMetric = (value: unknown): value is Metric =>
+  METRICS.includes(value as Metric);
+
 // the field is named differently on company- and team-managed sites
 const STORY_POINTS_NAMES = ["Story Points", "Story point estimate"];
 
@@ -161,14 +173,3 @@ export const runMetricQuery = async (
     }
   }
 };
-
-/** Count visible issues using the caller's Jira client; results are per user. */
-export const runCountQuery = async (
-  projectId: string,
-  filter: string,
-  countIssues: CountIssues,
-): Promise<RunQueryResponse> => ({
-  metric: "count",
-  value: await countIssues(buildProjectScopedJql(projectId, filter)),
-  approximate: true,
-});
