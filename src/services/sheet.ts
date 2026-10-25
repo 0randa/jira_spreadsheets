@@ -2,6 +2,7 @@ import type {
   RenameSheetResponse,
   DeleteSheetResponse,
   Cell,
+  CellFormat,
   CellInput,
   CreateSheetResponse,
   GetSheetResponse,
@@ -16,6 +17,10 @@ import { isMetric } from "./query";
 export const ROW_COUNT = 200;
 export const COL_COUNT = 26;
 export const MAX_VALUE_LENGTH = 32767;
+export const MIN_FONT_SIZE = 8;
+export const MAX_FONT_SIZE = 72;
+const FONT_COLOR = /^#[0-9a-fA-F]{6}$/;
+const FORMAT_FIELDS = ["isBold", "isItalic", "fontSize", "fontColor"] as const;
 
 export type SheetRow = {
   id: string;
@@ -62,7 +67,17 @@ export type SheetRepo = {
     cells: CellWrite[],
     accountId: string | null,
   ) => Promise<void>;
-  deleteCells: (sheetId: string, cells: CellPosition[]) => Promise<void>;
+  clearCells: (
+    sheetId: string,
+    cells: CellPosition[],
+    accountId: string | null,
+  ) => Promise<void>;
+  formatCells: (
+    sheetId: string,
+    cells: CellPosition[],
+    format: CellFormat,
+    accountId: string | null,
+  ) => Promise<void>;
 };
 
 const CREATE_RETRIES = 5;
@@ -119,6 +134,59 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
 };
 
 /**
+ * Checks the formatting fields on one cell from the frontend.
+ * only the fields that were sent end up in the result,
+ * so merging two of them never wipes a style with undefined
+ *
+ * @param input one entry from the saveCells payload
+ * @returns the sent formatting if it's fine, or the reason it isn't
+ */
+export const parseCellFormat = (
+  input: Record<string, unknown>,
+): { ok: true; format: CellFormat } | { ok: false; error: string } => {
+  const { isBold, isItalic, fontSize, fontColor } = input;
+  const format: CellFormat = {};
+
+  if (isBold !== undefined) {
+    if (typeof isBold !== "boolean") {
+      return { ok: false, error: "Bold must be true or false." };
+    }
+    format.isBold = isBold;
+  }
+  if (isItalic !== undefined) {
+    if (typeof isItalic !== "boolean") {
+      return { ok: false, error: "Italic must be true or false." };
+    }
+    format.isItalic = isItalic;
+  }
+  if (fontSize !== undefined) {
+    if (
+      fontSize !== null &&
+      (!Number.isInteger(fontSize) ||
+        (fontSize as number) < MIN_FONT_SIZE ||
+        (fontSize as number) > MAX_FONT_SIZE)
+    ) {
+      return {
+        ok: false,
+        error: `Font size must be a whole number from ${MIN_FONT_SIZE} to ${MAX_FONT_SIZE}.`,
+      };
+    }
+    format.fontSize = fontSize as number | null;
+  }
+  if (fontColor !== undefined) {
+    if (
+      fontColor !== null &&
+      (typeof fontColor !== "string" || !FONT_COLOR.test(fontColor))
+    ) {
+      return { ok: false, error: "Font colour must look like #1F6FEB." };
+    }
+    format.fontColor = fontColor as string | null;
+  }
+
+  return { ok: true, format };
+};
+
+/**
  * Checks one cell from the frontend.
  * the payload can be anything so nothing is trusted here
  *
@@ -145,7 +213,22 @@ export const parseCellInput = (
     return { ok: false, error: "Cell is outside the 200 × 26 sheet." };
   }
 
-  const position = { rowIdx: rowIdx as number, colIdx: colIdx as number };
+  const parsedFormat = parseCellFormat(input as Record<string, unknown>);
+  if (!parsedFormat.ok) return parsedFormat;
+
+  const position = {
+    rowIdx: rowIdx as number,
+    colIdx: colIdx as number,
+    ...parsedFormat.format,
+  };
+
+  // no kind and no value means only the formatting changes
+  if (kind === undefined && value === undefined) {
+    if (Object.keys(parsedFormat.format).length === 0) {
+      return { ok: false, error: "Cell needs a kind or some formatting." };
+    }
+    return { ok: true, cell: position };
+  }
 
   switch (kind) {
     case "empty":
@@ -195,7 +278,6 @@ export const parseCellInput = (
       };
     }
 
-    // TODO(#9): accept formatting, see backend-spec §2
     default:
       return {
         ok: false,
@@ -313,7 +395,8 @@ export const loadSheet = async (
 
 /**
  * Saves the cells the user changed.
- * empty cells get deleted so only filled cells have a row
+ * cleared cells lose their row unless they're formatted,
+ * so only filled or formatted cells have one
  * a bad cell gets an error but doesn't stop the others saving
  *
  * @param projectId the project from forge's context
@@ -352,18 +435,42 @@ export const saveSheetCells = async (
     }
 
     const { cell } = parsed;
-    changes.set(`${cell.rowIdx}:${cell.colIdx}`, cell);
+    const key = `${cell.rowIdx}:${cell.colIdx}`;
+    // applied in order, so content then style-only keeps both
+    changes.set(key, { ...changes.get(key), ...cell } as CellInput);
     results.push({ rowIdx: cell.rowIdx, colIdx: cell.colIdx, ok: true });
   }
 
-  const deletes: CellPosition[] = [];
+  const clears: CellPosition[] = [];
   const upserts: CellWrite[] = [];
+  // cells with the same formatting are saved together
+  const formats = new Map<
+    string,
+    { format: CellFormat; cells: CellPosition[] }
+  >();
 
   for (const cell of changes.values()) {
     const { rowIdx, colIdx } = cell;
 
-    if (cell.kind === "empty" || cell.value === "") {
-      deletes.push({ rowIdx, colIdx });
+    const sent = FORMAT_FIELDS.filter((field) => cell[field] !== undefined);
+    if (sent.length > 0) {
+      // undefined and null stringify differently, so they don't share a group
+      const formatKey = FORMAT_FIELDS.map((field) => String(cell[field]))
+        .join("|");
+      const group = formats.get(formatKey) ?? {
+        format: Object.fromEntries(
+          sent.map((field) => [field, cell[field]]),
+        ) as CellFormat,
+        cells: [] as CellPosition[],
+      };
+      group.cells.push({ rowIdx, colIdx });
+      formats.set(formatKey, group);
+    }
+
+    if (cell.kind === undefined) {
+      // style only, the content stays as it is
+    } else if (cell.kind === "empty" || cell.value === "") {
+      clears.push({ rowIdx, colIdx });
     } else if (cell.kind === "manual" || cell.kind === "formula") {
       upserts.push({ rowIdx, colIdx, kind: cell.kind, value: cell.value });
     } else if (cell.kind === "jql") {
@@ -376,9 +483,15 @@ export const saveSheetCells = async (
     }
   }
 
-  if (deletes.length > 0) await repo.deleteCells(sheetId, deletes);
+  // formats go last so a style sent with a clear lands on the kept row
+  if (clears.length > 0) await repo.clearCells(sheetId, clears, accountId);
   if (upserts.length > 0) await repo.upsertCells(sheetId, upserts, accountId);
-  if (deletes.length > 0 || upserts.length > 0) await repo.touchSheet(sheetId);
+  for (const { format, cells } of formats.values()) {
+    await repo.formatCells(sheetId, cells, format, accountId);
+  }
+  if (clears.length > 0 || upserts.length > 0 || formats.size > 0) {
+    await repo.touchSheet(sheetId);
+  }
 
   return { results };
 };

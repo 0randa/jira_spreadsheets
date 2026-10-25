@@ -1,5 +1,7 @@
 import { assert, expect, test } from "vitest";
 
+import type { Cell, JqlCellValue } from "../../shared/api";
+
 import {
   renameProjectSheet,
   deleteProjectSheet,
@@ -13,12 +15,26 @@ import {
   type SheetRow,
 } from "../../src/services/sheet";
 
+// a new row as the database would make it, empty and unformatted
+const blankRow = (rowIdx: number, colIdx: number): CellRow => ({
+  rowIdx,
+  colIdx,
+  kind: "empty",
+  value: null,
+  isBold: false,
+  isItalic: false,
+  fontSize: null,
+  fontColor: null,
+  updatedBy: null,
+  updatedAt: "2026-10-12T00:00:00.000Z",
+});
+
 // in-memory stand-in for the forge sql repositories
 const fakeRepo = () => {
   const sheets: SheetRow[] = [];
   const cells = new Map<string, Map<string, CellRow>>();
   const counters = new Map<string, number>();
-  const calls = { inserts: 0, touches: 0, upserts: 0, deletes: 0 };
+  const calls = { inserts: 0, touches: 0, upserts: 0, clears: 0, formats: 0 };
 
   const repo: SheetRepo = {
     findSheet: async (sheetId) =>
@@ -64,24 +80,40 @@ const fakeRepo = () => {
       cells.set(sheetId, sheetCells);
       for (const write of writes) {
         const key = `${write.rowIdx}:${write.colIdx}`;
+        // like the real upsert, formatting on an existing row is kept
         sheetCells.set(key, {
-          rowIdx: write.rowIdx,
-          colIdx: write.colIdx,
+          ...(sheetCells.get(key) ?? blankRow(write.rowIdx, write.colIdx)),
           kind: write.kind,
           value: write.value,
-          isBold: false,
-          isItalic: false,
-          fontSize: null,
-          fontColor: null,
           updatedBy: accountId,
-          updatedAt: "2026-10-12T00:00:00.000Z",
         });
       }
     },
-    deleteCells: async (sheetId, positions) => {
-      calls.deletes++;
+    clearCells: async (sheetId, positions, accountId) => {
+      calls.clears++;
+      const sheetCells = cells.get(sheetId);
       for (const { rowIdx, colIdx } of positions) {
-        cells.get(sheetId)?.delete(`${rowIdx}:${colIdx}`);
+        const key = `${rowIdx}:${colIdx}`;
+        const row = sheetCells?.get(key);
+        if (!row) continue;
+        const kept = { ...row, kind: "empty", value: null, updatedBy: accountId };
+        const formatted = kept.isBold || kept.isItalic ||
+          kept.fontSize !== null || kept.fontColor !== null;
+        if (formatted) sheetCells!.set(key, kept);
+        else sheetCells!.delete(key);
+      }
+    },
+    formatCells: async (sheetId, positions, format, accountId) => {
+      calls.formats++;
+      const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
+      cells.set(sheetId, sheetCells);
+      for (const { rowIdx, colIdx } of positions) {
+        const key = `${rowIdx}:${colIdx}`;
+        sheetCells.set(key, {
+          ...(sheetCells.get(key) ?? blankRow(rowIdx, colIdx)),
+          ...format,
+          updatedBy: accountId,
+        });
       }
     },
   };
@@ -409,8 +441,8 @@ test("saving nothing valid doesn't touch the database", async () => {
   await saveSheetCells("10000", null, sheet.id, [{ kind: "nope" }], repo);
 
   assert.deepStrictEqual(
-    [calls.upserts, calls.deletes, calls.touches],
-    [0, 0, 0],
+    [calls.upserts, calls.clears, calls.formats, calls.touches],
+    [0, 0, 0, 0],
   );
 });
 
@@ -539,6 +571,216 @@ test("typing over a jql cell replaces it", async () => {
     cells.map((cell) => [cell.kind, cell.value]),
     [["manual", "5"], ["formula", "=C2+1"]],
   );
+});
+
+// the four format fields of each saved cell, in sheet order
+const formatsOf = (cells: Cell[]) =>
+  cells.map(({ isBold, isItalic, fontSize, fontColor }) =>
+    [isBold, isItalic, fontSize, fontColor]);
+
+test("formatting on a cell saves and reloads", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  await saveSheetCells("10000", null, sheet.id, [
+    {
+      rowIdx: 0, colIdx: 0, kind: "manual", value: "Metric",
+      isBold: true, isItalic: true, fontSize: 14, fontColor: "#1F6FEB",
+    },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(formatsOf(cells), [[true, true, 14, "#1F6FEB"]]);
+  assert.equal(cells[0].value, "Metric");
+});
+
+test("a style-only change keeps each kind's content", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  const jql: JqlCellValue = {
+    jql: "status = Done", metric: "count", editorMode: "raw",
+  };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "5" },
+    { rowIdx: 1, colIdx: 0, kind: "formula", value: "=A1*2" },
+    { rowIdx: 2, colIdx: 0, kind: "jql", value: jql },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, isBold: true },
+    { rowIdx: 1, colIdx: 0, isBold: true },
+    { rowIdx: 2, colIdx: 0, isBold: true },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.kind, cell.value, cell.isBold]),
+    [["manual", "5", true], ["formula", "=A1*2", true], ["jql", jql, true]],
+  );
+});
+
+test("a value change keeps the style", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "old", fontSize: 18 },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "new" },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.value, cell.fontSize]),
+    [["new", 18]],
+  );
+});
+
+test("left out fields keep their style and null resets one", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "a", isBold: true },
+    { rowIdx: 0, colIdx: 1, kind: "manual", value: "b", fontSize: 24 },
+    { rowIdx: 0, colIdx: 2, kind: "manual", value: "c", fontColor: "#FF0000" },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, isItalic: true },
+    { rowIdx: 0, colIdx: 1, fontSize: null },
+    { rowIdx: 0, colIdx: 2, fontColor: null },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(formatsOf(cells), [
+    [true, true, null, null],
+    [false, false, null, null],
+    [false, false, null, null],
+  ]);
+});
+
+test("clearing a formatted cell keeps an empty styled cell", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "a", isBold: true },
+    { rowIdx: 0, colIdx: 1, kind: "formula", value: "=1", isItalic: true },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "empty", value: null },
+    { rowIdx: 0, colIdx: 1, kind: "formula", value: "" },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.kind, cell.value, cell.isBold, cell.isItalic]),
+    [["empty", null, true, false], ["empty", null, false, true]],
+  );
+});
+
+test("styling an empty position makes a formatted empty cell", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 4, colIdx: 3, fontColor: "#00AA00" },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.rowIdx, cell.colIdx, cell.kind, cell.fontColor]),
+    [[4, 3, "empty", "#00AA00"]],
+  );
+});
+
+test("content and style for one cell in one save both apply", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "first" },
+    { rowIdx: 0, colIdx: 0, isBold: true },
+    { rowIdx: 0, colIdx: 1, isItalic: true },
+    { rowIdx: 0, colIdx: 1, kind: "manual", value: "second" },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.value, cell.isBold, cell.isItalic]),
+    [["first", true, false], ["second", false, true]],
+  );
+});
+
+test("a style-only save touches the sheet", async () => {
+  const { repo, calls } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, isBold: true },
+  ], repo);
+
+  assert.deepStrictEqual(
+    [calls.upserts, calls.clears, calls.formats, calls.touches],
+    [0, 0, 1, 1],
+  );
+});
+
+test("cells with the same formatting are saved in one call", async () => {
+  const { repo, calls } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, isBold: true },
+    { rowIdx: 0, colIdx: 1, isBold: true },
+    { rowIdx: 0, colIdx: 2, isBold: true, fontSize: null },
+  ], repo);
+
+  // the third one also resets the size, so it's its own group
+  assert.equal(calls.formats, 2);
+});
+
+test("bad formatting is rejected one by one, the rest still save", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  const { results } = await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "ok", fontSize: 72 },
+    { rowIdx: 1, colIdx: 0, isBold: "yes" },
+    { rowIdx: 2, colIdx: 0, fontSize: 7 },
+    { rowIdx: 3, colIdx: 0, fontSize: 73 },
+    { rowIdx: 4, colIdx: 0, fontSize: 12.5 },
+    { rowIdx: 5, colIdx: 0, fontSize: "12" },
+    { rowIdx: 6, colIdx: 0, fontColor: "red" },
+    { rowIdx: 7, colIdx: 0, fontColor: "#fff" },
+    { rowIdx: 8, colIdx: 0 },
+    { rowIdx: 9, colIdx: 0, isItalic: 1 },
+  ], repo);
+
+  assert.deepStrictEqual(
+    results.map((result) => result.ok),
+    [true, false, false, false, false, false, false, false, false, false],
+  );
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.value, cell.fontSize]),
+    [["ok", 72]],
+  );
+});
+
+test("valid content with bad formatting isn't saved at all", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  const { results } = await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "5", fontSize: 7 },
+  ], repo);
+
+  assert.equal(results[0].ok, false);
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(cells, []);
 });
 
 

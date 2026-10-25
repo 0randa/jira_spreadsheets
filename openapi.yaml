@@ -654,25 +654,23 @@ components:
             $ref: "#/components/schemas/Cell"
 
     CellInput:
-      description: One changed cell to save. Pick by `kind`.
+      description: |
+        One changed cell to save. Pick by `kind`, or leave out `kind` and
+        `value` to change only the formatting. An entry with a bad field is
+        rejected whole, content included.
       oneOf:
         - $ref: "#/components/schemas/ManualInput"
         - $ref: "#/components/schemas/FormulaInput"
         - $ref: "#/components/schemas/JqlInput"
         - $ref: "#/components/schemas/EmptyInput"
-      discriminator:
-        propertyName: kind
-        mapping:
-          manual: "#/components/schemas/ManualInput"
-          formula: "#/components/schemas/FormulaInput"
-          jql: "#/components/schemas/JqlInput"
-          empty: "#/components/schemas/EmptyInput"
+        - $ref: "#/components/schemas/StyleOnlyInput"
 
     CellFormat:
       type: object
       description: |
         Formatting a save can change. A field left out means "don't change
-        it". Not saved by the backend yet.
+        it", and `null` resets a size or colour to the grid default. Send the
+        final state (`isBold: true`), never a toggle.
       properties:
         isBold:
           type: boolean
@@ -680,9 +678,12 @@ components:
           type: boolean
         fontSize:
           type: integer
+          minimum: 8
+          maximum: 72
           nullable: true
         fontColor:
           type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
           nullable: true
 
     Position:
@@ -714,7 +715,6 @@ components:
               description: An empty string clears the cell
 
     FormulaInput:
-      description: Typed but not accepted by `saveCells` yet
       allOf:
         - $ref: "#/components/schemas/Position"
         - $ref: "#/components/schemas/CellFormat"
@@ -756,7 +756,18 @@ components:
               type: string
               nullable: true
               enum: [null]
-              description: Clears the cell (deletes its row)
+              description: |
+                Clears the cell. A formatted cell keeps its row and style as
+                `kind: empty`; an unformatted one loses its row.
+
+    StyleOnlyInput:
+      description: |
+        Changes only the formatting; `kind` and `value` stay as saved. On a
+        position with no saved cell it makes an empty formatted one. Needs
+        at least one formatting field.
+      allOf:
+        - $ref: "#/components/schemas/Position"
+        - $ref: "#/components/schemas/CellFormat"
 
     SaveCellsRequest:
       type: object
