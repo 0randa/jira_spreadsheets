@@ -256,11 +256,11 @@ test("losing the number to another request takes the next one", async () => {
   assert.equal(sheet.name, "Sheet 2");
 });
 
-test("only blank sheets can be added", async () => {
+test("unsupported sheet types are rejected", async () => {
   const { repo, calls } = fakeRepo();
 
   await expect(addSheet("10000", "jira", repo)).rejects.toThrow(
-    "Only blank sheets can be made for now.",
+    "Unsupported sheet type.",
   );
   assert.equal(calls.inserts, 0);
 });
@@ -829,4 +829,36 @@ test("delete preserves other worksheets, order and numbering; partial cleanup is
   expect(sheets.map(sheet => sheet.id)).toEqual([second]);
   expect(sheets[0].order).toBe(1);
   expect((await addSheet("10000", "blank", repo)).sheet).toMatchObject({ name: "Sheet 3", order: 2 });
+});
+
+
+test.each([
+  ["blank", undefined, undefined],
+  ["import_csv", undefined, undefined],
+  ["sprint_capacity", { sprintId: 42, ignored: true }, { sprintId: 42 }],
+  ["from_jira", undefined, { jql: "", editorMode: "basic" }],
+])("%s sheets retain normalized configuration when loaded", async (type, config, expected) => {
+  const { repo } = fakeRepo();
+  const { sheet } = await addSheet("10000", type, repo, config);
+  expect(sheet).toMatchObject({ type, name: "Sheet 1", order: 0 });
+  expect(await repo.findSheet(sheet.id)).toMatchObject({ config: expected });
+  const loaded = await loadSheet("10000", repo, sheet.id);
+  expect(loaded.config).toEqual(expected);
+  expect(loaded.cells).toEqual([]);
+  expect(await listProjectSheets("10000", repo)).toEqual({ sheets: [sheet] });
+});
+
+test.each([
+  ["blank", {}], ["import_csv", null],
+  ["sprint_capacity", undefined], ["sprint_capacity", null],
+  ["sprint_capacity", []], ["sprint_capacity", {}],
+  ["sprint_capacity", { sprintId: "42" }], ["sprint_capacity", { sprintId: 0 }],
+  ["sprint_capacity", { sprintId: -1 }], ["sprint_capacity", { sprintId: 1.5 }],
+  ["sprint_capacity", { sprintId: Number.MAX_SAFE_INTEGER + 1 }],
+  ["from_jira", {}], ["from_jira", { jql: "status = Open" }],
+])("invalid %s configuration is rejected before number allocation", async (type, config) => {
+  const { repo, counters, calls } = fakeRepo();
+  await expect(addSheet("10000", type, repo, config)).rejects.toThrow();
+  expect(counters.size).toBe(0);
+  expect(calls.inserts).toBe(0);
 });

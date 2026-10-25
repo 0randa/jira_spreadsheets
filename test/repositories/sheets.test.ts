@@ -6,7 +6,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { insertSheet, updateSheetName, removeSheetData } from "../../src/repositories/sheets";
+import { insertSheet, findSheet, listSheets, updateSheetName, removeSheetData } from "../../src/repositories/sheets";
 
 const sheet: SheetRow = {
   id: "s1", projectId: "10000", name: "Sheet 1", type: "blank", order: 0,
@@ -79,4 +79,43 @@ test("partial deletion stops before removing the parent and can restart safely",
   execute.mockResolvedValue({ rows: { affectedRows: 0 } });
   await removeSheetData("p1", "s1");
   expect(prepare.mock.calls.at(-1)?.[0]).toBe("DELETE FROM sheets WHERE id = ? AND project_id = ?");
+});
+
+
+test.each([
+  ["blank", undefined],
+  ["import_csv", undefined],
+  ["sprint_capacity", { sprintId: 42 }],
+  // a new from jira sheet's default, "" must read back rather than throw
+  ["from_jira", { jql: "", editorMode: "basic" }],
+] as const)("%s configuration survives SQL serialization and reload", async (type, config) => {
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+  await insertSheet({ ...sheet, type, config });
+  expect(prepare.mock.calls[0][0]).toContain("config_json");
+  const params = bindParams.mock.calls[0];
+  expect(params.slice(0, 5)).toEqual([sheet.id, sheet.projectId, sheet.name, type, sheet.order]);
+  const configJson = params[5];
+  expect(configJson).toBe(config === undefined ? null : JSON.stringify(config));
+
+  const stored = { ...sheet, type, configJson };
+  execute.mockResolvedValueOnce({ rows: [stored] });
+  const found = await findSheet(sheet.id);
+  expect(found?.config).toEqual(config);
+  expect(found).not.toHaveProperty("configJson");
+  expect(prepare.mock.calls.at(-1)?.[0]).toContain("config_json AS configJson");
+
+  execute.mockResolvedValueOnce({ rows: [stored] });
+  expect(await listSheets(sheet.projectId)).toEqual([found]);
+});
+
+test("missing sheets and existing sheets with null configuration remain readable", async () => {
+  execute.mockResolvedValueOnce({ rows: [] });
+  expect(await findSheet("missing")).toBeNull();
+  execute.mockResolvedValueOnce({ rows: [{ ...sheet, configJson: null }] });
+  expect(await findSheet(sheet.id)).toEqual(sheet);
+});
+
+test.each(['{broken', '{"sprintId":0}'])("invalid stored configuration fails explicitly: %s", async configJson => {
+  execute.mockResolvedValueOnce({ rows: [{ ...sheet, type: "sprint_capacity", configJson }] });
+  await expect(findSheet(sheet.id)).rejects.toThrow();
 });

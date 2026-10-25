@@ -110,19 +110,31 @@ paths:
 
         The backend picks the name, "Sheet N", where N keeps counting up
         per project and is never reused, even after a delete. Tab names are
-        unique within a project. Only `blank` can be made for now.
+        unique within a project. Jira-backed sheets require configuration, stored
+        in `sheets.config_json`. Creation stores metadata/settings only; Jira row
+        generation and CSV cell import are separate workflows.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [type]
-              properties:
-                type:
-                  type: string
-                  enum: [blank, from_jira, sprint_capacity, import_csv]
-                  description: Only `blank` is accepted for now
+              oneOf:
+                - type: object
+                  required: [type]
+                  properties:
+                    type:
+                      type: string
+                      enum: [blank, import_csv, from_jira]
+                    config:
+                      not: {}
+                - type: object
+                  required: [type, config]
+                  properties:
+                    type:
+                      type: string
+                      enum: [sprint_capacity]
+                    config:
+                      $ref: "#/components/schemas/SprintCapacityConfig"
       responses:
         "200":
           description: The new tab
@@ -642,12 +654,40 @@ components:
           minimum: 0
           description: Position in the tab bar, 0 = first
 
+    SprintCapacityConfig:
+      type: object
+      required: [sprintId]
+      properties:
+        sprintId:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+
+    FromJiraConfig:
+      type: object
+      required: [jql]
+      properties:
+        jql:
+          type: string
+          description: |
+            The sheet's filter. `""` means the whole project, which is what a
+            new From Jira sheet starts with.
+        editorMode:
+          type: string
+          enum: [basic, raw]
+          default: basic
+
     GetSheetResponse:
       type: object
       required: [sheet, cells]
       properties:
         sheet:
           $ref: "#/components/schemas/SheetSummary"
+        config:
+          description: Saved Jira-backed sheet settings; omitted when none are stored.
+          oneOf:
+            - $ref: "#/components/schemas/SprintCapacityConfig"
+            - $ref: "#/components/schemas/FromJiraConfig"
         cells:
           type: array
           items:
