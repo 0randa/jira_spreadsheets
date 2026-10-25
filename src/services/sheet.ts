@@ -10,6 +10,8 @@ import type {
   SaveCellsResponse,
   SheetSummary,
   SheetType,
+  SprintCapacityConfig,
+  FromJiraConfig,
 } from "../../shared/api";
 
 export const ROW_COUNT = 200;
@@ -22,6 +24,7 @@ export type SheetRow = {
   name: string;
   type: SheetType;
   order: number;
+  config?: SprintCapacityConfig | FromJiraConfig;
 };
 
 export type CellRow = {
@@ -228,6 +231,41 @@ export const listProjectSheets = async (
   return { sheets: rows.map(toSummary) };
 };
 
+/** Validate and normalize sheet settings before allocating a sheet number. */
+export const parseSheetConfig = (
+  type: SheetType,
+  input: unknown,
+): SprintCapacityConfig | FromJiraConfig | undefined => {
+  if (type === "blank" || type === "import_csv") {
+    if (input !== undefined) {
+      throw new Error("This sheet type does not accept configuration.");
+    }
+    return undefined;
+  }
+
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    throw new Error("Sheet configuration must be an object.");
+  }
+  const config = input as Record<string, unknown>;
+
+  if (type === "sprint_capacity") {
+    const { sprintId } = config;
+    if (typeof sprintId !== "number" || !Number.isSafeInteger(sprintId) || sprintId <= 0) {
+      throw new Error("Sprint ID must be a positive integer.");
+    }
+    return { sprintId };
+  }
+
+  const { jql, editorMode } = config;
+  if (typeof jql !== "string" || jql.trim().length === 0) {
+    throw new Error("From Jira configuration requires a JQL string.");
+  }
+  if (editorMode !== undefined && editorMode !== "basic" && editorMode !== "raw") {
+    throw new Error('Editor mode must be "basic" or "raw".');
+  }
+  return { jql, editorMode: editorMode ?? "basic" };
+};
+
 /**
  * Adds a new empty tab at the end, named "Sheet N".
  * N comes from the project's counter, so it's never reused after a delete
@@ -237,17 +275,25 @@ export const listProjectSheets = async (
  * @param type what kind of sheet, from the payload
  * @param repo where sheets are stored
  * @returns { sheet } the new tab
- * @throws if the type isn't "blank" or contention exhausts the bounded retries
+ * @param config untrusted settings for this sheet type
+ * @throws if type/config is invalid or contention exhausts the bounded retries
  */
 export const addSheet = async (
   projectId: string,
   type: unknown,
   repo: SheetRepo,
+  config: unknown = undefined,
 ): Promise<CreateSheetResponse> => {
-  // TODO(#1): accept the other sheet types, see backend-spec §5
-  if (type !== "blank") {
-    throw new Error("Only blank sheets can be made for now.");
+  if (
+    type !== "blank" &&
+    type !== "from_jira" &&
+    type !== "sprint_capacity" &&
+    type !== "import_csv"
+  ) {
+    throw new Error("Unsupported sheet type.");
   }
+
+  const validatedConfig = parseSheetConfig(type, config);
 
   for (let attempt = 0; attempt < CREATE_RETRIES; attempt++) {
     const number = await repo.readSheetNumber(projectId);
@@ -266,6 +312,7 @@ export const addSheet = async (
       name: `Sheet ${number}`,
       type,
       order,
+      config: validatedConfig,
     };
     if (await repo.insertSheet(sheet)) return { sheet: toSummary(sheet) };
   }
@@ -292,6 +339,7 @@ export const loadSheet = async (
 
   return {
     sheet: toSummary(sheet),
+    ...(sheet.config === undefined ? {} : { config: sheet.config }),
     cells: rows.map((row) => rowToCell(sheet.id, row)),
   };
 };

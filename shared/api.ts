@@ -74,8 +74,17 @@ export type CellInput =
 
 // ---- sheet (src/resolvers/sheet.ts) ----
 
-// every worksheet type, but only blank can be created for now
+// Supported worksheet types; Jira-backed sheets require configuration.
 export type SheetType = "blank" | "from_jira" | "sprint_capacity" | "import_csv";
+
+export type SprintCapacityConfig = {
+  sprintId: number;
+};
+
+export type FromJiraConfig = {
+  jql: string;
+  editorMode?: EditorMode;
+};
 
 // one tab in the footer, order is its position (0 = first)
 export type SheetSummary = {
@@ -89,7 +98,11 @@ export type SheetSummary = {
 export type ListSheetsResponse = { sheets: SheetSummary[] };
 
 // invoke("createSheet", payload), the new tab, named "Sheet N"
-export type CreateSheetRequest = { type: SheetType };
+export type CreateSheetRequest =
+  | { type: "blank"; config?: never }
+  | { type: "import_csv"; config?: never }
+  | { type: "sprint_capacity"; config: SprintCapacityConfig }
+  | { type: "from_jira"; config: FromJiraConfig };
 
 export type CreateSheetResponse = { sheet: SheetSummary };
 
@@ -110,6 +123,7 @@ export type GetSheetRequest = { sheetId: string };
 
 export type GetSheetResponse = {
   sheet: SheetSummary;
+  config?: SprintCapacityConfig | FromJiraConfig;
   cells: Cell[];
 };
 
