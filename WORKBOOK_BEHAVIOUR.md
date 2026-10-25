@@ -141,7 +141,7 @@
     - `refreshSheet({ sheetId })` calls `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts).
     - Call `loadSheet` to check ownership and load the requested worksheet's saved cells.
     - Extract saved JQL cells and scope each query to the trusted project.
-    - `refreshCells` uses `Promise.allSettled` to return per-cell counts or errors.
+    - `refreshCells` uses `Promise.allSettled` to return per-cell values or errors. Each cell runs its own metric through `runMetricQuery`; the Story Points field is looked up at most once per refresh.
     - Propagate designated errors, including consent failures.
     - Return refreshed counts without persisting them.
   - Justification:
@@ -306,7 +306,7 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Manual/JQL saving exists; formula writes are missing.
+    - Manual, formula and JQL saving exist.
     - No separate Copy/Paste/Bold/Sum resolvers exist.
   - How:
     - `saveCells` validates and persists supported inputs.
@@ -358,9 +358,9 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Scoped Count execution works; other metrics remain unfinished.
+    - Scoped Count, Story Points and Time Spent execution works through `runQuery`; JQL cells save, reload and refresh with their own metric.
   - How:
-    - `runQuery` delegates Count execution to `runCountQuery` in [query.ts](src/services/query.ts).
+    - `runQuery` delegates every metric to `runMetricQuery` in [query.ts](src/services/query.ts). Story Points and Time Spent page through Jira search and add up the field; Time Spent returns hours.
     - Validate raw filter structure, then `buildProjectScopedJql` groups it under the trusted project clause.
     - The Jira client executes through `api.asUser()`, so results respect the viewing user's Jira permissions.
     - Use Jira's approximate-count API and return `approximate: true`.
@@ -394,12 +394,12 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Loading, manual/JQL saving and Count queries exist; other metrics and formula saving are missing.
+    - Loading, manual/formula/JQL saving and all three metric queries exist; JQL cells keep their metric through save, reload and refresh.
   - How:
     - [Sheet resolvers](src/resolvers/sheet.ts) expose create/load/save operations; [sheet services](src/services/sheet.ts) implement them.
     - Creation accepts only `type: "blank"`.
     - Store manual values and JQL definitions through the shared cell model.
-    - `runCountQuery` in [query.ts](src/services/query.ts) returns project-scoped Count results.
+    - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
   - Justification:
     - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
     - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.
@@ -802,7 +802,7 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Manual/JQL saves work; formula persistence remains unfinished.
+    - Manual, formula and JQL saves work.
   - How:
     - `saveCells` in [sheet.ts](src/resolvers/sheet.ts) validates payload shape and rejects requests above 5,200 cells.
     - `saveSheetCells` in [sheet.ts](src/services/sheet.ts) checks project ownership and validates each input: inside the 200 × 26 grid, supported kind and at most 32,767 characters.
