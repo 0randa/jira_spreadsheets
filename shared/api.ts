@@ -82,6 +82,7 @@ export type SprintCapacityConfig = {
   sprintId: number;
 };
 
+// jql "" means the whole project, which is what a new sheet starts with
 export type FromJiraConfig = {
   jql: string;
   editorMode?: EditorMode;
@@ -103,7 +104,7 @@ export type CreateSheetRequest =
   | { type: "blank"; config?: never }
   | { type: "import_csv"; config?: never }
   | { type: "sprint_capacity"; config: SprintCapacityConfig }
-  | { type: "from_jira"; config: FromJiraConfig };
+  | { type: "from_jira"; config?: never };
 
 export type CreateSheetResponse = { sheet: SheetSummary };
 

@@ -328,7 +328,7 @@ export const listProjectSheets = async (
   return { sheets: rows.map(toSummary) };
 };
 
-/** Validate and normalize sheet settings before allocating a sheet number. */
+/** Validate and normalize sheet settings, from a create payload or the database. */
 export const parseSheetConfig = (
   type: SheetType,
   input: unknown,
@@ -354,7 +354,8 @@ export const parseSheetConfig = (
   }
 
   const { jql, editorMode } = config;
-  if (typeof jql !== "string" || jql.trim().length === 0) {
+  // "" is the whole project, the default a new sheet is saved with
+  if (typeof jql !== "string") {
     throw new Error("From Jira configuration requires a JQL string.");
   }
   if (editorMode !== undefined && editorMode !== "basic" && editorMode !== "raw") {
@@ -390,7 +391,15 @@ export const addSheet = async (
     throw new Error("Unsupported sheet type.");
   }
 
-  const validatedConfig = parseSheetConfig(type, config);
+  // from jira has no filter prompt, it starts on the whole project and the
+  // user picks a filter later. "" works because every query gets the
+  // project clause added (Schema §Q.2)
+  if (type === "from_jira" && config !== undefined) {
+    throw new Error("From Jira sheets start without settings.");
+  }
+  const validatedConfig = type === "from_jira"
+    ? { jql: "", editorMode: "basic" as const }
+    : parseSheetConfig(type, config);
 
   for (let attempt = 0; attempt < CREATE_RETRIES; attempt++) {
     const number = await repo.readSheetNumber(projectId);

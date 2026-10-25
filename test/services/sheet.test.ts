@@ -836,8 +836,7 @@ test.each([
   ["blank", undefined, undefined],
   ["import_csv", undefined, undefined],
   ["sprint_capacity", { sprintId: 42, ignored: true }, { sprintId: 42 }],
-  ["from_jira", { jql: "status = Open" }, { jql: "status = Open", editorMode: "basic" }],
-  ["from_jira", { jql: "status = Open", editorMode: "raw" }, { jql: "status = Open", editorMode: "raw" }],
+  ["from_jira", undefined, { jql: "", editorMode: "basic" }],
 ])("%s sheets retain normalized configuration when loaded", async (type, config, expected) => {
   const { repo } = fakeRepo();
   const { sheet } = await addSheet("10000", type, repo, config);
@@ -856,9 +855,7 @@ test.each([
   ["sprint_capacity", { sprintId: "42" }], ["sprint_capacity", { sprintId: 0 }],
   ["sprint_capacity", { sprintId: -1 }], ["sprint_capacity", { sprintId: 1.5 }],
   ["sprint_capacity", { sprintId: Number.MAX_SAFE_INTEGER + 1 }],
-  ["from_jira", undefined], ["from_jira", {}],
-  ["from_jira", { jql: "  " }], ["from_jira", { jql: 42 }],
-  ["from_jira", { jql: "status = Open", editorMode: "invalid" }],
+  ["from_jira", {}], ["from_jira", { jql: "status = Open" }],
 ])("invalid %s configuration is rejected before number allocation", async (type, config) => {
   const { repo, counters, calls } = fakeRepo();
   await expect(addSheet("10000", type, repo, config)).rejects.toThrow();

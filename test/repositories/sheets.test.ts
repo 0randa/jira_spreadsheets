@@ -86,7 +86,8 @@ test.each([
   ["blank", undefined],
   ["import_csv", undefined],
   ["sprint_capacity", { sprintId: 42 }],
-  ["from_jira", { jql: "status = Open", editorMode: "raw" }],
+  // a new from jira sheet's default, "" must read back rather than throw
+  ["from_jira", { jql: "", editorMode: "basic" }],
 ] as const)("%s configuration survives SQL serialization and reload", async (type, config) => {
   execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
   await insertSheet({ ...sheet, type, config });

@@ -204,7 +204,7 @@
     - The repository filters by `project_id` and returns `{ sheets: [] }` when empty.
     - Listing, displaying the chooser and displaying the toolbar perform no creation.
     - Explicit `createSheet` calls `addSheet` and returns success only after insertion.
-    - Backend creation accepts all four sheet types. Jira-backed types require validated configuration, saved in `config_json` and returned by `getSheet`. This metadata support does not yet enable template creation in the chooser or generate Jira rows/imported cells.
+    - Backend creation accepts all four sheet types. Sprint Capacity requires a sprint ID; From Jira takes no settings and starts on the whole project. Both are saved in `config_json` and returned by `getSheet`. This metadata support does not yet enable template creation in the chooser or generate Jira rows/imported cells.
     - Retry recognised name/order conflicts; propagate other failures. See section 2.2.1.
   - Justification:
     - Read-only listing avoids creating unwanted worksheets merely because someone opens the app.

@@ -124,7 +124,7 @@ paths:
                   properties:
                     type:
                       type: string
-                      enum: [blank, import_csv]
+                      enum: [blank, import_csv, from_jira]
                     config:
                       not: {}
                 - type: object
@@ -135,14 +135,6 @@ paths:
                       enum: [sprint_capacity]
                     config:
                       $ref: "#/components/schemas/SprintCapacityConfig"
-                - type: object
-                  required: [type, config]
-                  properties:
-                    type:
-                      type: string
-                      enum: [from_jira]
-                    config:
-                      $ref: "#/components/schemas/FromJiraConfig"
       responses:
         "200":
           description: The new tab
@@ -677,7 +669,9 @@ components:
       properties:
         jql:
           type: string
-          pattern: '\S'
+          description: |
+            The sheet's filter. `""` means the whole project, which is what a
+            new From Jira sheet starts with.
         editorMode:
           type: string
           enum: [basic, raw]
