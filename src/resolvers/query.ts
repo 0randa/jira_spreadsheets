@@ -8,6 +8,7 @@ import { getProjectContext } from "../utils/context";
 export const runQuery = async (req: Request): Promise<RunQueryResponse> => {
   const payload: unknown = req.payload;
 
+  // TODO(#2): allow the other metrics, see backend-spec §3
   if (
     typeof payload !== "object" ||
     payload === null ||

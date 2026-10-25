@@ -121,7 +121,8 @@ paths:
               properties:
                 type:
                   type: string
-                  enum: [blank]
+                  enum: [blank, from_jira, sprint_capacity, import_csv]
+                  description: Only `blank` is accepted for now
       responses:
         "200":
           description: The new tab
@@ -437,7 +438,14 @@ components:
           example: status = Done
         metric:
           type: string
-          enum: [count]
+          enum: [count, storyPoints, timeSpent]
+          description: Only `count` is accepted for now
+        editorMode:
+          type: string
+          enum: [basic, raw]
+          description: |
+            Which query editor the cell was saved from. Optional, and not
+            saved by the backend yet.
 
     CellBase:
       type: object
@@ -621,7 +629,7 @@ components:
           example: Sheet 1
         type:
           type: string
-          enum: [blank]
+          enum: [blank, from_jira, sprint_capacity, import_csv]
         order:
           type: integer
           minimum: 0
@@ -642,14 +650,33 @@ components:
       description: One changed cell to save. Pick by `kind`.
       oneOf:
         - $ref: "#/components/schemas/ManualInput"
+        - $ref: "#/components/schemas/FormulaInput"
         - $ref: "#/components/schemas/JqlInput"
         - $ref: "#/components/schemas/EmptyInput"
       discriminator:
         propertyName: kind
         mapping:
           manual: "#/components/schemas/ManualInput"
+          formula: "#/components/schemas/FormulaInput"
           jql: "#/components/schemas/JqlInput"
           empty: "#/components/schemas/EmptyInput"
+
+    CellFormat:
+      type: object
+      description: |
+        Formatting a save can change. A field left out means "don't change
+        it". Not saved by the backend yet.
+      properties:
+        isBold:
+          type: boolean
+        isItalic:
+          type: boolean
+        fontSize:
+          type: integer
+          nullable: true
+        fontColor:
+          type: string
+          nullable: true
 
     Position:
       type: object
@@ -667,6 +694,7 @@ components:
     ManualInput:
       allOf:
         - $ref: "#/components/schemas/Position"
+        - $ref: "#/components/schemas/CellFormat"
         - type: object
           required: [kind, value]
           properties:
@@ -678,9 +706,26 @@ components:
               maxLength: 32767
               description: An empty string clears the cell
 
+    FormulaInput:
+      description: Typed but not accepted by `saveCells` yet
+      allOf:
+        - $ref: "#/components/schemas/Position"
+        - $ref: "#/components/schemas/CellFormat"
+        - type: object
+          required: [kind, value]
+          properties:
+            kind:
+              type: string
+              enum: [formula]
+            value:
+              type: string
+              maxLength: 32767
+              description: The expression, e.g. `=SUM(A1:A3)`, not its result
+
     JqlInput:
       allOf:
         - $ref: "#/components/schemas/Position"
+        - $ref: "#/components/schemas/CellFormat"
         - type: object
           required: [kind, value]
           properties:
@@ -693,6 +738,7 @@ components:
     EmptyInput:
       allOf:
         - $ref: "#/components/schemas/Position"
+        - $ref: "#/components/schemas/CellFormat"
         - type: object
           required: [kind, value]
           properties:
@@ -758,7 +804,8 @@ components:
       properties:
         metric:
           type: string
-          enum: [count]
+          enum: [count, storyPoints, timeSpent]
+          description: Only `count` is accepted for now
         jql:
           type: string
           description: The filter only. Don't add `project = …`.
@@ -770,15 +817,17 @@ components:
       properties:
         metric:
           type: string
-          enum: [count]
+          enum: [count, storyPoints, timeSpent]
         value:
-          type: integer
+          type: number
           minimum: 0
+          description: Issues, story points, or hours
           example: 7
         approximate:
           type: boolean
-          enum: [true]
-          description: Jira's fast count isn't guaranteed exact
+          description: |
+            True for `count`, since Jira's fast count isn't guaranteed exact.
+            Story point and time sums will be exact
 
     RefreshResult:
       type: object
@@ -791,7 +840,9 @@ components:
           type: boolean
         count:
           type: integer
-          description: Only when `ok` is true
+          description: |
+            Only when `ok` is true. The cell's metric value, whichever metric
+            it uses
           example: 7
         error:
           type: string

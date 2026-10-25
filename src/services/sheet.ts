@@ -154,6 +154,7 @@ export const parseCellInput = (
 
     case "jql": {
       const query = value as Record<string, unknown> | null;
+      // TODO(#2): allow storyPoints and timeSpent, see backend-spec §3
       if (
         typeof query !== "object" ||
         query === null ||
@@ -168,6 +169,7 @@ export const parseCellInput = (
       if (query.jql.length > MAX_VALUE_LENGTH) {
         return { ok: false, error: "JQL is too long." };
       }
+      // TODO(#9): keep editorMode, it's dropped here, see backend-spec §2
       return {
         ok: true,
         cell: {
@@ -178,6 +180,7 @@ export const parseCellInput = (
       };
     }
 
+    // TODO(#9): accept formula and formatting, see backend-spec §2
     default:
       return {
         ok: false,
@@ -241,6 +244,7 @@ export const addSheet = async (
   type: unknown,
   repo: SheetRepo,
 ): Promise<CreateSheetResponse> => {
+  // TODO(#1): accept the other sheet types, see backend-spec §5
   if (type !== "blank") {
     throw new Error("Only blank sheets can be made for now.");
   }
@@ -347,7 +351,7 @@ export const saveSheetCells = async (
       deletes.push({ rowIdx, colIdx });
     } else if (cell.kind === "manual") {
       upserts.push({ rowIdx, colIdx, kind: "manual", value: cell.value });
-    } else {
+    } else if (cell.kind === "jql") {
       upserts.push({
         rowIdx,
         colIdx,

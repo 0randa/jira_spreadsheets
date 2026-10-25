@@ -49,6 +49,7 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
   }));
 };
 
+// TODO(#9): write the formatting columns, see backend-spec §2
 /**
  * Saves cells, adding new ones and overwriting existing ones.
  * formatting is left alone
