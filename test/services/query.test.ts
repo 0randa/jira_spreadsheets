@@ -1,6 +1,14 @@
 import { test, assert, expect } from "vitest";
 
-import { buildProjectScopedJql, runCountQuery } from "../../src/services/query";
+import {
+  buildProjectScopedJql,
+  findStoryPointsField,
+  runCountQuery,
+  runMetricQuery,
+  sumIssueField,
+  type MetricJira,
+  type SearchPage,
+} from "../../src/services/query";
 
 test("groups OR conditions within the current project", () => {
   assert.equal(
@@ -61,4 +69,137 @@ test("preserves Jira's invalid-JQL error", async () => {
       throw new Error("Error in the JQL Query: Expecting a value.");
     })
   ).rejects.toThrow("Error in the JQL Query: Expecting a value.")
+});
+
+// a fake jira with three pages of the given values
+const pagedJira = (pages: number[][], seenJql: string[] = []): SearchPage =>
+  async (jql, _fieldId, token) => {
+    seenJql.push(jql);
+    const index = token ? Number(token) : 0;
+    const next = index + 1 < pages.length ? String(index + 1) : null;
+    return { values: pages[index], nextPageToken: next };
+  };
+
+const fakeJira = (overrides: Partial<MetricJira> = {}): MetricJira => ({
+  countIssues: async () => 0,
+  searchPage: pagedJira([[]]),
+  listFields: async () => [{ id: "customfield_10016", name: "Story Points" }],
+  ...overrides,
+});
+
+test("adds up a field over every page", async () => {
+  const total = await sumIssueField(
+    "project = 1",
+    "x",
+    pagedJira([[1, 2], [3, 0], [4]]),
+  );
+  assert.equal(total, 10);
+});
+
+test("a failed page fails the whole sum", async () => {
+  const searchPage: SearchPage = async (_jql, _field, token) => {
+    if (token) throw new Error("Jira returned 500");
+    return { values: [5], nextPageToken: "1" };
+  };
+  await expect(sumIssueField("project = 1", "x", searchPage)).rejects.toThrow(
+    "Jira returned 500",
+  );
+});
+
+test("stops with an error after 5000 issues", async () => {
+  const searchPage: SearchPage = async () => ({
+    values: new Array(1000).fill(1),
+    nextPageToken: "more",
+  });
+  await expect(sumIssueField("project = 1", "x", searchPage)).rejects.toThrow(
+    "Too many issues to add up, narrow the filter.",
+  );
+});
+
+test("exactly 5000 issues on the last page still adds up", async () => {
+  const total = await sumIssueField(
+    "project = 1",
+    "x",
+    pagedJira([new Array(2500).fill(1), new Array(2500).fill(1)]),
+  );
+  assert.equal(total, 5000);
+});
+
+test("time spent comes back in hours across pages", async () => {
+  const seenJql: string[] = [];
+  const result = await runMetricQuery(
+    "10001",
+    "timeSpent",
+    "status = Done",
+    fakeJira({ searchPage: pagedJira([[3600], [1800], [0]], seenJql) }),
+  );
+
+  assert.deepEqual(result, {
+    metric: "timeSpent",
+    value: 1.5,
+    approximate: false,
+  });
+  // every page gets the project-scoped jql
+  assert.deepEqual(seenJql, new Array(3).fill(
+    "project = 10001 AND (status = Done)",
+  ));
+});
+
+test("story points add up the site's story points field", async () => {
+  let askedField = "";
+  const result = await runMetricQuery(
+    "10001",
+    "storyPoints",
+    "",
+    fakeJira({
+      searchPage: async (_jql, fieldId, token) => {
+        askedField = fieldId;
+        return token
+          ? { values: [5], nextPageToken: null }
+          : { values: [3, 0], nextPageToken: "1" };
+      },
+    }),
+  );
+
+  assert.equal(askedField, "customfield_10016");
+  assert.deepEqual(result, {
+    metric: "storyPoints",
+    value: 8,
+    approximate: false,
+  });
+});
+
+test("count is still approximate", async () => {
+  const result = await runMetricQuery(
+    "10001",
+    "count",
+    "",
+    fakeJira({ countIssues: async () => 4 }),
+  );
+  assert.deepEqual(result, { metric: "count", value: 4, approximate: true });
+});
+
+test("prefers Story Points, then Story point estimate", () => {
+  assert.equal(
+    findStoryPointsField([
+      { id: "customfield_2", name: "Story point estimate" },
+      { id: "customfield_1", name: "Story Points" },
+    ]),
+    "customfield_1",
+  );
+  assert.equal(
+    findStoryPointsField([{ id: "customfield_2", name: "Story point estimate" }]),
+    "customfield_2",
+  );
+});
+
+test("a site with no story points field gives a clear error", async () => {
+  await expect(
+    runMetricQuery(
+      "10001",
+      "storyPoints",
+      "",
+      fakeJira({ listFields: async () => [{ id: "summary", name: "Summary" }] }),
+    ),
+  ).rejects.toThrow("This Jira site has no Story Points field.");
 });
