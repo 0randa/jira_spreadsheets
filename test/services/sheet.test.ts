@@ -300,7 +300,7 @@ test("text, numbers and jira cells come back after a reload", async () => {
   assert.deepStrictEqual(values, [
     [0, 0, "manual", "Sprint 1"],
     [1, 0, "manual", "42"],
-    [2, 0, "jql", { jql: "status = Done", metric: "count" }],
+    [2, 0, "jql", { jql: "status = Done", metric: "count", editorMode: "basic" }],
   ]);
   assert.equal(reloaded.cells[0].updatedBy, "abc123");
 });
@@ -348,7 +348,7 @@ test("bad cells are rejected one by one, the rest still save", async () => {
     { rowIdx: 0, colIdx: 26, kind: "manual", value: "past Z" },
     { rowIdx: 1, colIdx: 0, kind: "manual", value: 5 },
     { rowIdx: 2, colIdx: 0, kind: "jql", value: { jql: "x", metric: "sum" } },
-    { rowIdx: 3, colIdx: 0, kind: "formula", value: "=A1" },
+    { rowIdx: 3, colIdx: 0, kind: "formula", value: 5 },
     null,
   ], repo);
 
@@ -413,8 +413,104 @@ test("rowToCell parses booleans and jql json from the database", () => {
   });
 
   assert.equal(cell.kind, "jql");
-  assert.deepStrictEqual(cell.value, { jql: "status = Done", metric: "count" });
+  // saved before editorMode existed, so it opens in basic
+  assert.deepStrictEqual(cell.value, {
+    jql: "status = Done",
+    metric: "count",
+    editorMode: "basic",
+  });
   assert.equal(cell.sheetId, "s1");
+});
+
+test("a formula saves and reloads as the same expression", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  const { results } = await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "formula", value: "=SUM(A1:A3)" },
+    { rowIdx: 1, colIdx: 0, kind: "formula", value: "=".padEnd(32768, "1") },
+  ], repo);
+
+  assert.deepStrictEqual(results.map((result) => result.ok), [true, false]);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.kind, cell.value]),
+    [["formula", "=SUM(A1:A3)"]],
+  );
+});
+
+test("clearing a formula deletes its row", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "formula", value: "=1+1" },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "formula", value: "" },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(cells, []);
+});
+
+test("jql cells keep their editor mode", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  const { results } = await saveSheetCells("10000", null, sheet.id, [
+    {
+      rowIdx: 0,
+      colIdx: 0,
+      kind: "jql",
+      value: { jql: "status = Done", metric: "count", editorMode: "raw" },
+    },
+    {
+      rowIdx: 1,
+      colIdx: 0,
+      kind: "jql",
+      value: { jql: "status = Done", metric: "count" },
+    },
+    {
+      rowIdx: 2,
+      colIdx: 0,
+      kind: "jql",
+      value: { jql: "status = Done", metric: "count", editorMode: "foo" },
+    },
+  ], repo);
+
+  assert.deepStrictEqual(
+    results.map((result) => result.ok),
+    [true, true, false],
+  );
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => cell.kind === "jql" && cell.value.editorMode),
+    ["raw", "basic"],
+  );
+});
+
+test("typing over a jql cell replaces it", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  const jql = { jql: "status = Done", metric: "count" };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "jql", value: jql },
+    { rowIdx: 1, colIdx: 0, kind: "jql", value: jql },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "5" },
+    { rowIdx: 1, colIdx: 0, kind: "formula", value: "=C2+1" },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.kind, cell.value]),
+    [["manual", "5"], ["formula", "=C2+1"]],
+  );
 });
 
 

@@ -124,9 +124,9 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 - `runQuery({ metric: "count", jql })` is a selected-cell aggregate operation used by Blank Grid.
 
 **Typed in `shared/api.ts` but not implemented yet** (see `docs/design/backend-spec.md`; `TODO(#n)` comments in `src/` mark where each lands):
-- `JqlCellValue.editorMode` is optional and `saveCells` drops it. It must be saved, and older cells defaulted to `"basic"`, before it becomes required (#9, spec §2).
+- `JqlCellValue.editorMode` is optional. `saveCells` saves it (missing means `"basic"`) and `getSheet` returns older cells as `"basic"`; making it required is a later contract change (#9, spec §2).
 - `metric` allows `storyPoints` and `timeSpent`, but `runQuery` and `saveCells` reject anything except `count` (#2, spec §3).
-- `CellInput` allows `formula` and formatting fields, but `saveCells` rejects formula and ignores formatting (#9, spec §2).
+- `CellInput` allows formatting fields, but `saveCells` ignores them (#9, spec §2).
 - `SheetType` lists `from_jira`, `sprint_capacity` and `import_csv`, but `createSheet` only makes `blank` (#1, spec §5).
 - `RefreshResult.count` holds the cell's value for any metric. Renaming it to `value` needs a matching frontend change.
 
