@@ -43,9 +43,16 @@ export type CellBase = {
   isItalic: boolean;
   fontSize: number | null;
   fontColor: string | null;
+  isStrikethrough: boolean;
+  fillColor: string | null;
+  hAlign: HAlign | null;
+  fontFamily: string | null;
   updatedBy: string | null;
   updatedAt: string;
 };
+
+// null alignment means the grid default, text left and numbers right
+export type HAlign = "left" | "center" | "right";
 
 // a saved cell, as getSheet returns it
 export type Cell =
@@ -60,6 +67,10 @@ export type CellFormat = {
   isItalic?: boolean;
   fontSize?: number | null;
   fontColor?: string | null;
+  isStrikethrough?: boolean;
+  fillColor?: string | null;
+  hAlign?: HAlign | null;
+  fontFamily?: string | null;
 };
 
 type CellInputBase = { rowIdx: number; colIdx: number } & CellFormat;
