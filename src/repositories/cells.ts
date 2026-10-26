@@ -5,9 +5,13 @@ import type { CellPosition, CellRow, CellWrite } from "../services/sheet";
 // keeps each statement's parameter list a sensible size
 const CHUNK_SIZE = 500;
 
-type CellDbRow = Omit<CellRow, "isBold" | "isItalic" | "updatedAt"> & {
+type CellDbRow = Omit<
+  CellRow,
+  "isBold" | "isItalic" | "isStrikethrough" | "updatedAt"
+> & {
   isBold: number | boolean;
   isItalic: number | boolean;
+  isStrikethrough: number | boolean;
   updatedAt: string | Date;
 };
 
@@ -31,6 +35,8 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
       `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value,
               is_bold AS isBold, is_italic AS isItalic,
               font_size AS fontSize, font_color AS fontColor,
+              is_strikethrough AS isStrikethrough, fill_color AS fillColor,
+              h_align AS hAlign, font_family AS fontFamily,
               updated_by AS updatedBy, updated_at AS updatedAt
        FROM cells WHERE sheet_id = ?
        ORDER BY row_idx, col_idx`,
@@ -43,6 +49,7 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
     ...row,
     isBold: Boolean(row.isBold),
     isItalic: Boolean(row.isItalic),
+    isStrikethrough: Boolean(row.isStrikethrough),
     updatedAt:
       row.updatedAt instanceof Date
         ? row.updatedAt.toISOString()
@@ -56,6 +63,10 @@ const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
   isItalic: "is_italic",
   fontSize: "font_size",
   fontColor: "font_color",
+  isStrikethrough: "is_strikethrough",
+  fillColor: "fill_color",
+  hAlign: "h_align",
+  fontFamily: "font_family",
 };
 
 /**
@@ -130,6 +141,8 @@ export const clearCells = async (
          WHERE sheet_id = ? AND kind = 'empty'
            AND is_bold = FALSE AND is_italic = FALSE
            AND font_size IS NULL AND font_color IS NULL
+           AND is_strikethrough = FALSE AND fill_color IS NULL
+           AND h_align IS NULL AND font_family IS NULL
            AND (${conditions})`,
       )
       .bindParams(sheetId, ...params)
