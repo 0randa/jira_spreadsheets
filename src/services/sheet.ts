@@ -6,6 +6,7 @@ import type {
   CellInput,
   CreateSheetResponse,
   GetSheetResponse,
+  HAlign,
   ListSheetsResponse,
   SaveCellResult,
   SaveCellsResponse,
@@ -21,8 +22,20 @@ export const COL_COUNT = 26;
 export const MAX_VALUE_LENGTH = 32767;
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 72;
-const FONT_COLOR = /^#[0-9a-fA-F]{6}$/;
-const FORMAT_FIELDS = ["isBold", "isItalic", "fontSize", "fontColor"] as const;
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+// a font name, never anything a style attribute could misread
+const FONT_FAMILY = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
+const H_ALIGNS = ["left", "center", "right"];
+const FORMAT_FIELDS = [
+  "isBold",
+  "isItalic",
+  "fontSize",
+  "fontColor",
+  "isStrikethrough",
+  "fillColor",
+  "hAlign",
+  "fontFamily",
+] as const;
 
 export type SheetRow = {
   id: string;
@@ -42,6 +55,10 @@ export type CellRow = {
   isItalic: boolean;
   fontSize: number | null;
   fontColor: string | null;
+  isStrikethrough: boolean;
+  fillColor: string | null;
+  hAlign: HAlign | null;
+  fontFamily: string | null;
   updatedBy: string | null;
   updatedAt: string;
 };
@@ -111,6 +128,10 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     isItalic: row.isItalic,
     fontSize: row.fontSize,
     fontColor: row.fontColor,
+    isStrikethrough: row.isStrikethrough,
+    fillColor: row.fillColor,
+    hAlign: row.hAlign,
+    fontFamily: row.fontFamily,
     updatedBy: row.updatedBy,
     updatedAt: row.updatedAt,
   };
@@ -147,7 +168,16 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
 export const parseCellFormat = (
   input: Record<string, unknown>,
 ): { ok: true; format: CellFormat } | { ok: false; error: string } => {
-  const { isBold, isItalic, fontSize, fontColor } = input;
+  const {
+    isBold,
+    isItalic,
+    fontSize,
+    fontColor,
+    isStrikethrough,
+    fillColor,
+    hAlign,
+    fontFamily,
+  } = input;
   const format: CellFormat = {};
 
   if (isBold !== undefined) {
@@ -179,11 +209,47 @@ export const parseCellFormat = (
   if (fontColor !== undefined) {
     if (
       fontColor !== null &&
-      (typeof fontColor !== "string" || !FONT_COLOR.test(fontColor))
+      (typeof fontColor !== "string" || !HEX_COLOR.test(fontColor))
     ) {
       return { ok: false, error: "Font colour must look like #1F6FEB." };
     }
     format.fontColor = fontColor as string | null;
+  }
+  if (isStrikethrough !== undefined) {
+    if (typeof isStrikethrough !== "boolean") {
+      return { ok: false, error: "Strikethrough must be true or false." };
+    }
+    format.isStrikethrough = isStrikethrough;
+  }
+  if (fillColor !== undefined) {
+    if (
+      fillColor !== null &&
+      (typeof fillColor !== "string" || !HEX_COLOR.test(fillColor))
+    ) {
+      return { ok: false, error: "Fill colour must look like #FFF59D." };
+    }
+    format.fillColor = fillColor as string | null;
+  }
+  if (hAlign !== undefined) {
+    if (hAlign !== null && !H_ALIGNS.includes(hAlign as string)) {
+      return {
+        ok: false,
+        error: 'Alignment must be "left", "center" or "right".',
+      };
+    }
+    format.hAlign = hAlign as HAlign | null;
+  }
+  if (fontFamily !== undefined) {
+    if (
+      fontFamily !== null &&
+      (typeof fontFamily !== "string" || !FONT_FAMILY.test(fontFamily))
+    ) {
+      return {
+        ok: false,
+        error: "Font must be a name of up to 64 letters, numbers and spaces.",
+      };
+    }
+    format.fontFamily = fontFamily as string | null;
   }
 
   return { ok: true, format };
