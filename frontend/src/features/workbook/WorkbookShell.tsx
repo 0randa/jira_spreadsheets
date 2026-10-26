@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Button from '@atlaskit/button/default/button'
-import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import { cellKey } from '@/features/grid/types'
+import type { CellFormatting, CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
 import { useUnsavedChangesWarning } from '@/features/grid/useUnsavedChangesWarning'
@@ -19,6 +20,9 @@ import styles from './WorkbookShell.module.css'
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState('')
+  const [formatOverridesBySheet, setFormatOverridesBySheet] = useState<
+    Record<string, Map<string, CellFormatting>>
+  >({})
   const { workbook, session, sessions, ...workspace } = useWorkbook()
   const sheet = useSheet(session, workbook)
   const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
@@ -27,6 +31,32 @@ export function WorkbookShell() {
   useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
   const data = sheet.load.state === 'ready' ? sheet.load.grid : null
+  const cellFormatting = useMemo(() => {
+    const formatting = new Map<string, CellFormatting>()
+    if (sheet.load.state === 'ready') {
+      for (const cell of sheet.load.cells) {
+        formatting.set(cellKey(cell.rowIdx, cell.colIdx), {
+          isBold: cell.isBold,
+          isItalic: cell.isItalic,
+        })
+      }
+    }
+    for (const [key, value] of formatOverridesBySheet[session?.id ?? ''] ?? []) {
+      formatting.set(key, value)
+    }
+    return formatting
+  }, [sheet.load, session?.id, formatOverridesBySheet])
+  const toggleFormatting = (position: CellPosition, property: keyof CellFormatting) => {
+    if (!session) return
+    const key = cellKey(position.rowIdx, position.colIdx)
+    const current = cellFormatting.get(key) ?? { isBold: false, isItalic: false }
+    const next = { ...current, [property]: !current[property] }
+    setFormatOverridesBySheet(previous => {
+      const sheetOverrides = new Map(previous[session.id] ?? [])
+      sheetOverrides.set(key, next)
+      return { ...previous, [session.id]: sheetOverrides }
+    })
+  }
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
   const isChoosing = workspace.isChoosing
@@ -84,7 +114,7 @@ export function WorkbookShell() {
       <div className={styles.workbook}>
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
-          <SpreadsheetToolbar queryControl={
+          <SpreadsheetToolbar selectedCell={selectedCellRef} onToggleFormatting={toggleFormatting} queryControl={
             <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
               onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
               isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
@@ -93,7 +123,7 @@ export function WorkbookShell() {
         <div id="worksheet-content" className={styles.content}>
           <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
             ref={element => { if (element) element.inert = isChoosing || blocked || workspace.mutating }}>
-            {data && session && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cells={sheet.cells}
+            {data && session && sheet.load.state === 'ready' && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cellFormatting={cellFormatting} cells={sheet.cells}
               selectedCell={session.selection} onChange={sheet.onAfterChange}
               onSelection={position => {
                 selectedCellRef.current = position
