@@ -25,6 +25,7 @@ test("clearing empties the cells, then deletes the ones with no formatting", asy
   expect(bindParams).toHaveBeenNthCalledWith(1, "abc", "s1", 0, 1, 2, 3);
   expect(query(1)).toContain("DELETE FROM cells");
   expect(query(1)).toContain("kind = 'empty' AND is_bold = FALSE AND is_italic = FALSE AND font_size IS NULL AND font_color IS NULL");
+  expect(query(1)).toContain("AND is_strikethrough = FALSE AND fill_color IS NULL AND h_align IS NULL AND font_family IS NULL");
   expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 0, 1, 2, 3);
 });
 
@@ -38,6 +39,16 @@ test("formatting names only the sent columns and binds their values", async () =
   expect(query(0)).not.toContain("font_size");
   expect(query(0)).not.toContain("kind = VALUES");
   expect(bindParams).toHaveBeenCalledWith("s1", 0, 0, "abc", true, null, "s1", 0, 1, "abc", true, null);
+});
+
+test("the new styles map to their own columns", async () => {
+  await formatCells("s1", [{ rowIdx: 0, colIdx: 0 }], { fillColor: "#FFF59D", hAlign: "center" }, "abc");
+
+  expect(query(0)).toContain("(sheet_id, row_idx, col_idx, kind, value, updated_by, fill_color, h_align)");
+  expect(query(0)).toContain("ON DUPLICATE KEY UPDATE fill_color = VALUES(fill_color), h_align = VALUES(h_align), updated_by = VALUES(updated_by)");
+  expect(query(0)).not.toContain("is_strikethrough");
+  expect(query(0)).not.toContain("font_family");
+  expect(bindParams).toHaveBeenCalledWith("s1", 0, 0, "abc", "#FFF59D", "center");
 });
 
 test("formatting with no fields sent does nothing", async () => {
