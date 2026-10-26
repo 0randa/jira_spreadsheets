@@ -22,7 +22,18 @@ export type CountProjectIssuesResponse = { count: number };
 
 // ---- cells ----
 
-export type JqlCellValue = { jql: string; metric: "count" };
+// only count runs for now, the other two come with the metrics feature
+export type Metric = "count" | "storyPoints" | "timeSpent";
+
+// which query editor the cell was saved from
+export type EditorMode = "basic" | "raw";
+
+// editorMode is optional until the backend saves it
+export type JqlCellValue = {
+  jql: string;
+  metric: Metric;
+  editorMode?: EditorMode;
+};
 
 export type CellBase = {
   sheetId: string;
@@ -43,16 +54,39 @@ export type Cell =
   | (CellBase & { kind: "formula"; value: string })
   | (CellBase & { kind: "jql"; value: JqlCellValue });
 
+// formatting a save can change, a field left out means "don't change it"
+export type CellFormat = {
+  isBold?: boolean;
+  isItalic?: boolean;
+  fontSize?: number | null;
+  fontColor?: string | null;
+};
+
+type CellInputBase = { rowIdx: number; colIdx: number } & CellFormat;
+
 // one changed cell, as saveCells takes it
+// leave out kind and value to change only the formatting
 export type CellInput =
-  | { rowIdx: number; colIdx: number; kind: "manual"; value: string }
-  | { rowIdx: number; colIdx: number; kind: "jql"; value: JqlCellValue }
-  | { rowIdx: number; colIdx: number; kind: "empty"; value: null };
+  | (CellInputBase & { kind: "manual"; value: string })
+  | (CellInputBase & { kind: "formula"; value: string })
+  | (CellInputBase & { kind: "jql"; value: JqlCellValue })
+  | (CellInputBase & { kind: "empty"; value: null })
+  | (CellInputBase & { kind?: undefined; value?: undefined });
 
 // ---- sheet (src/resolvers/sheet.ts) ----
 
-// only blank grids for now, the other types come later
-export type SheetType = "blank";
+// Supported worksheet types; Jira-backed sheets require configuration.
+export type SheetType = "blank" | "from_jira" | "sprint_capacity" | "import_csv";
+
+export type SprintCapacityConfig = {
+  sprintId: number;
+};
+
+// jql "" means the whole project, which is what a new sheet starts with
+export type FromJiraConfig = {
+  jql: string;
+  editorMode?: EditorMode;
+};
 
 // one tab in the footer, order is its position (0 = first)
 export type SheetSummary = {
@@ -66,7 +100,11 @@ export type SheetSummary = {
 export type ListSheetsResponse = { sheets: SheetSummary[] };
 
 // invoke("createSheet", payload), the new tab, named "Sheet N"
-export type CreateSheetRequest = { type: SheetType };
+export type CreateSheetRequest =
+  | { type: "blank"; config?: never }
+  | { type: "import_csv"; config?: never }
+  | { type: "sprint_capacity"; config: SprintCapacityConfig }
+  | { type: "from_jira"; config?: never };
 
 export type CreateSheetResponse = { sheet: SheetSummary };
 
@@ -87,6 +125,7 @@ export type GetSheetRequest = { sheetId: string };
 
 export type GetSheetResponse = {
   sheet: SheetSummary;
+  config?: SprintCapacityConfig | FromJiraConfig;
   cells: Cell[];
 };
 
@@ -108,18 +147,20 @@ export type SaveCellsResponse = {
 
 // invoke("runQuery", payload)
 export type RunQueryRequest = {
-  metric: "count";
+  metric: Metric;
   jql: string;
 };
 
+// count is approximate, story point and time sums are exact
 export type RunQueryResponse = {
-  metric: "count";
+  metric: Metric;
   value: number;
-  approximate: true;
+  approximate: boolean;
 };
 
 // ---- refresh (src/resolvers/refresh.ts) ----
 
+// count is the cell's metric value, whichever metric it uses
 export type RefreshResult =
   | { cell: string; ok: true; count: number }
   | { cell: string; ok: false; error: string };

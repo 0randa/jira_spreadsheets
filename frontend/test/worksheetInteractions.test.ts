@@ -56,13 +56,16 @@ vi.mock('@atlaskit/primitives', () => ({
     children: ReactNode; onClick: () => void; 'aria-label': string
   }) => createElement('button', { onClick, 'aria-label': label }, children),
 }))
-vi.mock('@atlaskit/icon/core/add', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/arrow-left', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/download', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/refresh', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/chevron-left', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/add', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/arrow-left', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/download', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/refresh', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/chevron-left', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
+vi.mock('@/features/workbook/icons', () => Object.fromEntries(
+  ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
+))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
 vi.mock('@atlaskit/textfield', () => ({
   default: forwardRef<HTMLInputElement, Record<string, unknown>>((props, ref) => createElement('input', { ...props, ref })),
@@ -119,6 +122,8 @@ beforeEach(() => {
   vi.mocked(saveCells).mockImplementation(async (id, inputs) => {
     const entry = stored.get(id)!
     for (const input of inputs) {
+      // the grid doesn't send style-only saves yet
+      if (input.kind === undefined) continue
       entry.cells = entry.cells.filter(cell => cell.rowIdx !== input.rowIdx || cell.colIdx !== input.colIdx)
       entry.cells.push({ ...input, sheetId: id, isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedBy: null, updatedAt: '' })
     }

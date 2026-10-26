@@ -60,15 +60,21 @@ export const listSheets = async (req: Request): Promise<ListSheetsResponse> => {
  *
  * @param req the request forge passes in
  * @returns { sheet: { id, name, type, order } } the new tab
- * @throws if the type isn't "blank"
+ * @throws if the payload, sheet type or configuration is invalid
  */
 export const createSheet = async (
   req: Request,
 ): Promise<CreateSheetResponse> => {
   const { projectId } = getProjectContext(req);
-  const type = (req.payload as { type?: unknown } | null)?.type;
+  const payload: unknown = req.payload;
+
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    throw new Error("createSheet requires an object payload");
+  }
+
+  const { type, config } = payload as Record<string, unknown>;
   await ensureMigrated();
-  return addSheet(projectId, type, repo);
+  return addSheet(projectId, type, repo, config);
 };
 
 /**
