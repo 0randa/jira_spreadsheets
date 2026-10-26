@@ -107,7 +107,7 @@ const collectPages = async <T>(
       typeof page.maxResults !== "number" ||
       !Number.isSafeInteger(page.maxResults) ||
       page.maxResults <= 0 ||
-      typeof page.isList !== "boolean"
+      typeof page.isLast !== "boolean"
     ) {
       throw new Error("Jira returned an invalid paginated response.");
     }
@@ -136,12 +136,7 @@ const parseBoard = (value: unknown): JiraBoard => {
     typeof value.id !== "number" ||
     !Number.isSafeInteger(value.id) ||
     value.id <= 0 ||
-    typeof value.name !== "string" ||
-    (
-      value.state !== "future" &&
-      value.state !== "active" &&
-      value.state !== "closed"
-    )
+    typeof value.name !== "string"
   ) {
     throw new Error("Jira returned an invalid sprint.");
   }

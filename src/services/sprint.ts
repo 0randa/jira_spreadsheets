@@ -1,6 +1,15 @@
 import type { SprintOption } from "../../shared/api";
 import type { JiraBoard } from "../clients/jira";
 
+export type CapacityIssue = {
+    id: string;
+    assignee: {
+        accounId: string;
+        name: string;
+    } | null;
+    originalEstimateSeconds: number | null;
+}
+
 export const listProjectSprints = async (
     projectId: string,
     tools: {
@@ -20,3 +29,4 @@ export const listProjectSprints = async (
     }
     return [...results.values()];
 }
+
