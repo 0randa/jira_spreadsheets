@@ -1,6 +1,9 @@
 import api, { NeedsAuthenticationError, route } from "@forge/api";
 import type { Route } from "@forge/api";
 import { bodyFromResponse, countFromResponse } from "./jiraResponse";
+import { SprintOption } from "../../shared/api";
+
+export type JiraBoard = { id: number };
 
 /**
  * Counts how many Jira issues match the user's search.
@@ -76,3 +79,117 @@ export const filterLookups = {
       fields: ["summary"],
     }),
 };
+
+// Helper function to check the return object from Jira.
+const isObject = (
+  value: unknown
+): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ *
+ * @param fetchPage - function to fetch page from Jira
+ * @param parseItem - validates each returned board or sprint
+ * @returns A promise
+ */
+const collectPages = async <T>(
+  fetchPage: (startAt: number) => Promise<unknown>,
+  parseItem: (value: unknown) => T,
+): Promise<T[]> => {
+  const results: T[] = [];
+  let startAt = 0;
+  while (true) {
+    const page = await fetchPage(startAt);
+
+    if (
+      !isObject(page) ||
+      !Array.isArray(page.values) ||
+      page.startAt !== startAt ||
+      typeof page.maxResults !== "number" ||
+      !Number.isSafeInteger(page.maxResults) ||
+      page.maxResults <= 0 ||
+      typeof page.isList !== "boolean"
+    ) {
+      throw new Error("Jira returned an invalid paginated response.");
+    }
+
+    results.push(...page.values.map(parseItem));
+
+    if (page.isLast) return results;
+
+    if (page.values.length === 0) {
+      throw new Error("Jira pagination returned an empty non-final page.");
+    }
+
+    const nextStartAt = startAt + page.maxResults;
+
+    if (!Number.isSafeInteger(nextStartAt) || nextStartAt <= startAt) {
+      throw new Error("Jira pagination did not advance.");
+    }
+
+    startAt = nextStartAt;
+  }
+}
+
+const parseBoard = (value: unknown): JiraBoard => {
+  if (
+    !isObject(value) ||
+    typeof value.id !== "number" ||
+    !Number.isSafeInteger(value.id) ||
+    value.id <= 0 ||
+    typeof value.name !== "string" ||
+    (
+      value.state !== "future" &&
+      value.state !== "active" &&
+      value.state !== "closed"
+    )
+  ) {
+    throw new Error("Jira returned an invalid sprint.");
+  }
+
+  return { id: value.id };
+}
+
+const parseSprint = (value: unknown): SprintOption => {
+  if (
+    !isObject(value) ||
+    typeof value.id !== "number" ||
+    !Number.isSafeInteger(value.id) ||
+    value.id <= 0 ||
+    typeof value.name !== "string" ||
+    (
+      value.state !== "future" &&
+      value.state !== "active" &&
+      value.state !== "closed"
+    )
+  ) {
+    throw new Error("Jira returned an invalid ");
+  }
+
+  return {
+    id: value.id,
+    name: value.name,
+    state: value.state
+  };
+}
+
+/** Lists all Scrum boards associated with the current project. */
+export const listProjectBoards = async (projectId: string): Promise<JiraBoard[]> =>
+  collectPages(
+    (startAt) =>
+      requestJson(
+        route`/rest/agile/1.0/board?projectKeyOrId=${projectId}&type=scrum&startAt=${startAt}&maxResults=50`,
+      ),
+    parseBoard,
+  );
+
+/** Lists every sprint visible to the user on one Scrum board. */
+export const listBoardSprints = async (
+  boardId: number,
+): Promise<SprintOption[]> =>
+  collectPages(
+    (startAt) =>
+      requestJson(
+        route`/rest/agile/1.0/board/${boardId}/sprint?startAt=${startAt}&maxResults=50`,
+      ),
+    parseSprint,
+  );

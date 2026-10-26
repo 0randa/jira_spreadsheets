@@ -200,3 +200,14 @@ export type GetFilterOptionsRequest = {
 export type GetFilterOptionsResponse = {
   options: FilterOption[];
 };
+
+// ---- sprint options (src/resolvers/sprint.ts) ----
+export type SprintOption = {
+  id: number;
+  name: string;
+  state: "future" | "active" | "closed";
+};
+
+export type ListSprintsResponse = {
+  sprints: SprintOption[];
+};
