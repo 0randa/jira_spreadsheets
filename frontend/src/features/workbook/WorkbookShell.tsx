@@ -84,7 +84,10 @@ export function WorkbookShell() {
       <div className={styles.workbook}>
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
-          <SpreadsheetToolbar queryControl={
+          <SpreadsheetToolbar 
+          onCopy={() => gridRef.current?.copy()}
+          onPaste={() => void gridRef.current?.paste()}
+          queryControl={
             <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
               onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
               isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />

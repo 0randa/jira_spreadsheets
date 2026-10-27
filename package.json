@@ -28,6 +28,7 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
+    "@atlaskit/css-reset": "^8.4.6",
     "@atlaskit/icon": "^38.0.2",
     "@forge/api": "^8.2.0",
     "@forge/resolver": "2.0.0",

@@ -26,4 +26,6 @@ export type SpreadsheetGridHandle = {
   isReady: () => boolean
   commitEdit: () => void
   writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
+  copy: () => void
+  paste: () => Promise<void>
 }

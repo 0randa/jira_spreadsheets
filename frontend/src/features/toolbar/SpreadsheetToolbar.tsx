@@ -22,20 +22,22 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 
 type Props = {
   queryControl: ReactNode
+  onCopy: () => void
+  onPaste: () => void
 }
 
-export function SpreadsheetToolbar({ queryControl }: Props) {
+export function SpreadsheetToolbar({ queryControl, onCopy, onPaste }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
 
   return (
     <div className={styles.navbar}>
       <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Copy">
+        <Button appearance="subtle" aria-label="Copy" onClick={onCopy}>
           <img src={copy} alt="" width={15} height={15} />
         </Button>
       </div>
       <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Paste">
+        <Button appearance="subtle" aria-label="Paste" onClick={onPaste}>
           <img src={paste} alt="" width={15} height={15} />
         </Button>
       </div>

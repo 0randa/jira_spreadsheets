@@ -57,6 +57,19 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         if (!hot) throw new Error('Spreadsheet is not ready.')
         hot.setDataAtCell(rowIdx, colIdx, value, source)
       },
+      copy: () => {
+        hotRef.current?.hotInstance?.getPlugin('copyPaste').copy()
+      },
+      paste: async () => {
+        const hot = hotRef.current?.hotInstance
+        if (!hot) return
+        try {
+          const text = await navigator.clipboard.readText()
+          if (text) hot.getPlugin('copyPaste').paste(text)
+        } catch {
+          // Permission denied or insecure context: Ctrl+V still works
+        }
+      },
     }), [])
 
     return (
