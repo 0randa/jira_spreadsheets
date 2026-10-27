@@ -17,6 +17,7 @@
     "@atlaskit/button": "^25.6.0",
     "@atlaskit/css": "^1.1.6",
     "@atlaskit/css-reset": "^8.4.6",
+    "@atlaskit/dropdown-menu": "^21.0.2",
     "@atlaskit/icon": "^38.0.2",
     "@atlaskit/modal-dialog": "17.0.1",
     "@atlaskit/platform-feature-flags": "2.2.1",

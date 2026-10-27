@@ -59,7 +59,6 @@ export type CellRow = {
   value: string | null;
   isBold: boolean;
   isItalic: boolean;
-  isStrikeThrough: boolean;
   fontSize: number | null;
   fontColor: string | null;
   isStrikethrough: boolean;
@@ -134,7 +133,7 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     colIdx: row.colIdx,
     isBold: row.isBold,
     isItalic: row.isItalic,
-    isStrikethrough: row.isStrikeThrough,
+    isStrikethrough: row.isStrikethrough,
     fontSize: row.fontSize,
     fontColor: row.fontColor,
     fillColor: row.fillColor,

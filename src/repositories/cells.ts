@@ -66,7 +66,6 @@ const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
   isStrikethrough: "is_strikethrough",
   fontSize: "font_size",
   fontColor: "font_color",
-  isStrikethrough: "is_strikethrough",
   fillColor: "fill_color",
   hAlign: "h_align",
   fontFamily: "font_family",

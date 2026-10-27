@@ -10,7 +10,6 @@ const base = {
   sheetId: 's1',
   isBold: false,
   isItalic: false,
-  isStrikethrough: false,
   fontSize: null,
   fontColor: null,
   isStrikethrough: false,
