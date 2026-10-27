@@ -196,7 +196,9 @@ Important Forge SQL / MySQL-compatible behaviours:
 - `value_type` exists to preserve scalar meaning such as numeric `123` versus text `"00123"`.
 - `cells.cached_result` is stored as text. Numeric Jira aggregates must be converted back to numbers before formula evaluation.
 - Display units such as hours belong in presentation, not inside the machine-readable cached numeric value.
-- `font_color VARCHAR(9)` can store values such as `#RRGGBB` or `#RRGGBBAA`; validate supported values before writing.
+- `font_color VARCHAR(9)` can store values such as `#RRGGBB` or `#RRGGBBAA`; validate supported values before writing. `fill_color` follows the same rule.
+- `v3_009`–`v3_012` add `is_strikethrough`, `fill_color`, `h_align` (`left`/`center`/`right`, NULL = grid default) and `font_family` (up to 64 letters, digits, spaces and `-`) to `cells`. A cleared cell keeps its row while any of the nine format columns is set.
+- `v3_013` adds `borders VARCHAR(256)` to `cells`: JSON text of the sides that have a border, `{ top?, right?, bottom?, left? }`, each `{ color: "#RRGGBB", style }`, saved in that side order. NULL means no borders. A save always replaces the whole set.
 - `created_at` / `updated_at` are database-managed row timestamps. They are not equivalent to Jira change timestamps.
 
 ### 3.5 Migrations
@@ -257,7 +259,7 @@ CREATE TABLE notes (...);
 DROP TABLE IF EXISTS notes;
 ```
 
-After `v3_008`, the next migration should use the `v3_009_...` sequence.
+After `v3_013`, the next migration should use the `v3_014_...` sequence.
 
 A trigger is **not required** for migrations in the current architecture. A future trigger could run migrations independently of user activity, but the current lazy approach is sufficient for this project.
 

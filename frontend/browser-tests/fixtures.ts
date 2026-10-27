@@ -21,7 +21,8 @@ export const cell = (page: Page, row = 0, col = 0) =>
 export const savedCell = (input: CellInput): Cell => ({
   ...(input.kind === undefined ? { ...input, kind: 'empty' as const, value: null } : input),
   sheetId: 's1', isBold: false, isItalic: false, fontSize: null,
-  fontColor: null, updatedBy: null, updatedAt: '',
+  fontColor: null, isStrikethrough: false, fillColor: null, hAlign: null,
+  fontFamily: null, borders: null, updatedBy: null, updatedAt: '',
 })
 
 export async function backend(page: Page, initial: CellInput[] = []) {

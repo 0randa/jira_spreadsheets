@@ -125,7 +125,7 @@ beforeEach(() => {
       // the grid doesn't send style-only saves yet
       if (input.kind === undefined) continue
       entry.cells = entry.cells.filter(cell => cell.rowIdx !== input.rowIdx || cell.colIdx !== input.colIdx)
-      entry.cells.push({ ...input, sheetId: id, isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedBy: null, updatedAt: '' })
+      entry.cells.push({ ...input, sheetId: id, isBold: false, isItalic: false, fontSize: null, fontColor: null, isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null, updatedBy: null, updatedAt: '' })
     }
     return { results: inputs.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) }
   })

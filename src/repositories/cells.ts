@@ -5,9 +5,14 @@ import type { CellPosition, CellRow, CellWrite } from "../services/sheet";
 // keeps each statement's parameter list a sensible size
 const CHUNK_SIZE = 500;
 
-type CellDbRow = Omit<CellRow, "isBold" | "isItalic" | "updatedAt"> & {
+type CellDbRow = Omit<
+  CellRow,
+  "isBold" | "isItalic" | "isStrikethrough" | "borders" | "updatedAt"
+> & {
   isBold: number | boolean;
   isItalic: number | boolean;
+  isStrikethrough: number | boolean;
+  borders: string | null;
   updatedAt: string | Date;
 };
 
@@ -31,6 +36,8 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
       `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value,
               is_bold AS isBold, is_italic AS isItalic,
               font_size AS fontSize, font_color AS fontColor,
+              is_strikethrough AS isStrikethrough, fill_color AS fillColor,
+              h_align AS hAlign, font_family AS fontFamily, borders,
               updated_by AS updatedBy, updated_at AS updatedAt
        FROM cells WHERE sheet_id = ?
        ORDER BY row_idx, col_idx`,
@@ -43,6 +50,8 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
     ...row,
     isBold: Boolean(row.isBold),
     isItalic: Boolean(row.isItalic),
+    isStrikethrough: Boolean(row.isStrikethrough),
+    borders: row.borders === null ? null : JSON.parse(row.borders),
     updatedAt:
       row.updatedAt instanceof Date
         ? row.updatedAt.toISOString()
@@ -56,6 +65,11 @@ const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
   isItalic: "is_italic",
   fontSize: "font_size",
   fontColor: "font_color",
+  isStrikethrough: "is_strikethrough",
+  fillColor: "fill_color",
+  hAlign: "h_align",
+  fontFamily: "font_family",
+  borders: "borders",
 };
 
 /**
@@ -130,6 +144,8 @@ export const clearCells = async (
          WHERE sheet_id = ? AND kind = 'empty'
            AND is_bold = FALSE AND is_italic = FALSE
            AND font_size IS NULL AND font_color IS NULL
+           AND is_strikethrough = FALSE AND fill_color IS NULL
+           AND h_align IS NULL AND font_family IS NULL AND borders IS NULL
            AND (${conditions})`,
       )
       .bindParams(sheetId, ...params)
@@ -158,6 +174,12 @@ export const formatCells = async (
   if (fields.length === 0) return;
 
   const columns = fields.map((field) => FORMAT_COLUMNS[field]);
+  // borders are stored as json text
+  const values = fields.map((field) =>
+    field === "borders" && format.borders
+      ? JSON.stringify(format.borders)
+      : format[field],
+  );
   const updates = [...columns, "updated_by"]
     .map((column) => `${column} = VALUES(${column})`)
     .join(", ");
@@ -171,7 +193,7 @@ export const formatCells = async (
       cell.rowIdx,
       cell.colIdx,
       accountId,
-      ...fields.map((field) => format[field]),
+      ...values,
     ]);
 
     await sql
