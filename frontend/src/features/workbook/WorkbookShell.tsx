@@ -114,7 +114,8 @@ export function WorkbookShell() {
       <div className={styles.workbook}>
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
-          <SpreadsheetToolbar selectedCell={selectedCellRef} onToggleFormatting={toggleFormatting} queryControl={
+          <SpreadsheetToolbar selectedCell={selectedCellRef} onToggleFormatting={toggleFormatting}
+            onUndo={() => gridRef.current?.undo()} onRedo={() => gridRef.current?.redo()} queryControl={
             <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
               onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
               isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />

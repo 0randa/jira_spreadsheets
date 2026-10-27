@@ -27,5 +27,7 @@ export type GridWriteSource = 'jql-result' | 'refresh'
 export type SpreadsheetGridHandle = {
   isReady: () => boolean
   commitEdit: () => void
+  undo: () => void
+  redo: () => void
   writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
 }

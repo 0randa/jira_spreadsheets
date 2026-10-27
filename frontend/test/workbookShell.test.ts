@@ -27,6 +27,13 @@ vi.mock('@atlaskit/icon/core/chevron-left', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/undo', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/redo', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/copy', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/clipboard', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/text-bold', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/text-italic', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/filter', () => ({ default: () => null }))
 vi.mock('@atlaskit/popup/compositional/popup', () => ({ Popup: () => null }))
 vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({ PopupTrigger: () => null }))
 vi.mock('@atlaskit/popup/compositional/popup-content', () => ({ PopupContent: () => null }))
@@ -76,7 +83,9 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
         { rowIdx: input.rowIdx, colIdx: input.colIdx }, display, source === 'refresh' ? 'refresh' : 'jql-result')),
       record: () => {},
     }), [cells])
-    useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, writeCell: grid.write }), [])
+    useImperativeHandle(ref, () => ({
+      isReady: () => true, commitEdit: () => {}, undo: () => {}, redo: () => {}, writeCell: grid.write,
+    }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),
 }))

@@ -8,14 +8,14 @@ import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react'
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
-import { COL_COUNT, ROW_COUNT } from './types'
-import { cellKey } from './types'
+import { COL_COUNT, ROW_COUNT, cellKey } from './types'
 import type { CellFormatting, CellPosition, SpreadsheetGridHandle } from './types'
 
 // Grid styles: preserve base CSS → theme CSS → local overrides
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import './SpreadsheetGrid.css'
+import type Handsontable from 'handsontable'
 
 registerAllModules()
 
@@ -31,6 +31,20 @@ type Props = {
 export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
+
+    const undo = () => {
+      const hot = hotRef.current?.hotInstance
+      if (!hot) return
+      const plugin = hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo
+      if (plugin.isUndoAvailable()) plugin.undo()
+    }
+
+    const redo = () => {
+      const hot = hotRef.current?.hotInstance
+      if (!hot) return
+      const plugin = hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo
+      if (plugin.isRedoAvailable()) plugin.redo()
+    }
 
     useEffect(() => {
       const hot = hotRef.current?.hotInstance
@@ -54,6 +68,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hotRef.current?.hotInstance),
       commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
+      undo,
+      redo,
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const hot = hotRef.current?.hotInstance
         if (!hot) throw new Error('Spreadsheet is not ready.')
@@ -93,6 +109,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         beforeUndoStackChange={(_actions, source) => {
           if (cells && source && managedHistorySources.has(source)) return false
         }}
+        undoRedo={true}
         afterBeginEditing={(row, col) => cells?.invalidate({ rowIdx: row, colIdx: col })}
         afterChange={onChange}
         afterSelection={(rowIdx, colIdx) => {

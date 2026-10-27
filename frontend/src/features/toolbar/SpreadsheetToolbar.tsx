@@ -24,10 +24,12 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 type Props = {
   selectedCell: React.MutableRefObject<CellPosition | null>
   onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting) => void
+  onUndo: () => void
+  onRedo: () => void
   queryControl: ReactNode
 }
 
-export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryControl }: Props) {
+export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, onRedo, queryControl }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
 
   const toggleFormatting = (formatting: keyof CellFormatting) => {
@@ -37,8 +39,8 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryCont
 
   return (
     <div className={styles.navbar}>
-      <IconButton appearance="subtle" icon={UndoIconExp} label="Undo action" />
-      <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" />
+      <IconButton appearance="subtle" icon={UndoIconExp} label="Undo action" onClick={onUndo}/>
+      <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" onClick={onRedo}/>
       <IconButton appearance="subtle" icon={CopyIconExp} label="Copy" />
       <IconButton appearance="subtle" icon={PasteIcon} label="Paste" />
       <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold')} />
