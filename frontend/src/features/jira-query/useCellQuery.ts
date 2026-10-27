@@ -42,6 +42,7 @@ export function createQueryController(cells: CellState) {
     async run(position: CellPosition, raw?: string) {
       const basic = raw === undefined
       const jql = raw ?? buildFilterJql(state.filter) // made into JQL
+      const metric = basic ? state.filter.metric : 'count'
 
       if (!basic && !jql.trim()) throw new Error('Enter a JQL query before running it.')
       
@@ -54,9 +55,9 @@ export function createQueryController(cells: CellState) {
       else update({ ...state, rawError: null })
     
       try {
-        const result = await runQuery({ metric: 'count', jql })
+        const result = await runQuery({ metric, jql })
         if (!alive || (basic && id !== requestId)) return
-        const applied = cells.finishQuery(ticket, { jql, metric: 'count' }, result.value)
+        const applied = cells.finishQuery(ticket, { jql, metric }, result.value)
         if (basic && id === requestId) update({ ...state, filterResult: applied ? { state: 'success', result } : null })
       } catch (cause) {
         if (alive && cells.current(ticket)) {

@@ -207,6 +207,10 @@
   background: var(--ds-background-neutral-hovered, #f0f1f2);
 }
 
+.filterMetric {
+  margin-top: 8px;
+}
+
 .filterPanel .filterClear {
   align-self: flex-start;
   padding: 6px 12px;

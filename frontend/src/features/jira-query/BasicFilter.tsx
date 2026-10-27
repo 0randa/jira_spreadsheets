@@ -1,8 +1,9 @@
-// React: track the open filter field
+// Atlaskit and React: metric dropdown and the open filter field
+import Select from '@atlaskit/select'
 import { useState } from 'react'
 
 // Local filter definitions: available fields and selection types
-import { EXTRA_FIELDS, FIELD_CONFIG } from './fields'
+import { EXTRA_FIELDS, FIELD_CONFIG, METRIC_OPTIONS } from './fields'
 import type { FilterField, FilterProps } from './types'
 
 // Local UI components: field icons and selectable options
@@ -27,6 +28,7 @@ export const BasicFilter = ({ value, onChange }: FilterProps) => {
     const selected = { ...value.selected }
     delete selected[field]
     onChange({
+      ...value,
       fields: value.fields.filter((item) => item !== field),
       selected,
     })
@@ -77,6 +79,18 @@ export const BasicFilter = ({ value, onChange }: FilterProps) => {
               Add field
             </button>
           )}
+        </div>
+
+        <div className={styles.filterMetric}>
+          <Select
+            label='Metric'
+            options={METRIC_OPTIONS}
+            value={METRIC_OPTIONS.find((option) => option.value === value.metric)}
+            spacing='compact'
+            isSearchable={false}
+            menuPlacement='auto'
+            onChange={(option) => option && onChange({ ...value, metric: option.value })}
+          />
         </div>
 
         <button

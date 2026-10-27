@@ -1,5 +1,5 @@
 // Local frontend types: field configuration, options, and filter selections
-import type { FilterField, FilterOption, FilterState } from './types'
+import type { FilterField, FilterOption, FilterState, Metric } from './types'
 
 type FieldConfig = {
   label: string
@@ -57,7 +57,14 @@ export const EXTRA_FIELDS: FilterField[] = [
   'fixVersion',
 ]
 
-export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {} }
+export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {}, metric: 'count' }
+
+// offered in the Basic filter's metric dropdown
+export const METRIC_OPTIONS: { label: string; value: Metric }[] = [
+  { label: 'Count of work items', value: 'count' },
+  { label: 'Time taken', value: 'timeSpent' },
+  { label: 'Story points', value: 'storyPoints' },
+]
 
 /** How many fields have something ticked, shown on the Filter button. */
 // TODO: Change this to count active fields in a specified cell
