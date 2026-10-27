@@ -202,6 +202,11 @@ migrationRunner
   .enqueue(
     "v3_012_cells_font_family",
     "ALTER TABLE cells ADD COLUMN font_family VARCHAR(64) NULL",
+  )
+  // each cell's border sides as json text, null means no borders
+  .enqueue(
+    "v3_013_cells_borders",
+    "ALTER TABLE cells ADD COLUMN borders VARCHAR(256) NULL",
   );
 
 let migrated: Promise<string[]> | null = null;

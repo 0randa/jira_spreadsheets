@@ -47,12 +47,31 @@ export type CellBase = {
   fillColor: string | null;
   hAlign: HAlign | null;
   fontFamily: string | null;
+  borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
 };
 
 // null alignment means the grid default, text left and numbers right
 export type HAlign = "left" | "center" | "right";
+
+export type BorderStyle =
+  | "thin"
+  | "medium"
+  | "thick"
+  | "dashed"
+  | "dotted"
+  | "double";
+
+export type BorderSide = { color: string; style: BorderStyle };
+
+// a side left out has no border
+export type CellBorders = {
+  top?: BorderSide;
+  right?: BorderSide;
+  bottom?: BorderSide;
+  left?: BorderSide;
+};
 
 // a saved cell, as getSheet returns it
 export type Cell =
@@ -71,6 +90,8 @@ export type CellFormat = {
   fillColor?: string | null;
   hAlign?: HAlign | null;
   fontFamily?: string | null;
+  // always the cell's whole border set, null or {} clears it
+  borders?: CellBorders | null;
 };
 
 type CellInputBase = { rowIdx: number; colIdx: number } & CellFormat;
