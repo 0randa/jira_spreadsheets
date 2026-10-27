@@ -32,6 +32,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
 
+    // undo functionality
     const undo = () => {
       const hot = hotRef.current?.hotInstance
       if (!hot) return
@@ -39,6 +40,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
       if (plugin.isUndoAvailable()) plugin.undo()
     }
 
+    // redo functionality
     const redo = () => {
       const hot = hotRef.current?.hotInstance
       if (!hot) return
