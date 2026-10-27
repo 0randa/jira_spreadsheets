@@ -1,7 +1,9 @@
 import type {
   RenameSheetResponse,
   DeleteSheetResponse,
+  BorderSide,
   Cell,
+  CellBorders,
   CellFormat,
   CellInput,
   CreateSheetResponse,
@@ -26,6 +28,9 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 // a font name, never anything a style attribute could misread
 const FONT_FAMILY = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
 const H_ALIGNS = ["left", "center", "right"];
+// saved in this order, so the same borders always give the same json
+const BORDER_SIDES = ["top", "right", "bottom", "left"] as const;
+const BORDER_STYLES = ["thin", "medium", "thick", "dashed", "dotted", "double"];
 const FORMAT_FIELDS = [
   "isBold",
   "isItalic",
@@ -35,6 +40,7 @@ const FORMAT_FIELDS = [
   "fillColor",
   "hAlign",
   "fontFamily",
+  "borders",
 ] as const;
 
 export type SheetRow = {
@@ -59,6 +65,7 @@ export type CellRow = {
   fillColor: string | null;
   hAlign: HAlign | null;
   fontFamily: string | null;
+  borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
 };
@@ -132,6 +139,7 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     fillColor: row.fillColor,
     hAlign: row.hAlign,
     fontFamily: row.fontFamily,
+    borders: row.borders,
     updatedBy: row.updatedBy,
     updatedAt: row.updatedAt,
   };
@@ -158,6 +166,46 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
 };
 
 /**
+ * Checks a cell's borders from the frontend.
+ * every side needs exactly a colour and a line style,
+ * and an empty set means no borders at all
+ *
+ * @param input the borders field from one saveCells entry
+ * @returns the borders in side order, null for none, or undefined if bad
+ */
+const parseBorders = (input: unknown): CellBorders | null | undefined => {
+  if (input === null) return null;
+  if (typeof input !== "object" || Array.isArray(input)) return undefined;
+
+  const sides = input as Record<string, unknown>;
+  if (
+    Object.keys(sides).some(
+      (key) => !(BORDER_SIDES as readonly string[]).includes(key),
+    )
+  ) {
+    return undefined;
+  }
+
+  const borders: CellBorders = {};
+  for (const key of BORDER_SIDES) {
+    const side = sides[key];
+    if (side === undefined) continue;
+    if (typeof side !== "object" || side === null) return undefined;
+    const { color, style, ...extra } = side as Record<string, unknown>;
+    if (
+      Object.keys(extra).length > 0 ||
+      typeof color !== "string" ||
+      !HEX_COLOR.test(color) ||
+      !BORDER_STYLES.includes(style as string)
+    ) {
+      return undefined;
+    }
+    borders[key] = { color, style } as BorderSide;
+  }
+  return Object.keys(borders).length > 0 ? borders : null;
+};
+
+/**
  * Checks the formatting fields on one cell from the frontend.
  * only the fields that were sent end up in the result,
  * so merging two of them never wipes a style with undefined
@@ -177,6 +225,7 @@ export const parseCellFormat = (
     fillColor,
     hAlign,
     fontFamily,
+    borders,
   } = input;
   const format: CellFormat = {};
 
@@ -250,6 +299,18 @@ export const parseCellFormat = (
       };
     }
     format.fontFamily = fontFamily as string | null;
+  }
+  if (borders !== undefined) {
+    const parsed = parseBorders(borders);
+    if (parsed === undefined) {
+      return {
+        ok: false,
+        error:
+          "Borders must be top, right, bottom or left sides, " +
+          "each with a #RRGGBB colour and a line style.",
+      };
+    }
+    format.borders = parsed;
   }
 
   return { ok: true, format };
@@ -577,9 +638,10 @@ export const saveSheetCells = async (
 
     const sent = FORMAT_FIELDS.filter((field) => cell[field] !== undefined);
     if (sent.length > 0) {
-      // undefined and null stringify differently, so they don't share a group
-      const formatKey = FORMAT_FIELDS.map((field) => String(cell[field]))
-        .join("|");
+      // json keeps undefined and null apart, and borders by their sides
+      const formatKey = FORMAT_FIELDS.map((field) =>
+        JSON.stringify(cell[field]),
+      ).join("|");
       const group = formats.get(formatKey) ?? {
         format: Object.fromEntries(
           sent.map((field) => [field, cell[field]]),
