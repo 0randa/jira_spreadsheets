@@ -480,6 +480,7 @@ components:
         - fillColor
         - hAlign
         - fontFamily
+        - borders
         - updatedBy
         - updatedAt
       properties:
@@ -518,6 +519,10 @@ components:
           description: null is the grid default, text left and numbers right
         fontFamily:
           type: string
+          nullable: true
+        borders:
+          allOf:
+            - $ref: "#/components/schemas/CellBorders"
           nullable: true
         updatedBy:
           type: string
@@ -758,6 +763,39 @@ components:
           pattern: "^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$"
           maxLength: 64
           nullable: true
+        borders:
+          description: >
+            The cell's whole border set, not one side. Null or an empty
+            object clears every side.
+          allOf:
+            - $ref: "#/components/schemas/CellBorders"
+          nullable: true
+
+    CellBorders:
+      type: object
+      description: A side left out has no border.
+      additionalProperties: false
+      properties:
+        top:
+          $ref: "#/components/schemas/BorderSide"
+        right:
+          $ref: "#/components/schemas/BorderSide"
+        bottom:
+          $ref: "#/components/schemas/BorderSide"
+        left:
+          $ref: "#/components/schemas/BorderSide"
+
+    BorderSide:
+      type: object
+      required: [color, style]
+      additionalProperties: false
+      properties:
+        color:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+        style:
+          type: string
+          enum: [thin, medium, thick, dashed, dotted, double]
 
     Position:
       type: object
