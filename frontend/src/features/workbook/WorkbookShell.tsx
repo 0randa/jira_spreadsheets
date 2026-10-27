@@ -41,7 +41,8 @@ export function WorkbookShell() {
           isBold: cell.isBold,
           isItalic: cell.isItalic,
           isStrikethrough: cell.isStrikethrough,
-          fontFamily: cell.fontFamily ?? 'Arial'
+          fontFamily: cell.fontFamily ?? 'Arial',
+          fontSize: cell.fontSize
         })
       }
     }
@@ -53,7 +54,7 @@ export function WorkbookShell() {
     return formatting
   }, [sheet.load, session?.id, formatOverridesBySheet])
   
-  const toggleFormatting = (position: CellPosition, property: keyof CellFormatting, font: string | null) => {
+  const toggleFormatting = (position: CellPosition, property: keyof CellFormatting, font: string | null, fontSize: number | null) => {
     if (!session) return
     const key = cellKey(position.rowIdx, position.colIdx)
 
@@ -62,15 +63,13 @@ export function WorkbookShell() {
       const cell = cells.find(cell => cell.rowIdx == position.rowIdx && cell.colIdx == position.colIdx);
       let current;
 
-      if (!font) {
-        current = cellFormatting.get(key) ?? { isBold: false, isItalic: false, isStrikethrough: false, fontFamily: cell?.fontFamily }
-      } else {
-        current = cellFormatting.get(key) ?? { isBold: false, isItalic: false, isStrikethrough: false, fontFamily: font }
-      }
+      current = cellFormatting.get(key) ?? { isBold: false, isItalic: false, isStrikethrough: false, fontFamily: cell?.fontFamily, fontSize: cell?.fontSize }
       
       let next: CellFormatting;
       if (property === 'fontFamily') {
         next = { ...current, [property]: font }
+      } else if (property === 'fontSize') {
+        next = { ...current, [property]: fontSize }
       } else {
         next = { ...current, [property]: !current[property] }
       }
@@ -87,6 +86,7 @@ export function WorkbookShell() {
       if (cell) cell.isItalic = Boolean(next.isItalic);
       if (cell) cell.isStrikethrough = Boolean(next.isStrikethrough);
       if (cell) cell.fontFamily = next.fontFamily;
+      if (cell) cell.fontSize = next.fontSize ?? null;
 
       const updatedCells = cells.map(c =>
         c.rowIdx === cell?.rowIdx && c.colIdx === cell?.colIdx ? cell : c
@@ -114,6 +114,22 @@ export function WorkbookShell() {
   const openSheet = () => {
     navigate(workbook.closeChooser)
     sheetButtonRef.current?.focus({ preventScroll: true })
+  }
+
+  const findSelectedFont = (position: CellPosition | null) => {
+    if (sheet.load.state === 'ready') {
+      const cells = sheet.load.cells;
+      const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
+      return cell?.fontFamily;
+    }
+  }
+
+  const findSelectedSize = (position: CellPosition | null) => {
+    if (sheet.load.state === 'ready') {
+      const cells = sheet.load.cells;
+      const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
+      return cell?.fontSize;
+    }
   }
 
   return (
@@ -153,7 +169,8 @@ export function WorkbookShell() {
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
           <SpreadsheetToolbar selectedCell={selectedCellRef} onToggleFormatting={toggleFormatting}
-            onUndo={() => gridRef.current?.undo()} onRedo={() => gridRef.current?.redo()} queryControl={
+            onUndo={() => gridRef.current?.undo()} onRedo={() => gridRef.current?.redo()} selectedFont={(position: CellPosition | null) => findSelectedFont(position)} 
+            selectedSize={(position: CellPosition | null) => findSelectedSize(position)} queryControl={
             <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
               onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
               isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />

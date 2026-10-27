@@ -1,7 +1,7 @@
 // Atlaskit and React: toolbar controls, Sum popup state, and the injected query UI
 import Button from '@atlaskit/button/default/button'
 import { Popup } from '@atlaskit/popup/popup'
-import Select from '@atlaskit/select'
+import Select from '@atlaskit/select/default'
 import { token } from '@atlaskit/tokens'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -26,62 +26,88 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 
 type Props = {
   selectedCell: React.MutableRefObject<CellPosition | null>
-  onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting, font: string | null) => void
+  onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting, font: string | null, fontSize: number | null) => void
   onUndo: () => void
   onRedo: () => void
+  selectedFont: (position: CellPosition | null) => string | null | undefined
+  selectedSize: (position: CellPosition | null) => number | null | undefined
   queryControl: ReactNode
 }
 
-export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, onRedo, queryControl }: Props) {
+export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, onRedo, selectedFont, selectedSize, queryControl }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
-  const [chosen, setChosen] = useState("Arial");
 
-  const toggleFormatting = (formatting: keyof CellFormatting, font: string | null) => {
+  const toggleFormatting = (formatting: keyof CellFormatting, font: string | null, fontSize: number | null) => {
     const position = selectedCell.current
-    if (position) onToggleFormatting(position, formatting, font)
+    if (position) onToggleFormatting(position, formatting, font, fontSize)
   }
 
   const setFont = (font: string) => {
-    setChosen(font);
-    toggleFormatting('fontFamily', font);
+    const position = selectedCell.current
+    if (position) {
+      onToggleFormatting(position, 'fontFamily', font, null)
+    }
+  }
+
+  const setFontSize = (fontSize: number) => {
+    const position = selectedCell.current
+    if (position) {
+      onToggleFormatting(position, 'fontSize', null, fontSize)
+    }
   }
 
   return (
     <div className={styles.navbar}>
+      {/* undo button */}
       <IconButton appearance="subtle" icon={UndoIconExp} label="Undo action" onClick={onUndo}/>
+
+      {/* redo button */}
       <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" onClick={onRedo}/>
-      <DropdownMenu trigger={chosen}>
+
+      {/* font family dropdown */}
+      <DropdownMenu trigger={selectedFont(selectedCell.current) ?? 'Arial'} shouldFitContainer>
         <DropdownItemGroup >
           <DropdownItem onClick={() => setFont("Arial")}>Arial</DropdownItem>
           <DropdownItem onClick={() => setFont("Georgia")}>Georgia</DropdownItem>
         </DropdownItemGroup>
       </DropdownMenu>
+
+      {/* font size dropdown */}
+      <Select
+        aria-label="Font size"
+        options={textSizes}
+        // defaultValue={selectedSize(selectedCell.current) ?? textSizes[3]}
+        value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
+        spacing="compact"
+        isSearchable={true}
+        menuPortalTarget={document.body}
+        // styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
+        onChange={(option) => {
+          // if (typeof option === 'number') setFontSize(option)
+          if (option) setFontSize(option.value)
+        }}
+      />
+
+      {/* copy and paste buttons */}
       <IconButton appearance="subtle" icon={CopyIconExp} label="Copy" />
       <IconButton appearance="subtle" icon={PasteIcon} label="Paste" />
-      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold', null)} />
-      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic', null)} />
-      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" onClick={() => toggleFormatting('isStrikethrough', null)} />
 
-      <div className={styles.fontSize}>
-        <Select
-          aria-label="Font size"
-          options={textSizes}
-          defaultValue={textSizes[3]}
-          spacing="compact"
-          isSearchable={true}
-          menuPortalTarget={document.body}
-          styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
-          onChange={(option) => {
-            if (option) console.log('Font size:', option.value)
-          }}
-        />
-      </div>
+      {/* bold, italics, and strikethrough buttons */}
+      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold', null, null)} />
+      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic', null, null)} />
+      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" onClick={() => toggleFormatting('isStrikethrough', null, null)} />
+
+      {/* font colour button */}
       <div className={styles.buttonStyle}>
         <Button appearance="subtle" aria-label="Font colour">
           <img src={fontColour} alt="" width={15} height={15} />
         </Button>
       </div>
+
+      {/* jql button */}
       {queryControl}
+
+      {/* sum button */}
       <Popup
         isOpen={sumOpen}
         onClose={() => setSumOpen(false)}

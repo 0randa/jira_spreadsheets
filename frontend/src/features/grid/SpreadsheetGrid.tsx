@@ -106,7 +106,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
             formatting?.isItalic && 'cell-italic',
             formatting?.isStrikethrough && 'cell-strikethrough',
             formatting?.fontFamily === "Arial" && 'cell-arial',
-            formatting?.fontFamily === "Georgia" && 'cell-georgia'
+            formatting?.fontFamily === "Georgia" && 'cell-georgia',
+            formatting?.fontSize != null && `cell-font-size-${formatting.fontSize}`,
           ].filter(Boolean)
 
           return { className: classes.join(' ') }

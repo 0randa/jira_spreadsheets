@@ -24,6 +24,7 @@ export type CellFormatting = {
   isItalic: boolean;
   isStrikethrough: boolean;
   fontFamily: string | null | undefined;
+  fontSize: number | null | undefined;
 }
 
 export type GridWriteSource = 'jql-result' | 'refresh'
