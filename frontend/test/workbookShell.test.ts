@@ -203,6 +203,7 @@ test('refresh completes under the chooser without reloading the sheet', async ()
   vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
     sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: '', metric: 'count' },
     isBold: false, isItalic: false, isStrikethrough: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+    fillColor: null, hAlign: null, fontFamily: null, borders: null,
   }] })
   const root = await openWorkbook()
   const request = deferred<Awaited<ReturnType<typeof refreshSheet>>>()

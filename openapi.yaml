@@ -476,6 +476,11 @@ components:
         - isItalic
         - fontSize
         - fontColor
+        - isStrikethrough
+        - fillColor
+        - hAlign
+        - fontFamily
+        - borders
         - updatedBy
         - updatedAt
       properties:
@@ -501,6 +506,23 @@ components:
           nullable: true
         fontColor:
           type: string
+          nullable: true
+        isStrikethrough:
+          type: boolean
+        fillColor:
+          type: string
+          nullable: true
+        hAlign:
+          type: string
+          enum: [left, center, right]
+          nullable: true
+          description: null is the grid default, text left and numbers right
+        fontFamily:
+          type: string
+          nullable: true
+        borders:
+          allOf:
+            - $ref: "#/components/schemas/CellBorders"
           nullable: true
         updatedBy:
           type: string
@@ -709,7 +731,8 @@ components:
       type: object
       description: |
         Formatting a save can change. A field left out means "don't change
-        it", and `null` resets a size or colour to the grid default. Send the
+        it", and `null` resets a size, colour, fill, alignment or font to the
+        grid default. Send the
         final state (`isBold: true`), never a toggle.
       properties:
         isBold:
@@ -725,6 +748,54 @@ components:
           type: string
           pattern: "^#[0-9a-fA-F]{6}$"
           nullable: true
+        isStrikethrough:
+          type: boolean
+        fillColor:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+          nullable: true
+        hAlign:
+          type: string
+          enum: [left, center, right]
+          nullable: true
+        fontFamily:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$"
+          maxLength: 64
+          nullable: true
+        borders:
+          description: >
+            The cell's whole border set, not one side. Null or an empty
+            object clears every side.
+          allOf:
+            - $ref: "#/components/schemas/CellBorders"
+          nullable: true
+
+    CellBorders:
+      type: object
+      description: A side left out has no border.
+      additionalProperties: false
+      properties:
+        top:
+          $ref: "#/components/schemas/BorderSide"
+        right:
+          $ref: "#/components/schemas/BorderSide"
+        bottom:
+          $ref: "#/components/schemas/BorderSide"
+        left:
+          $ref: "#/components/schemas/BorderSide"
+
+    BorderSide:
+      type: object
+      required: [color, style]
+      additionalProperties: false
+      properties:
+        color:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+        style:
+          type: string
+          enum: [thin, medium, thick, dashed, dotted, double]
 
     Position:
       type: object

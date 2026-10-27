@@ -307,6 +307,7 @@
 - Backend:
   - Status: ❌ Partly implemented.
     - Manual, formula and JQL saving exist.
+    - `saveCells` saves cell borders (per side, with a colour and line style), but the toolbar doesn't set or draw them yet.
     - No separate Copy/Paste/Bold/Sum resolvers exist.
   - How:
     - `saveCells` validates and persists supported inputs.
