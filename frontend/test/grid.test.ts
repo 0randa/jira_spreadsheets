@@ -16,6 +16,7 @@ const base = {
   fillColor: null,
   hAlign: null,
   fontFamily: null,
+  borders: null,
   updatedBy: null,
   updatedAt: '2026-10-13T00:00:00Z',
 }
