@@ -1,8 +1,17 @@
 import { sql, type UpdateQueryResponse } from "@forge/sql";
-import type { SheetRow } from "../services/sheet";
+import { parseSheetConfig, type SheetRow } from "../services/sheet";
 
 const SHEET_COLUMNS = `id, project_id AS projectId, name,
-  sheet_type AS type, sheet_order AS \`order\``;
+  sheet_type AS type, sheet_order AS \`order\`, config_json AS configJson`;
+
+type StoredSheetRow = Omit<SheetRow, "config"> & { configJson: string | null };
+
+const rowToSheet = ({ configJson, ...sheet }: StoredSheetRow): SheetRow => ({
+  ...sheet,
+  ...(configJson == null ? {} : {
+    config: parseSheetConfig(sheet.type, JSON.parse(configJson)),
+  }),
+});
 
 /**
  * Retry only collisions with the project's name or append-position indexes.
@@ -37,7 +46,7 @@ const isSheetConflict = (err: unknown, index = "name|order"): boolean => {
 export const listSheets = async (projectId: string): Promise<SheetRow[]> => {
   const { rows } = await sql
     // builds the query, each ? is a slot for a value
-    .prepare<SheetRow>(
+    .prepare<StoredSheetRow>(
       `SELECT ${SHEET_COLUMNS} FROM sheets
        WHERE project_id = ?
        ORDER BY sheet_order, created_at, id`,
@@ -46,7 +55,7 @@ export const listSheets = async (projectId: string): Promise<SheetRow[]> => {
     .bindParams(projectId)
     // sends it to the database and waits for the rows
     .execute();
-  return rows;
+  return rows.map(rowToSheet);
 };
 
 /**
@@ -57,10 +66,10 @@ export const listSheets = async (projectId: string): Promise<SheetRow[]> => {
  */
 export const findSheet = async (sheetId: string): Promise<SheetRow | null> => {
   const { rows } = await sql
-    .prepare<SheetRow>(`SELECT ${SHEET_COLUMNS} FROM sheets WHERE id = ?`)
+    .prepare<StoredSheetRow>(`SELECT ${SHEET_COLUMNS} FROM sheets WHERE id = ?`)
     .bindParams(sheetId)
     .execute();
-  return rows[0] ?? null;
+  return rows[0] ? rowToSheet(rows[0]) : null;
 };
 
 /**
@@ -118,8 +127,8 @@ export const insertSheet = async (sheet: SheetRow): Promise<boolean> => {
   try {
     await sql
       .prepare(
-        `INSERT INTO sheets (id, project_id, name, sheet_type, sheet_order)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO sheets (id, project_id, name, sheet_type, sheet_order, config_json)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .bindParams(
         sheet.id,
@@ -127,6 +136,7 @@ export const insertSheet = async (sheet: SheetRow): Promise<boolean> => {
         sheet.name,
         sheet.type,
         sheet.order,
+        sheet.config === undefined ? null : JSON.stringify(sheet.config),
       )
       .execute();
     return true;

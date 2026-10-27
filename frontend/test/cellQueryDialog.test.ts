@@ -21,6 +21,8 @@ vi.mock('@atlaskit/button/default/button', () => ({
   }>(({ children, isDisabled, onClick }, ref) => createElement('button', { ref, disabled: isDisabled, onClick }, children)),
 }))
 vi.mock('@/features/jira-query/BasicFilter', () => ({ BasicFilter: () => null }))
+vi.mock('@/features/workbook/icons', () => ({ FilterIconExp: () => null }))
+vi.mock('@atlaskit/button/filter-button', () => vi.importMock('@atlaskit/button/default/button'))
 
 let renderer: ReactTestRenderer | undefined
 
