@@ -19,7 +19,12 @@ export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
 export type CellPosition = { rowIdx: number; colIdx: number }
 
-export type CellFormatting = { isBold: boolean; isItalic: boolean; isStrikethrough: boolean }
+export type CellFormatting = {
+  isBold: boolean;
+  isItalic: boolean;
+  isStrikethrough: boolean;
+  fontFamily: string | null | undefined;
+}
 
 export type GridWriteSource = 'jql-result' | 'refresh'
 

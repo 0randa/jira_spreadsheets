@@ -13,3 +13,11 @@
 .spreadsheet-grid .cell-strikethrough {
   text-decoration: line-through !important;
 }
+
+.spreadsheet-grid .cell-arial {
+  font-family: Arial, Helvetica, sans-serif !important;
+}
+
+.spreadsheet-grid .cell-georgia {
+  font-family: Georgia, 'Times New Roman', Times, serif !important;
+}

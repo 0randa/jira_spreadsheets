@@ -46,7 +46,7 @@ export type CellBase = {
   isStrikethrough: boolean;
   fillColor: string | null;
   hAlign: HAlign | null;
-  fontFamily: string | null;
+  fontFamily: string | null | undefined;
   borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;

@@ -15,6 +15,9 @@ import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
 import { BoldIcon, CopyIconExp, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, UndoIconExp } from '../workbook/icons'
 import type { CellFormatting, CellPosition } from '../grid/types'
+import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
+import DropdownItem from '@atlaskit/dropdown-menu/dropdown-menu-item';
+import DropdownItemGroup from '@atlaskit/dropdown-menu/dropdown-menu-item-group';
 
 const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
   label: String(size),
@@ -23,7 +26,7 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 
 type Props = {
   selectedCell: React.MutableRefObject<CellPosition | null>
-  onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting) => void
+  onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting, font: string | null) => void
   onUndo: () => void
   onRedo: () => void
   queryControl: ReactNode
@@ -31,21 +34,33 @@ type Props = {
 
 export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, onRedo, queryControl }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
+  const [chosen, setChosen] = useState("Arial");
 
-  const toggleFormatting = (formatting: keyof CellFormatting) => {
+  const toggleFormatting = (formatting: keyof CellFormatting, font: string | null) => {
     const position = selectedCell.current
-    if (position) onToggleFormatting(position, formatting)
+    if (position) onToggleFormatting(position, formatting, font)
+  }
+
+  const setFont = (font: string) => {
+    setChosen(font);
+    toggleFormatting('fontFamily', font);
   }
 
   return (
     <div className={styles.navbar}>
       <IconButton appearance="subtle" icon={UndoIconExp} label="Undo action" onClick={onUndo}/>
       <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" onClick={onRedo}/>
+      <DropdownMenu trigger={chosen}>
+        <DropdownItemGroup >
+          <DropdownItem onClick={() => setFont("Arial")}>Arial</DropdownItem>
+          <DropdownItem onClick={() => setFont("Georgia")}>Georgia</DropdownItem>
+        </DropdownItemGroup>
+      </DropdownMenu>
       <IconButton appearance="subtle" icon={CopyIconExp} label="Copy" />
       <IconButton appearance="subtle" icon={PasteIcon} label="Paste" />
-      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold')} />
-      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic')} />
-      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" onClick={() => toggleFormatting('isStrikethrough')} />
+      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold', null)} />
+      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic', null)} />
+      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" onClick={() => toggleFormatting('isStrikethrough', null)} />
 
       <div className={styles.fontSize}>
         <Select
@@ -53,7 +68,7 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, o
           options={textSizes}
           defaultValue={textSizes[3]}
           spacing="compact"
-          isSearchable={false}
+          isSearchable={true}
           menuPortalTarget={document.body}
           styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
           onChange={(option) => {

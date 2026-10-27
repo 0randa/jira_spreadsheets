@@ -104,7 +104,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
             selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
             formatting?.isBold && 'cell-bold',
             formatting?.isItalic && 'cell-italic',
-            formatting?.isStrikethrough && 'cell-strikethrough'
+            formatting?.isStrikethrough && 'cell-strikethrough',
+            formatting?.fontFamily === "Arial" && 'cell-arial',
+            formatting?.fontFamily === "Georgia" && 'cell-georgia'
           ].filter(Boolean)
 
           return { className: classes.join(' ') }
