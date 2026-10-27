@@ -29,6 +29,7 @@ const blankRow = (rowIdx: number, colIdx: number): CellRow => ({
   fillColor: null,
   hAlign: null,
   fontFamily: null,
+  borders: null,
   updatedBy: null,
   updatedAt: "2026-10-12T00:00:00.000Z",
 });
@@ -104,7 +105,8 @@ const fakeRepo = () => {
         const formatted = kept.isBold || kept.isItalic ||
           kept.fontSize !== null || kept.fontColor !== null ||
           kept.isStrikethrough || kept.fillColor !== null ||
-          kept.hAlign !== null || kept.fontFamily !== null;
+          kept.hAlign !== null || kept.fontFamily !== null ||
+          kept.borders !== null;
         if (formatted) sheetCells!.set(key, kept);
         else sheetCells!.delete(key);
       }
@@ -478,6 +480,7 @@ test("rowToCell parses booleans and jql json from the database", () => {
     fillColor: null,
     hAlign: null,
     fontFamily: null,
+    borders: null,
     updatedBy: null,
     updatedAt: "2026-10-12T00:00:00.000Z",
   });
@@ -901,6 +904,133 @@ test("bad new styles are rejected one by one, the rest still save", async () => 
     cells.map((cell) => [cell.value, cell.hAlign]),
     [["ok", "left"]],
   );
+});
+
+const thin = { color: "#000000", style: "thin" } as const;
+const red = { color: "#FF0000", style: "dashed" } as const;
+
+test("a full and a one-side border set save and reload", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  await saveSheetCells("10000", null, sheet.id, [
+    {
+      rowIdx: 0, colIdx: 0, kind: "manual", value: "a",
+      borders: { top: thin, right: thin, bottom: thin, left: thin },
+    },
+    { rowIdx: 0, colIdx: 1, borders: { bottom: red } },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(cells.map((cell) => cell.borders), [
+    { top: thin, right: thin, bottom: thin, left: thin },
+    { bottom: red },
+  ]);
+});
+
+test("borders on their own keep the cell's content and other styles", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "a", isBold: true },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, borders: { top: thin } },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.kind, cell.value, cell.isBold, cell.borders]),
+    [["manual", "a", true, { top: thin }]],
+  );
+});
+
+test("null and an empty object both clear the borders", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "a", borders: { top: thin } },
+    { rowIdx: 0, colIdx: 1, kind: "manual", value: "b", borders: { top: thin } },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, borders: null },
+    { rowIdx: 0, colIdx: 1, borders: {} },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(cells.map((cell) => cell.borders), [null, null]);
+});
+
+test("clearing a cell with only borders keeps an empty bordered cell", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "a", borders: { left: thin } },
+  ], repo);
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "empty", value: null },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(
+    cells.map((cell) => [cell.kind, cell.borders]),
+    [["empty", { left: thin }]],
+  );
+});
+
+test("cells with different borders in one save each keep their own", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, borders: { top: thin } },
+    { rowIdx: 0, colIdx: 1, borders: { bottom: red } },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(cells.map((cell) => cell.borders), [
+    { top: thin },
+    { bottom: red },
+  ]);
+});
+
+test("border sides are saved in top, right, bottom, left order", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, borders: { left: red, top: thin } },
+  ], repo);
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(Object.keys(cells[0].borders ?? {}), ["top", "left"]);
+});
+
+test("bad borders are rejected one by one, the rest still save", async () => {
+  const { repo } = fakeRepo();
+  const sheet = { id: await newSheet(repo) };
+
+  const { results } = await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, borders: { top: thin } },
+    { rowIdx: 1, colIdx: 0, borders: "all" },
+    { rowIdx: 2, colIdx: 0, borders: [] },
+    { rowIdx: 3, colIdx: 0, borders: { diagonal: thin } },
+    { rowIdx: 4, colIdx: 0, borders: { top: { color: "#000000" } } },
+    { rowIdx: 5, colIdx: 0, borders: { top: { ...thin, width: 2 } } },
+    { rowIdx: 6, colIdx: 0, borders: { top: { color: "red", style: "thin" } } },
+    { rowIdx: 7, colIdx: 0, borders: { top: { color: "#000000", style: "wavy" } } },
+  ], repo);
+
+  assert.deepStrictEqual(
+    results.map((result) => result.ok),
+    [true, false, false, false, false, false, false, false],
+  );
+
+  const { cells } = await loadSheet("10000", repo, sheet.id);
+  assert.deepStrictEqual(cells.map((cell) => cell.borders), [{ top: thin }]);
 });
 
 

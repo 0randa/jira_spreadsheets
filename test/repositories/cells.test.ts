@@ -25,7 +25,7 @@ test("clearing empties the cells, then deletes the ones with no formatting", asy
   expect(bindParams).toHaveBeenNthCalledWith(1, "abc", "s1", 0, 1, 2, 3);
   expect(query(1)).toContain("DELETE FROM cells");
   expect(query(1)).toContain("kind = 'empty' AND is_bold = FALSE AND is_italic = FALSE AND font_size IS NULL AND font_color IS NULL");
-  expect(query(1)).toContain("AND is_strikethrough = FALSE AND fill_color IS NULL AND h_align IS NULL AND font_family IS NULL");
+  expect(query(1)).toContain("AND is_strikethrough = FALSE AND fill_color IS NULL AND h_align IS NULL AND font_family IS NULL AND borders IS NULL");
   expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 0, 1, 2, 3);
 });
 
@@ -49,6 +49,17 @@ test("the new styles map to their own columns", async () => {
   expect(query(0)).not.toContain("is_strikethrough");
   expect(query(0)).not.toContain("font_family");
   expect(bindParams).toHaveBeenCalledWith("s1", 0, 0, "abc", "#FFF59D", "center");
+});
+
+test("borders are bound as json text in their own column", async () => {
+  await formatCells("s1", [{ rowIdx: 0, colIdx: 0 }, { rowIdx: 0, colIdx: 1 }], { borders: { top: { color: "#000000", style: "thin" } } }, "abc");
+  await formatCells("s1", [{ rowIdx: 1, colIdx: 0 }], { borders: null }, "abc");
+
+  expect(query(0)).toContain("(sheet_id, row_idx, col_idx, kind, value, updated_by, borders)");
+  expect(query(0)).toContain("ON DUPLICATE KEY UPDATE borders = VALUES(borders), updated_by = VALUES(updated_by)");
+  const json = '{"top":{"color":"#000000","style":"thin"}}';
+  expect(bindParams).toHaveBeenNthCalledWith(1, "s1", 0, 0, "abc", json, "s1", 0, 1, "abc", json);
+  expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 1, 0, "abc", null);
 });
 
 test("formatting with no fields sent does nothing", async () => {
