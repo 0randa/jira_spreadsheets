@@ -61,9 +61,9 @@ export function WorkbookShell() {
     if (sheet.load.state === 'ready') {
       const cells = sheet.load.cells;
       const cell = cells.find(cell => cell.rowIdx == position.rowIdx && cell.colIdx == position.colIdx);
-      let current;
+      // let current;
 
-      current = cellFormatting.get(key) ?? { isBold: false, isItalic: false, isStrikethrough: false, fontFamily: cell?.fontFamily, fontSize: cell?.fontSize }
+      const current = cellFormatting.get(key) ?? { isBold: false, isItalic: false, isStrikethrough: false, fontFamily: cell?.fontFamily, fontSize: cell?.fontSize }
       
       let next: CellFormatting;
       if (property === 'fontFamily') {
