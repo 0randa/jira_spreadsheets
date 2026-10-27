@@ -184,6 +184,29 @@ migrationRunner
     "v3_008_sheets_unique_order",
     `CREATE UNIQUE INDEX IF NOT EXISTS uq_sheets_project_order
      ON sheets (project_id, sheet_order)`,
+  )
+  // the new toolbar's styles, one column per step. old rows get the defaults
+  .enqueue(
+    "v3_009_cells_strikethrough",
+    `ALTER TABLE cells
+     ADD COLUMN is_strikethrough BOOLEAN NOT NULL DEFAULT FALSE`,
+  )
+  .enqueue(
+    "v3_010_cells_fill_color",
+    "ALTER TABLE cells ADD COLUMN fill_color VARCHAR(9) NULL",
+  )
+  .enqueue(
+    "v3_011_cells_h_align",
+    "ALTER TABLE cells ADD COLUMN h_align VARCHAR(8) NULL",
+  )
+  .enqueue(
+    "v3_012_cells_font_family",
+    "ALTER TABLE cells ADD COLUMN font_family VARCHAR(64) NULL",
+  )
+  // each cell's border sides as json text, null means no borders
+  .enqueue(
+    "v3_013_cells_borders",
+    "ALTER TABLE cells ADD COLUMN borders VARCHAR(256) NULL",
   );
 
 let migrated: Promise<string[]> | null = null;

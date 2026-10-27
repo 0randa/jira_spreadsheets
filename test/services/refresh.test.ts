@@ -98,7 +98,8 @@ const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
     touchSheet: async () => {},
     listCells: async () => rows.map((row) => ({
         rowIdx: 0, colIdx: 0, kind: 'manual', value: '', isBold: false, isItalic: false,
-        fontSize: null, fontColor: null, updatedBy: null, updatedAt: '',
+        fontSize: null, fontColor: null, isStrikethrough: false, fillColor: null,
+        hAlign: null, fontFamily: null, borders: null, updatedBy: null, updatedAt: '',
         ...row,
     })),
     upsertCells: async () => {},
@@ -136,6 +137,7 @@ test('an empty saved Basic filter reloads and refreshes within the trusted proje
 test('toRefreshCells keeps only jql cells and names them A1-style', () => {
     const base = {
         sheetId: 's1', isBold: false, isItalic: false, fontSize: null, fontColor: null,
+        isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
         updatedBy: null, updatedAt: '',
     };
     const cells: Cell[] = [
