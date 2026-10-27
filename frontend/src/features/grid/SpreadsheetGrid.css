@@ -9,3 +9,7 @@
 .spreadsheet-grid .cell-italic {
   font-style: italic !important;
 }
+
+.spreadsheet-grid .cell-strikethrough {
+  text-decoration: line-through !important;
+}

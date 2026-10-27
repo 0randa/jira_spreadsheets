@@ -38,6 +38,7 @@ export function WorkbookShell() {
         formatting.set(cellKey(cell.rowIdx, cell.colIdx), {
           isBold: cell.isBold,
           isItalic: cell.isItalic,
+          isStrikethrough: cell.isStrikethrough
         })
       }
     }
@@ -49,7 +50,7 @@ export function WorkbookShell() {
   const toggleFormatting = (position: CellPosition, property: keyof CellFormatting) => {
     if (!session) return
     const key = cellKey(position.rowIdx, position.colIdx)
-    const current = cellFormatting.get(key) ?? { isBold: false, isItalic: false }
+    const current = cellFormatting.get(key) ?? { isBold: false, isItalic: false, isStrikethrough: false }
     const next = { ...current, [property]: !current[property] }
     setFormatOverridesBySheet(previous => {
       const sheetOverrides = new Map(previous[session.id] ?? [])

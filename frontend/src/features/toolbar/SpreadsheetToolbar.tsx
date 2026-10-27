@@ -13,7 +13,7 @@ import sum from '@/assets/sum.png'
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
-import { BoldIcon, CopyIconExp, ItalicsIcon, PasteIcon, RedoIconExp, UndoIconExp } from '../workbook/icons'
+import { BoldIcon, CopyIconExp, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, UndoIconExp } from '../workbook/icons'
 import type { CellFormatting, CellPosition } from '../grid/types'
 
 const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
@@ -45,6 +45,7 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, o
       <IconButton appearance="subtle" icon={PasteIcon} label="Paste" />
       <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold')} />
       <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic')} />
+      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" onClick={() => toggleFormatting('isStrikethrough')} />
 
       <div className={styles.fontSize}>
         <Select

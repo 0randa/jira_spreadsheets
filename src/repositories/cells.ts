@@ -54,6 +54,7 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
 const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
   isBold: "is_bold",
   isItalic: "is_italic",
+  isStrikethrough: "is_strikethrough",
   fontSize: "font_size",
   fontColor: "font_color",
 };

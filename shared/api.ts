@@ -41,6 +41,7 @@ export type CellBase = {
   colIdx: number;
   isBold: boolean;
   isItalic: boolean;
+  isStrikethrough: boolean;
   fontSize: number | null;
   fontColor: string | null;
   updatedBy: string | null;
@@ -58,6 +59,7 @@ export type Cell =
 export type CellFormat = {
   isBold?: boolean;
   isItalic?: boolean;
+  isStrikethrough?: boolean;
   fontSize?: number | null;
   fontColor?: string | null;
 };
