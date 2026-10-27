@@ -126,7 +126,7 @@
 }
 
 .filterFieldList {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   display: flex;
@@ -208,11 +208,18 @@
 }
 
 .filterMetric {
-  margin-top: 8px;
+  margin-top: 12px;
+}
+
+.filterMetricLabel {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: var(--ds-font-weight-bold, 700);
 }
 
 .filterPanel .filterClear {
   align-self: flex-start;
+  margin-top: auto;
   padding: 6px 12px;
   border-radius: 4px;
   font-weight: var(--ds-font-weight-medium, 500);

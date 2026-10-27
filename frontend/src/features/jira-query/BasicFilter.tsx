@@ -1,6 +1,6 @@
 // Atlaskit and React: metric dropdown and the open filter field
 import Select from '@atlaskit/select'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 // Local filter definitions: available fields and selection types
 import { EXTRA_FIELDS, FIELD_CONFIG, METRIC_OPTIONS } from './fields'
@@ -17,6 +17,7 @@ type Pane = FilterField | 'add' | null
 
 export const BasicFilter = ({ value, onChange }: FilterProps) => {
   const [pane, setPane] = useState<Pane>(null)
+  const metricId = useId()
   const addable = EXTRA_FIELDS.filter((field) => !value.fields.includes(field))
 
   const addField = (field: FilterField) => {
@@ -82,8 +83,12 @@ export const BasicFilter = ({ value, onChange }: FilterProps) => {
         </div>
 
         <div className={styles.filterMetric}>
+          <label id={`${metricId}-label`} htmlFor={`${metricId}-input`} className={styles.filterMetricLabel}>
+            Metric <span aria-hidden='true'>*</span>
+          </label>
           <Select
-            label='Metric'
+            inputId={`${metricId}-input`}
+            labelId={`${metricId}-label`}
             options={METRIC_OPTIONS}
             value={METRIC_OPTIONS.find((option) => option.value === value.metric)}
             spacing='compact'
