@@ -30,9 +30,15 @@ vi.mock('@/features/workbook/icons', () => Object.fromEntries(
   ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
 ))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup', () => ({ Popup: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({ PopupTrigger: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup-content', () => ({ PopupContent: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup', () => ({
+  Popup: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}))
+vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({
+  PopupTrigger: ({ children }: { children: (props: object) => ReactNode }) => children({}),
+}))
+vi.mock('@atlaskit/popup/compositional/popup-content', () => ({
+  PopupContent: ({ children }: { children: () => ReactNode }) => children(),
+}))
 
 // Keep real sheet/query/refresh hooks; replace DOM-dependent rendering only.
 vi.mock('@atlaskit/button/default/button', () => ({
@@ -79,7 +85,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
         { rowIdx: input.rowIdx, colIdx: input.colIdx }, display, source === 'refresh' ? 'refresh' : 'jql-result')),
       record: () => {},
     }), [cells])
-    useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, writeCell: grid.write }), [])
+    useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, getData: () => [], writeCell: grid.write }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),
 }))
@@ -124,7 +130,7 @@ test('chooser cards and Back preserve the existing named sheet and mounted grid'
   const root = await openWorkbook()
   expect(root.findByType('header').findByType('h2').children).toEqual(['Spreadsheets'])
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
-  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
   expect(button('Delivery summary').props['aria-current']).toBe('page')
   expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
@@ -221,7 +227,7 @@ test('Refresh is disabled until the listed worksheet has loaded', async () => {
   expect(button('Refresh').props.disabled).toBe(true)
   await act(async () => { request.resolve(emptySheet) })
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
-  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
 })
 
