@@ -5,7 +5,7 @@ import IconButton from '@atlaskit/button/icon/button'
 import { Popup } from '@atlaskit/popup/compositional/popup'
 import { PopupTrigger } from '@atlaskit/popup/compositional/popup-trigger'
 import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
-import type { ExportFormat } from '@/features/grid/exportSheet'
+import type { ExportFormat } from '@/features/import-export/exportSheet'
 import { DownloadIcon, RefreshIcon } from './icons'
 import styles from './WorkbookShell.module.css'
 
