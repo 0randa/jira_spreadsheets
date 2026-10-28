@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 // Local filter logic and types: count active criteria and type query callbacks
 import { countActiveFields } from './fields'
+import { METRIC_REQUIRED } from './types'
 import type { FilterProps, JqlEditorProps, QueryTab } from './types'
 
 // Local UI component: Basic and raw JQL query controls
@@ -30,12 +31,20 @@ export const CellQueryDialog = ({
 }: Props) => {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<QueryTab>('basic')
+  // shown after a Save attempt without a metric; disappears once one is picked
+  const [triedSave, setTriedSave] = useState(false)
+  const metricError = triedSave && !value.metric ? METRIC_REQUIRED : undefined
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const dialogId = useId()
   const close = () => {
     setIsOpen(false)
+    setTriedSave(false)
     triggerRef.current?.focus({ preventScroll: true })
+  }
+  const save = () => {
+    if (!value.metric) { setTriedSave(true); return }
+    onApply()
   }
   const count = countActiveFields(value)
 
@@ -74,6 +83,7 @@ export const CellQueryDialog = ({
         isSelected={isOpen}
         onClick={() => {
           if (!isOpen) setTab('basic')
+          setTriedSave(false)
           setIsOpen(!isOpen)
         }}
       >
@@ -82,7 +92,8 @@ export const CellQueryDialog = ({
 
       {isOpen && (
         <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>
-          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} tab={tab} onTabChange={setTab} />
+          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} tab={tab} onTabChange={setTab}
+            metricError={metricError} />
           <div className={styles.filterFooter}>
             <Button
               appearance='subtle'
@@ -94,7 +105,7 @@ export const CellQueryDialog = ({
               <Button
                 appearance='primary'
                 isDisabled={isApplying}
-                onClick={onApply}
+                onClick={save}
               >
                 {isApplying ? 'Saving...' : 'Save'}
               </Button>

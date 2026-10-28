@@ -7,10 +7,12 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 // Frontend filter definitions: criteria supplied to the dialog under test
 import { EMPTY_FILTER } from '@/features/jira-query/fields'
+import { METRIC_REQUIRED } from '@/features/jira-query/types'
 import type { FilterState } from '@/features/jira-query/types'
 
 // Frontend UI: the dialog whose tab-specific actions are tested
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
+import { BasicFilter } from '@/features/jira-query/BasicFilter'
 
 // Exercise the actual dialog, tab switching, and JQL editor without Atlaskit's DOM dependencies.
 vi.mock('@atlaskit/button/default/button', () => ({
@@ -50,12 +52,13 @@ function openDialog(value: FilterState = EMPTY_FILTER, isApplying = false) {
   return { root, buttons, onApply, onRunJql, props }
 }
 
-const doneFilter = {
-  ...EMPTY_FILTER, selected: { status: [{ label: 'Done', value: 'Done' }] },
+const countFilter: FilterState = { ...EMPTY_FILTER, metric: 'count' }
+const doneFilter: FilterState = {
+  ...countFilter, selected: { status: [{ label: 'Done', value: 'Done' }] },
 }
 
 test('Basic Save submits with or without additional criteria', () => {
-  const { buttons, onApply, onRunJql, props } = openDialog()
+  const { buttons, onApply, onRunJql, props } = openDialog(countFilter)
   expect(buttons('Save')[0].props.disabled).toBe(false)
   act(() => buttons('Save')[0].props.onClick())
   expect(onApply).toHaveBeenCalledOnce()
@@ -64,6 +67,19 @@ test('Basic Save submits with or without additional criteria', () => {
   act(() => buttons('Save')[0].props.onClick())
   expect(onApply).toHaveBeenCalledTimes(2)
   expect(onRunJql).not.toHaveBeenCalled()
+})
+
+test('Basic Save without a metric shows an error instead of submitting', () => {
+  const { root, buttons, onApply, props } = openDialog()
+  const metricError = () => root.findByType(BasicFilter).props.metricError
+  expect(metricError()).toBeUndefined()
+  act(() => buttons('Save')[0].props.onClick())
+  expect(onApply).not.toHaveBeenCalled()
+  expect(metricError()).toBe(METRIC_REQUIRED)
+  act(() => renderer!.update(createElement(CellQueryDialog, { ...props, value: countFilter })))
+  expect(metricError()).toBeUndefined()
+  act(() => buttons('Save')[0].props.onClick())
+  expect(onApply).toHaveBeenCalledOnce()
 })
 
 test('Basic Save remains disabled while applying', () => {

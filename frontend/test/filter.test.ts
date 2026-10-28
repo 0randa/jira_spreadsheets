@@ -72,6 +72,7 @@ test('a field that was removed no longer filters', () => {
   const filter: FilterState = {
     fields: ['status'],
     selected: { priority: [{ value: 'High', label: 'High' }] },
+    metric: 'count',
   }
 
   expect(buildFilterJql(filter)).toBe('')
