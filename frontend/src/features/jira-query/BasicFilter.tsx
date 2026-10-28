@@ -15,7 +15,9 @@ import styles from './QueryBuilder.module.css'
 
 type Pane = FilterField | 'add' | null
 
-export const BasicFilter = ({ value, onChange }: FilterProps) => {
+type Props = FilterProps & { metricError?: string }
+
+export const BasicFilter = ({ value, onChange, metricError }: Props) => {
   const [pane, setPane] = useState<Pane>(null)
   const metricId = useId()
   const addable = EXTRA_FIELDS.filter((field) => !value.fields.includes(field))
@@ -89,13 +91,21 @@ export const BasicFilter = ({ value, onChange }: FilterProps) => {
           <Select
             inputId={`${metricId}-input`}
             labelId={`${metricId}-label`}
+            placeholder='Select one'
+            isInvalid={Boolean(metricError)}
+            aria-describedby={metricError ? `${metricId}-error` : undefined}
             options={METRIC_OPTIONS}
-            value={METRIC_OPTIONS.find((option) => option.value === value.metric)}
+            value={METRIC_OPTIONS.find((option) => option.value === value.metric) ?? null}
             spacing='compact'
             isSearchable={false}
             menuPlacement='auto'
             onChange={(option) => option && onChange({ ...value, metric: option.value })}
           />
+          {metricError && (
+            <div id={`${metricId}-error`} className={styles.filterMetricError} role='alert'>
+              {metricError}
+            </div>
+          )}
         </div>
 
         <button

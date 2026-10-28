@@ -6,6 +6,7 @@ import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import type { CellState, CellTicket } from '@/features/grid/cellState'
 import { EMPTY_FILTER } from './fields'
 import { buildFilterJql } from './jql'
+import { METRIC_REQUIRED } from './types'
 import type { FilterState } from './types'
 
 type FilterResult =
@@ -43,6 +44,7 @@ export function createQueryController(cells: CellState) {
       const basic = raw === undefined
       const jql = raw ?? buildFilterJql(state.filter) // made into JQL
       const metric = basic ? state.filter.metric : 'count'
+      if (!metric) { error(METRIC_REQUIRED); return }
 
       if (!basic && !jql.trim()) throw new Error('Enter a JQL query before running it.')
       

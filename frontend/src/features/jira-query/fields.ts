@@ -57,7 +57,7 @@ export const EXTRA_FIELDS: FilterField[] = [
   'fixVersion',
 ]
 
-export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {}, metric: 'count' }
+export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {}, metric: null }
 
 // offered in the Basic filter's metric dropdown
 export const METRIC_OPTIONS: { label: string; value: Metric }[] = [
