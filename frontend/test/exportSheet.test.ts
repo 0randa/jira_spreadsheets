@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { columnLabel, exportFileName, gridToCsv, trimGrid } from '@/features/grid/exportSheet'
+import { columnLabel, exportFileName, gridToCsv, trimGrid } from '@/features/import-export/exportSheet'
 
 test('columnLabel matches the grid headers', () => {
   expect([0, 25, 26, 51, 52, 701, 702].map(columnLabel)).toEqual(['A', 'Z', 'AA', 'AZ', 'BA', 'ZZ', 'AAA'])

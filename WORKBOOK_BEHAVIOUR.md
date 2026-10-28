@@ -99,7 +99,7 @@
   - How:
     - [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx): the Export icon button opens a popup with "Export as CSV" and "Export as PDF".
     - Disable Export whenever the toolbar is disabled (choosing a worksheet, no loaded grid, pending create/delete, blocked worksheet).
-    - `WorkbookShell` commits any in-progress edit, reads the active grid through `getData()` and passes it to [exportSheet.ts](frontend/src/features/grid/exportSheet.ts).
+    - `WorkbookShell` commits any in-progress edit, reads the active grid through `getData()` and passes it to [exportSheet.ts](frontend/src/features/import-export/exportSheet.ts).
     - Trim the grid to the used area from A1, dropping trailing blank rows and columns.
     - CSV: quote fields containing commas, quotes, line breaks or leading/trailing spaces; use CRLF line endings and a UTF-8 BOM so Excel reads non-ASCII text correctly.
     - PDF: dynamically import `jspdf`/`jspdf-autotable`; A4, landscape above 6 columns; worksheet name as title; A/B/C column and 1/2/3 row headers; bold/italic cell formatting preserved.

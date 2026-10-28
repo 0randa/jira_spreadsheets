@@ -1,5 +1,5 @@
-import { cellKey } from './types'
-import type { CellFormatting } from './types'
+import { cellKey } from '@/features/grid/types'
+import type { CellFormatting } from '@/features/grid/types'
 
 export type ExportFormat = 'csv' | 'pdf'
 
