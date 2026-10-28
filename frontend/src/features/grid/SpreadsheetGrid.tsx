@@ -70,6 +70,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hotRef.current?.hotInstance),
       commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
+      getData: () => hotRef.current?.hotInstance?.getData() ?? [],
       undo,
       redo,
       writeCell: ({ rowIdx, colIdx }, value, source) => {

@@ -94,16 +94,30 @@
   - Export the worksheet's current displayed/derived data supported by the export implementation.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - Export is a visible icon button without an `onClick` callback; no export workflow is connected.
+  - Status: ✅ Implemented.
+    - Unit tests cover CSV escaping, grid trimming, column labels and file names; hosted Jira and deployed-build verification are pending.
   - How:
+    - [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx): the Export icon button opens a popup with "Export as CSV" and "Export as PDF".
+    - Disable Export whenever the toolbar is disabled (choosing a worksheet, no loaded grid, pending create/delete, blocked worksheet).
+    - `WorkbookShell` commits any in-progress edit, reads the active grid through `getData()` and passes it to [exportSheet.ts](frontend/src/features/import-export/exportSheet.ts).
+    - Trim the grid to the used area from A1, dropping trailing blank rows and columns.
+    - CSV: quote fields containing commas, quotes, line breaks or leading/trailing spaces; use CRLF line endings and a UTF-8 BOM so Excel reads non-ASCII text correctly.
+    - PDF: dynamically import `jspdf`/`jspdf-autotable`; A4, landscape above 6 columns; worksheet name as title; A/B/C column and 1/2/3 row headers; bold/italic cell formatting preserved.
+    - An empty worksheet produces an empty CSV, or a PDF stating "This worksheet is empty."
+    - Name the file after the worksheet, replacing characters file systems reject; fall back to `worksheet`.
+    - On failure, show "Couldn't export CSV/PDF: <reason>" in the header with a Dismiss button.
   - Justification:
+    - The selected worksheet's values are already loaded and authorised in the browser, so generating files client-side avoids a backend round trip and file-generation service.
+    - Committing the active edit first means the export matches what the user sees.
+    - Lazy-loading jsPDF keeps the large PDF library out of the initial bundle.
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - The Export button sends no request and performs no backend operation.
+  - Status: ✅ Not required.
+    - Export is generated in the browser and sends no request.
   - How:
+    - Export reuses worksheet data already returned by `getSheet` and kept current by saves and refresh.
   - Justification:
+    - The MVP needs no export history or server-side generation; add a resolver only if a later requirement does.
 
 ### 1.3 Refresh
 

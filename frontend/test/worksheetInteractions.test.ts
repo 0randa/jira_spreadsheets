@@ -91,7 +91,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       return () => { grid.active-- }
     }, [])
     useImperativeHandle(ref, () => ({
-      isReady: () => true, writeCell: () => {},
+      isReady: () => true, writeCell: () => {}, getData: () => [],
       commitEdit: () => { grid.pendingEdit?.(); grid.pendingEdit = null },
       undo: () => {}, redo: () => {},
     }), [])
@@ -187,7 +187,7 @@ test('independent values survive switching and the chooser with only one mounted
   }
   await click('Blank Grid')
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
-  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
   const firstData = currentGrid().props.data
   await edit('First sheet')

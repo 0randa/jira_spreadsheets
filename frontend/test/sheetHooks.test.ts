@@ -55,8 +55,12 @@ const gridHandle = () => ({
   current: {
     isReady: vi.fn(() => true),
     commitEdit: vi.fn(),
+<<<<<<< HEAD
     undo: vi.fn(),
     redo: vi.fn(),
+=======
+    getData: vi.fn(() => []),
+>>>>>>> 91c7624a3d20f30e8a5e74b8cacc30e5c731e5dd
     writeCell: vi.fn<SpreadsheetGridHandle['writeCell']>(),
   },
 })
