@@ -4,7 +4,7 @@ import { Popup } from '@atlaskit/popup/popup'
 import Select from '@atlaskit/select/default'
 import { token } from '@atlaskit/tokens'
 import { useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 
 // Frontend assets: images for the existing toolbar controls
 import fontColour from '@/assets/font-colour.png'
@@ -56,6 +56,10 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, o
     }
   }
 
+  const handleColorChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const newColour = e.target.value;
+  }
+
   return (
     <div className={styles.navbar}>
       {/* undo button */}
@@ -102,6 +106,18 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, o
         <Button appearance="subtle" aria-label="Font colour">
           <img src={fontColour} alt="" width={15} height={15} />
         </Button>
+      </div>
+
+      <div className="spreadsheet-toolbar" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <label htmlFor="font-color-picker" style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
+          <input
+            id="font-color-picker"
+            type="color"
+            value={"#000000"}
+            onChange={handleColorChange}
+            style={{ marginLeft: '6px', border: 'none', cursor: 'pointer', background: 'none' }}
+          />
+        </label>
       </div>
 
       {/* jql button */}
