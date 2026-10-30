@@ -3,10 +3,15 @@ import type { Route } from "@forge/api";
 import {
   bodyFromResponse,
   countFromResponse,
+  parseCapacityIssue,
   pageFromResponse,
   type IssuePage,
   type JiraSearchBody,
 } from "./jiraResponse";
+import type { SprintOption } from "../../shared/api";
+import type { CapacityIssue } from "../services/sprint";
+import { isObject } from "../utils/helper";
+export type JiraBoard = { id: number };
 
 /**
  * Counts how many Jira issues match the user's search.
@@ -129,4 +134,187 @@ export const filterLookups = {
       maxResults: 50,
       fields: ["summary"],
     }),
+};
+
+/**
+ * Reads every page of a Jira Agile list.
+ * fails rather than returning part of the list
+ *
+ * @param fetchPage fetches the page starting at startAt
+ * @param parseItem checks each board or sprint on a page
+ * @returns every item across all pages
+ * @throws if a page is malformed or paging doesn't move forward
+ */
+const collectPages = async <T>(
+  fetchPage: (startAt: number) => Promise<unknown>,
+  parseItem: (value: unknown) => T,
+): Promise<T[]> => {
+  const results: T[] = [];
+  let startAt = 0;
+  while (true) {
+    const page = await fetchPage(startAt);
+
+    if (
+      !isObject(page) ||
+      !Array.isArray(page.values) ||
+      page.startAt !== startAt ||
+      typeof page.maxResults !== "number" ||
+      !Number.isSafeInteger(page.maxResults) ||
+      page.maxResults <= 0 ||
+      typeof page.isLast !== "boolean"
+    ) {
+      throw new Error("Jira returned an invalid paginated response.");
+    }
+
+    results.push(...page.values.map(parseItem));
+
+    if (page.isLast) return results;
+
+    if (page.values.length === 0) {
+      throw new Error("Jira pagination returned an empty non-final page.");
+    }
+
+    const nextStartAt = startAt + page.maxResults;
+
+    if (!Number.isSafeInteger(nextStartAt) || nextStartAt <= startAt) {
+      throw new Error("Jira pagination did not advance.");
+    }
+
+    startAt = nextStartAt;
+  }
+};
+
+/**
+ * Checks one board from Jira.
+ *
+ * @param value a board from the Agile API
+ * @returns just the board id
+ * @throws if the board is malformed
+ */
+const parseBoard = (value: unknown): JiraBoard => {
+  if (
+    !isObject(value) ||
+    typeof value.id !== "number" ||
+    !Number.isSafeInteger(value.id) ||
+    value.id <= 0 ||
+    typeof value.name !== "string"
+  ) {
+    throw new Error("Jira returned an invalid board.");
+  }
+
+  return { id: value.id };
+};
+
+/**
+ * Checks one sprint from Jira.
+ *
+ * @param value a sprint from the Agile API
+ * @returns the sprint's id, name and state
+ * @throws if the sprint is malformed
+ */
+const parseSprint = (value: unknown): SprintOption => {
+  if (
+    !isObject(value) ||
+    typeof value.id !== "number" ||
+    !Number.isSafeInteger(value.id) ||
+    value.id <= 0 ||
+    typeof value.name !== "string" ||
+    (
+      value.state !== "future" &&
+      value.state !== "active" &&
+      value.state !== "closed"
+    )
+  ) {
+    throw new Error("Jira returned an invalid sprint.");
+  }
+
+  return {
+    id: value.id,
+    name: value.name,
+    state: value.state,
+  };
+};
+
+/**
+ * Lists the project's Scrum boards.
+ *
+ * @param projectId the project from Forge context
+ * @returns every board the user can see
+ * @throws if Jira fails or returns a bad page
+ */
+export const listProjectBoards = async (
+  projectId: string,
+): Promise<JiraBoard[]> => {
+  return collectPages(
+    (startAt) =>
+      requestJson(
+        route`/rest/agile/1.0/board?projectKeyOrId=${projectId}&type=scrum&startAt=${startAt}&maxResults=50`,
+      ),
+    parseBoard,
+  );
+};
+
+/**
+ * Lists every sprint on one Scrum board.
+ *
+ * @param boardId the board to read
+ * @returns the sprints the user can see
+ * @throws if Jira fails or returns a bad page
+ */
+export const listBoardSprints = async (
+  boardId: number,
+): Promise<SprintOption[]> => {
+  return collectPages(
+    (startAt) =>
+      requestJson(
+        route`/rest/agile/1.0/board/${boardId}/sprint?startAt=${startAt}&maxResults=50`,
+      ),
+    parseSprint,
+  );
+};
+
+/**
+ * Gets every issue a capacity JQL matches.
+ * only fetches assignee and original estimate
+ * fails on a repeated page token instead of returning part of the list
+ *
+ * @param jql the project-scoped sprint JQL
+ * @returns the issues, one per id
+ * @throws if Jira fails or paging doesn't move forward
+ */
+export const searchCapacityIssues = async (jql: string): Promise<CapacityIssue[]> => {
+  const issues = new Map<string, CapacityIssue>();
+  const tokens = new Set<string>();
+  let nextPageToken: string | undefined;
+
+  while (true) {
+    const page = await requestJson(route`/rest/api/3/search/jql`, {
+      jql,
+      fields: ["assignee", "timeoriginalestimate"],
+      maxResults: 100,
+      ...(nextPageToken === undefined ? {} : { nextPageToken }),
+    });
+    if (
+      !isObject(page) ||
+      !Array.isArray(page.issues) ||
+      typeof page.isLast !== "boolean"
+    ) {
+      throw new Error("Jira returned an invalid issue-search page.");
+    }
+
+    for (const raw of page.issues) {
+      const issue = parseCapacityIssue(raw);
+      issues.set(issue.id, issue);
+    }
+    if (page.isLast) {
+      return [...issues.values()];
+    }
+
+    const token = page.nextPageToken;
+    if (typeof token !== "string" || !token || tokens.has(token)) {
+      throw new Error("Jira issue-search pagination did not advance.");
+    }
+    tokens.add(token);
+    nextPageToken = token;
+  }
 };

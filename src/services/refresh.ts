@@ -6,6 +6,8 @@ import type {
 } from "../../shared/api";
 import { runMetricQuery, type MetricJira } from "./query";
 import { loadSheet, type SheetRepo } from "./sheet";
+import { rebuildJiraRows, type CapacityRepo } from "./capacity";
+import type { CapacityIssue } from "./sprint";
 
 // no metric means count
 export type RefreshCell = {
@@ -110,7 +112,32 @@ export const refreshProjectSheet = async (
   repo: SheetRepo,
   jira: MetricJira,
   rethrow?: (err: unknown) => boolean,
+  capacity?: {
+    repo: CapacityRepo;
+    searchIssues: (jql: string) => Promise<CapacityIssue[]>;
+  },
 ): Promise<RefreshSheetResponse> => {
+  const sheet = await repo.findSheet(sheetId);
+
+  if (!sheet || sheet.projectId !== projectId) {
+    throw new Error("Sheet not found.");
+  }
+
+  if (sheet.type === "sprint_capacity") {
+    if (!capacity) {
+      throw new Error("Capacity refresh dependencies are required.");
+    }
+
+    const template = await rebuildJiraRows(
+      projectId,
+      sheetId,
+      capacity.repo,
+      capacity.searchIssues,
+    );
+
+    return { results: [], template };
+  }
+
   const { cells } = await loadSheet(projectId, repo, sheetId);
 
   // look up the story points field at most once per refresh,

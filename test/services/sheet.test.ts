@@ -303,6 +303,18 @@ test("loading by sheetId opens that tab's cells", async () => {
   assert.equal(first.cells.length, 0);
 });
 
+test("From Jira sheets still save and load cells", async () => {
+  const { repo } = fakeRepo();
+  const { sheet } = await addSheet("10000", "from_jira", repo);
+  await saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "kept" },
+  ], repo);
+
+  const loaded = await loadSheet("10000", repo, sheet.id);
+
+  assert.deepStrictEqual(loaded.cells.map((cell) => cell.value), ["kept"]);
+});
+
 test("can't load another project's sheet by id", async () => {
   const { repo } = fakeRepo();
   const otherId = await newSheet(repo, "20000");
@@ -1092,7 +1104,10 @@ test.each([
   const { sheet } = await addSheet("10000", type, repo, config);
   expect(sheet).toMatchObject({ type, name: "Sheet 1", order: 0 });
   expect(await repo.findSheet(sheet.id)).toMatchObject({ config: expected });
-  const loaded = await loadSheet("10000", repo, sheet.id);
+  const loaded = await loadSheet("10000", repo, sheet.id, {
+    listJiraRows: async () => [],
+    listRowInputs: async () => [],
+  });
   expect(loaded.config).toEqual(expected);
   expect(loaded.cells).toEqual([]);
   expect(await listProjectSheets("10000", repo)).toEqual({ sheets: [sheet] });
