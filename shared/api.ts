@@ -78,7 +78,16 @@ export type Cell =
   | (CellBase & { kind: "empty"; value: null })
   | (CellBase & { kind: "manual"; value: string })
   | (CellBase & { kind: "formula"; value: string })
-  | (CellBase & { kind: "jql"; value: JqlCellValue });
+  | (CellBase & {
+      kind: "jql";
+      // the query the user saved, only changes when they edit it
+      value: JqlCellValue;
+      // jira's answer to that query, e.g. 53. one shared result for everyone,
+      // null until the first one is saved or after the query changes
+      result: number | null;
+      // when result was last fetched from jira, null when result is
+      syncedAt: string | null;
+    });
 
 // formatting a save can change, a field left out means "don't change it"
 export type CellFormat = {

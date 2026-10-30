@@ -68,6 +68,8 @@ export type CellRow = {
   hAlign: HAlign | null;
   fontFamily: string | null;
   borders: CellBorders | null;
+  cachedResult: string | null;
+  syncedAt: string | null;
   updatedBy: string | null;
   updatedAt: string;
 };
@@ -163,6 +165,9 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
         ...base,
         kind: "jql",
         value: { ...query, editorMode: query.editorMode ?? "basic" },
+        // stored as text, e.g. "53"
+        result: row.cachedResult === null ? null : Number(row.cachedResult),
+        syncedAt: row.syncedAt,
       };
     }
     case "empty":
