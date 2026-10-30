@@ -138,10 +138,6 @@ export const refreshProjectSheet = async (
     return { results: [], template };
   }
 
-  if (sheet.type === "from_jira") {
-    throw new Error("From Jira refresh is not implemented yet.");
-  }
-
   const { cells } = await loadSheet(projectId, repo, sheetId);
 
   // look up the story points field at most once per refresh,

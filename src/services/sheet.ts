@@ -618,14 +618,6 @@ export const loadSheet = async (
     };
   }
 
-  if (sheet.type === "from_jira") {
-    return {
-      sheet: toSummary(sheet),
-      config: sheet.config,
-      cells: [],
-    };
-  }
-
   const rows = await repo.listCells(sheet.id);
 
   return {
@@ -657,7 +649,7 @@ export const saveSheetCells = async (
   repo: SheetRepo,
 ): Promise<SaveCellsResponse> => {
   const sheet = await findProjectSheet(projectId, sheetId, repo);
-  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
+  if (sheet.type === "sprint_capacity") {
     throw new Error("Template sheets must be edited through row inputs.");
   }
 
