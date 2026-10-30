@@ -29,10 +29,19 @@ test("clearing empties the cells, then deletes the ones with no formatting", asy
   expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 0, 1, 2, 3);
 });
 
-test("saving new content clears the old jql result", async () => {
-  await upsertCells("s1", [{ rowIdx: 0, colIdx: 0, kind: "manual", value: "5" }], "abc");
+test("saving content sets the jql result per row, clearing it when none is sent", async () => {
+  await upsertCells("s1", [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "5" },
+    { rowIdx: 0, colIdx: 1, kind: "jql", value: "{}", result: 7 },
+  ], "abc");
 
-  expect(query(0)).toContain("value = VALUES(value), cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL, updated_by = VALUES(updated_by)");
+  expect(query(0)).toContain("(sheet_id, row_idx, col_idx, kind, value, updated_by, cached_result, jql_last_synced_at, jql_changed_at)");
+  expect(query(0)).toContain("(?, ?, ?, ?, ?, ?, ?, IF(? = 1, CURRENT_TIMESTAMP(3), NULL), IF(? = 1, CURRENT_TIMESTAMP(3), NULL))");
+  expect(query(0)).toContain("value = VALUES(value), cached_result = VALUES(cached_result), jql_last_synced_at = VALUES(jql_last_synced_at), jql_changed_at = VALUES(jql_changed_at), updated_by = VALUES(updated_by)");
+  expect(bindParams).toHaveBeenCalledWith(
+    "s1", 0, 0, "manual", "5", "abc", null, 0, 0,
+    "s1", 0, 1, "jql", "{}", "abc", "7", 1, 1,
+  );
 });
 
 test("listing reads the saved result and turns dates into iso strings", async () => {
