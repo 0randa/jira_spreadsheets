@@ -7,14 +7,28 @@ const CHUNK_SIZE = 500;
 
 type CellDbRow = Omit<
   CellRow,
-  "isBold" | "isItalic" | "isStrikethrough" | "borders" | "updatedAt"
+  | "isBold"
+  | "isItalic"
+  | "isStrikethrough"
+  | "borders"
+  | "syncedAt"
+  | "updatedAt"
 > & {
   isBold: number | boolean;
   isItalic: number | boolean;
   isStrikethrough: number | boolean;
   borders: string | null;
+  syncedAt: string | Date | null;
   updatedAt: string | Date;
 };
+
+// forge sql can hand back dates as strings or Date objects
+const toTimestamp = (value: string | Date) =>
+  value instanceof Date ? value.toISOString() : String(value);
+
+// a saved jql result is stale once the cell's content changes
+const CLEAR_RESULT =
+  "cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL";
 
 const chunks = <T>(items: T[]): T[][] => {
   const out: T[][] = [];
@@ -38,6 +52,8 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
               font_size AS fontSize, font_color AS fontColor,
               is_strikethrough AS isStrikethrough, fill_color AS fillColor,
               h_align AS hAlign, font_family AS fontFamily, borders,
+              cached_result AS cachedResult,
+              jql_last_synced_at AS syncedAt,
               updated_by AS updatedBy, updated_at AS updatedAt
        FROM cells WHERE sheet_id = ?
        ORDER BY row_idx, col_idx`,
@@ -52,10 +68,8 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
     isItalic: Boolean(row.isItalic),
     isStrikethrough: Boolean(row.isStrikethrough),
     borders: row.borders === null ? null : JSON.parse(row.borders),
-    updatedAt:
-      row.updatedAt instanceof Date
-        ? row.updatedAt.toISOString()
-        : String(row.updatedAt),
+    syncedAt: row.syncedAt === null ? null : toTimestamp(row.syncedAt),
+    updatedAt: toTimestamp(row.updatedAt),
   }));
 };
 
@@ -103,6 +117,7 @@ export const upsertCells = async (
          ON DUPLICATE KEY UPDATE
            kind = VALUES(kind),
            value = VALUES(value),
+           ${CLEAR_RESULT},
            updated_by = VALUES(updated_by)`,
       )
       .bindParams(...params)
@@ -132,7 +147,8 @@ export const clearCells = async (
 
     await sql
       .prepare(
-        `UPDATE cells SET kind = 'empty', value = NULL, updated_by = ?
+        `UPDATE cells SET kind = 'empty', value = NULL, ${CLEAR_RESULT},
+           updated_by = ?
          WHERE sheet_id = ? AND (${conditions})`,
       )
       .bindParams(accountId, sheetId, ...params)
