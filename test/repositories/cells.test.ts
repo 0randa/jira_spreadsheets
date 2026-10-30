@@ -5,7 +5,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { clearCells, deleteColumns, formatCells, listCells, upsertCells } from "../../src/repositories/cells";
+import { clearCells, deleteColumns, formatCells, listCells, saveResults, upsertCells } from "../../src/repositories/cells";
 
 // a query with its whitespace squashed, so tests can match on it
 const query = (call: number) => String(prepare.mock.calls[call][0]).replace(/\s+/g, " ");
@@ -104,4 +104,31 @@ test("deleting columns drops them, then parks and unparks the rest", async () =>
   expect(bindParams).toHaveBeenNthCalledWith(3, 3, "s1", 5);
   expect(query(3)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
   expect(bindParams).toHaveBeenNthCalledWith(4, "s1");
+});
+
+test("saving results updates only the cells still holding the query that ran", async () => {
+  await saveResults("s1", [
+    { rowIdx: 0, colIdx: 1, value: '{"jql":"a"}', result: 7, changed: true },
+    { rowIdx: 2, colIdx: 3, value: '{"jql":"b"}', result: 1.5, changed: false },
+  ]);
+
+  expect(prepare).toHaveBeenCalledTimes(2);
+  expect(query(0)).toContain("SET cached_result = ?, jql_last_synced_at = CURRENT_TIMESTAMP(3), jql_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jql_changed_at), updated_at = updated_at");
+  expect(query(0)).toContain("WHERE sheet_id = ? AND row_idx = ? AND col_idx = ? AND kind = 'jql' AND value = ?");
+  expect(bindParams).toHaveBeenNthCalledWith(1, "7", 1, "s1", 0, 1, '{"jql":"a"}');
+  expect(bindParams).toHaveBeenNthCalledWith(2, "1.5", 0, "s1", 2, 3, '{"jql":"b"}');
+});
+
+test("saving no results sends nothing", async () => {
+  await saveResults("s1", []);
+
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+test("deleting columns only moves col_idx, so a moved jql cell keeps its result", async () => {
+  await deleteColumns("s1", 0, 1);
+
+  for (let call = 0; call < prepare.mock.calls.length; call++) {
+    expect(query(call)).not.toMatch(/cached_result|jql_last_synced_at|jql_changed_at/);
+  }
 });

@@ -51,6 +51,9 @@ export const capacityFixture = () => {
     deleteColumns: async () => {
       throw new Error("Template must not delete cell columns");
     },
+    saveResults: async () => {
+      throw new Error("Template must not save results");
+    },
     acquireCapacityLease: async (lease) => {
       if (token) {
         return false;

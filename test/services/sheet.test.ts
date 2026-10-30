@@ -124,6 +124,7 @@ const fakeRepo = () => {
       }
       cells.set(sheetId, moved);
     },
+    saveResults: async () => {},
     formatCells: async (sheetId, positions, format, accountId) => {
       calls.formats++;
       const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
