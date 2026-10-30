@@ -16,6 +16,13 @@ const params = (lease: CapacityLease): [string, string, string] => [
 
 const EXISTS = `EXISTS (SELECT 1 FROM sheets WHERE ${ACTIVE})`;
 
+/**
+ * Claims the sheet's 5 minute capacity lease.
+ * only works if nobody holds it or the last one expired
+ *
+ * @param lease the sheet, project and new token
+ * @returns true if we got it
+ */
 export const acquireCapacityLease = async (
   lease: CapacityLease,
 ): Promise<boolean> => {
@@ -31,6 +38,12 @@ export const acquireCapacityLease = async (
   return rows.affectedRows === 1;
 };
 
+/**
+ * Gives the lease back, if it's still ours.
+ *
+ * @param lease the lease to release
+ * @returns nothing
+ */
 export const releaseCapacityLease = async (
   lease: CapacityLease,
 ): Promise<void> => {
@@ -43,6 +56,13 @@ export const releaseCapacityLease = async (
     .execute();
 };
 
+/**
+ * Checks we still hold a live lease.
+ *
+ * @param lease the lease to check
+ * @returns nothing
+ * @throws if it expired or the sheet was removed
+ */
 export const assertCapacityLease = async (
   lease: CapacityLease,
 ): Promise<void> => {
@@ -59,6 +79,12 @@ export const assertCapacityLease = async (
   }
 };
 
+/**
+ * Lists a sheet's stored Jira rows in display order.
+ *
+ * @param sheetId the capacity sheet
+ * @returns the rows with their Jira values
+ */
 export const listJiraRows = async (sheetId: string): Promise<CapacityRow[]> => {
   const { rows } = await sql
     .prepare<{
@@ -76,6 +102,13 @@ export const listJiraRows = async (sheetId: string): Promise<CapacityRow[]> => {
   }));
 };
 
+/**
+ * Lists a sheet's manual row inputs.
+ * numbers come back as numbers
+ *
+ * @param sheetId the capacity sheet
+ * @returns every saved input
+ */
 export const listRowInputs = async (sheetId: string): Promise<RowInput[]> => {
   const { rows } = await sql
     .prepare<{
@@ -104,6 +137,14 @@ export const listRowInputs = async (sheetId: string): Promise<RowInput[]> => {
   });
 };
 
+/**
+ * Flags that Jira rows are about to change.
+ * if the refresh dies part way, the retry still reports the change
+ *
+ * @param lease the lease the write is fenced by
+ * @returns nothing
+ * @throws if the lease expired
+ */
 export const markCapacityPending = async (
   lease: CapacityLease,
 ): Promise<void> => {
@@ -114,8 +155,14 @@ export const markCapacityPending = async (
   await assertCapacityLease(lease);
 };
 
-/** Upserts touch Jira values only; user-entered values live in a separate table. */
-
+/**
+ * Inserts or updates the Jira rows in order.
+ * only touches Jira values, user inputs live in their own table
+ *
+ * @param lease the lease the writes are fenced by
+ * @param rows the rows to store
+ * @returns nothing
+ */
 export const upsertJiraRows = async (
   lease: CapacityLease,
   rows: CapacityRow[],
@@ -137,8 +184,14 @@ export const upsertJiraRows = async (
   }
 };
 
-/** Inputs go first so interruption cannot leave values attached to a removed row. */
-
+/**
+ * Removes rows for assignees no longer in the sprint.
+ * inputs go first so values never outlive their row
+ *
+ * @param lease the lease the deletes are fenced by
+ * @param keepKeys the row keys still in the sprint
+ * @returns nothing
+ */
 export const deleteStaleJiraRows = async (
   lease: CapacityLease,
   keepKeys: string[],
@@ -159,8 +212,14 @@ export const deleteStaleJiraRows = async (
   }
 };
 
-/** Publish sync metadata only after row and input cleanup have fully succeeded. */
-
+/**
+ * Records that the refresh finished.
+ * jira_changed_at only moves if rows actually changed
+ *
+ * @param lease the lease the write is fenced by
+ * @returns nothing
+ * @throws if the lease expired
+ */
 export const completeCapacityRefresh = async (
   lease: CapacityLease,
 ): Promise<void> => {
@@ -179,6 +238,16 @@ export const completeCapacityRefresh = async (
   }
 };
 
+/**
+ * Saves or clears manual row inputs.
+ * null deletes the value, anything else is upserted
+ * a value is only written if its row still exists
+ *
+ * @param lease the lease the writes are fenced by
+ * @param inputs the inputs to save
+ * @param accountId who made the edit, null if unknown
+ * @returns nothing
+ */
 export const writeRowInputs = async (
   lease: CapacityLease,
   inputs: RowInput[],
@@ -223,8 +292,14 @@ export const writeRowInputs = async (
   }
 };
 
-/** JSON_SET changes only column definitions, preserving sprintId and layout settings. */
-
+/**
+ * Replaces the custom column list in the sheet config.
+ * JSON_SET keeps the sprintId and anything else in the config
+ *
+ * @param lease the lease the write is fenced by
+ * @param columns the full list of custom columns
+ * @returns nothing
+ */
 export const writeCustomColumns = async (
   lease: CapacityLease,
   columns: CustomColumn[],
@@ -238,6 +313,13 @@ export const writeCustomColumns = async (
     .execute();
 };
 
+/**
+ * Deletes every value saved in one custom column.
+ *
+ * @param lease the lease the delete is fenced by
+ * @param columnKey the column's id
+ * @returns nothing
+ */
 export const deleteColumnInputs = async (
   lease: CapacityLease,
   columnKey: string,

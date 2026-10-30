@@ -58,8 +58,19 @@ export type CapacityRepo = CapacityReadRepo & {
   ) => Promise<void>;
 };
 
-/** Serialize template writes across invocations, without relying on SQL transactions. */
-
+/**
+ * Runs one capacity write while holding the sheet's lease.
+ * this stands in for a transaction, Forge SQL has none across statements
+ * the sheet is reloaded after the lease so the work sees the latest columns
+ *
+ * @param projectId the project from Forge context
+ * @param sheetId the capacity sheet
+ * @param repo where the sheet and rows live
+ * @param work the writes to run, given the sheet, its config and the lease
+ * @returns whatever the work returns
+ * @throws if it isn't this project's capacity sheet, it's busy,
+ * the lease expired, or the work fails
+ */
 const mutateCapacity = async <T>(
   projectId: string,
   sheetId: string,
@@ -228,8 +239,20 @@ export const addCapacitySheet = async (
   return created;
 };
 
-/** Save only requested inputs. Null clears a value; zero hours is an explicit value. */
-
+/**
+ * Saves the Available Hours and custom values the user changed.
+ * null clears a value, zero hours is a real value
+ * the last edit to the same row and column wins
+ *
+ * @param projectId the project from Forge context
+ * @param accountId who made the edit, null if unknown
+ * @param sheetId the capacity sheet
+ * @param input the row inputs from the payload, checked here
+ * @param repo where the sheet and rows live
+ * @returns how many inputs were saved
+ * @throws if an input names an unknown row or column, has a bad value,
+ * or the sheet is busy
+ */
 export const saveProjectRowInputs = async (
   projectId: string,
   accountId: string | null,
@@ -298,8 +321,18 @@ export const saveProjectRowInputs = async (
   );
 };
 
-/** Add a column with a server-generated stable ID. Values are manual until D5 is settled. */
-
+/**
+ * Adds a custom column with a stable server-made id.
+ * values are manual only until formulas (D5) are settled
+ *
+ * @param projectId the project from Forge context
+ * @param sheetId the capacity sheet
+ * @param name the column name from the payload
+ * @param repo where the sheet lives
+ * @returns every custom column after the add
+ * @throws if the name is invalid, there are already 100 columns,
+ * or the sheet is busy
+ */
 export const addProjectCustomColumn = async (
   projectId: string,
   sheetId: string,
@@ -327,6 +360,19 @@ export const addProjectCustomColumn = async (
   );
 };
 
+/**
+ * Renames a custom column.
+ * the id stays the same so saved values keep their column
+ *
+ * @param projectId the project from Forge context
+ * @param sheetId the capacity sheet
+ * @param key the column's id
+ * @param name the new name from the payload
+ * @param repo where the sheet lives
+ * @returns every custom column after the rename
+ * @throws if the column doesn't exist, the name is invalid,
+ * or the sheet is busy
+ */
 export const renameProjectCustomColumn = async (
   projectId: string,
   sheetId: string,
@@ -357,8 +403,18 @@ export const renameProjectCustomColumn = async (
   );
 };
 
-/** Remove the definition first, then inputs. Retrying also cleans an absent definition. */
-
+/**
+ * Deletes a custom column and its values.
+ * the definition goes first, then the values,
+ * so a retry still cleans up values for a column already gone
+ *
+ * @param projectId the project from Forge context
+ * @param sheetId the capacity sheet
+ * @param key the column's id
+ * @param repo where the sheet and inputs live
+ * @returns every custom column after the delete
+ * @throws if the id is malformed or the sheet is busy
+ */
 export const deleteProjectCustomColumn = async (
   projectId: string,
   sheetId: string,
