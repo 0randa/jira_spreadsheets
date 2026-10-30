@@ -42,7 +42,12 @@ export const capacityFixture = () => {
     upsertCells: async () => {
       throw new Error("Template must not write cells");
     },
-    deleteCells: async () => {},
+    clearCells: async () => {
+      throw new Error("Template must not clear cells");
+    },
+    formatCells: async () => {
+      throw new Error("Template must not format cells");
+    },
     acquireCapacityLease: async (lease) => {
       if (token) {
         return false;

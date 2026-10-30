@@ -17,7 +17,8 @@ import type {
   SprintCapacityConfig,
   FromJiraConfig,
 } from "../../shared/api";
-import type { CapacityReadRepo, isMetric } from "./capacity";
+import type { CapacityReadRepo } from "./capacity";
+import { isMetric } from "./query";
 import { parseCustomColumns } from "./capacityConfig";
 export const ROW_COUNT = 200;
 export const COL_COUNT = 26;

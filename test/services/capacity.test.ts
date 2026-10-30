@@ -123,11 +123,16 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
     issue("3", "alice", null),
     issue("2", "carol", 3600),
   ];
+  const jira = {
+    countIssues: vi.fn(async () => 0),
+    searchPage: vi.fn(async () => ({ values: [], nextPageToken: null })),
+    listFields: vi.fn(async () => []),
+  };
   const response = await refreshProjectSheet(
     "10000",
     "s1",
     repo,
-    async () => 0,
+    jira,
     undefined,
     {
       repo,
@@ -138,6 +143,9 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
     rowCount: 2,
     changed: true,
   });
+  expect(jira.countIssues).not.toHaveBeenCalled();
+  expect(jira.searchPage).not.toHaveBeenCalled();
+  expect(jira.listFields).not.toHaveBeenCalled();
   const loaded = await loadSheet("10000", repo, "s1", repo);
   expect(loaded.rows).toEqual([
     {
