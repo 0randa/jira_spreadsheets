@@ -13,6 +13,8 @@ import type {
   SprintCapacityConfig,
   FromJiraConfig,
 } from "../../shared/api";
+import type { CapacityReadRepo } from "./capacity";
+import { parseCustomColumns } from "./capacityConfig";
 
 export const ROW_COUNT = 200;
 export const COL_COUNT = 26;
@@ -25,6 +27,8 @@ export type SheetRow = {
   type: SheetType;
   order: number;
   config?: SprintCapacityConfig | FromJiraConfig;
+  lastSyncedAt?: string | null;
+  jiraChangedAt?: string | null;
 };
 
 export type CellRow = {
@@ -253,7 +257,14 @@ export const parseSheetConfig = (
     if (typeof sprintId !== "number" || !Number.isSafeInteger(sprintId) || sprintId <= 0) {
       throw new Error("Sprint ID must be a positive integer.");
     }
-    return { sprintId };
+    if (config.customColumns === undefined) {
+      return { sprintId };
+    }
+
+    return {
+      sprintId,
+      customColumns: parseCustomColumns(config.customColumns),
+    };
   }
 
   const { jql, editorMode } = config;
@@ -333,8 +344,56 @@ export const loadSheet = async (
   projectId: string,
   repo: SheetRepo,
   sheetId: string,
+  templates?: CapacityReadRepo,
 ): Promise<GetSheetResponse> => {
   const sheet = await findProjectSheet(projectId, sheetId, repo);
+
+  if (sheet.type === "sprint_capacity") {
+    if (!templates) {
+      throw new Error("Template row storage is required.");
+    }
+
+    const rows = await templates.listJiraRows(sheetId);
+    const inputs = await templates.listRowInputs(sheetId);
+    const customColumns = sheet.config && "sprintId" in sheet.config
+      ? sheet.config.customColumns ?? []
+      : [];
+    const allowedColumns = new Set([
+      "available_hours",
+      ...customColumns.map(column => column.id),
+    ]);
+
+    const capacityRows = rows.map(row => {
+      const editableInputs = inputs.filter(input => {
+        return input.rowKey === row.rowKey && allowedColumns.has(input.columnKey);
+      });
+
+      return {
+        ...row,
+        inputs: Object.fromEntries(
+          editableInputs.map(input => [input.columnKey, input.value]),
+        ),
+      };
+    });
+
+    return {
+      sheet: toSummary(sheet),
+      config: sheet.config,
+      cells: [],
+      rows: capacityRows,
+      lastSyncedAt: sheet.lastSyncedAt ?? null,
+      jiraChangedAt: sheet.jiraChangedAt ?? null,
+    };
+  }
+
+  if (sheet.type === "from_jira") {
+    return {
+      sheet: toSummary(sheet),
+      config: sheet.config,
+      cells: [],
+    };
+  }
+
   const rows = await repo.listCells(sheet.id);
 
   return {
@@ -364,7 +423,10 @@ export const saveSheetCells = async (
   inputs: unknown[],
   repo: SheetRepo,
 ): Promise<SaveCellsResponse> => {
-  await findProjectSheet(projectId, sheetId, repo);
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
+  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
+    throw new Error("Template sheets must be edited through row inputs.");
+  }
 
   const results: SaveCellResult[] = [];
   // keyed by position so the last edit to a cell wins

@@ -5,6 +5,8 @@ import type {
 } from "../../shared/api";
 import { buildProjectScopedJql, type CountIssues } from "./query";
 import { loadSheet, type SheetRepo } from "./sheet";
+import { rebuildJiraRows, type CapacityRepo } from "./capacity";
+import type { CapacityIssue } from "./sprint";
 
 export type RefreshCell = { ref: string; jql?: string; value?: unknown };
 
@@ -96,7 +98,36 @@ export const refreshProjectSheet = async (
   repo: SheetRepo,
   countIssues: CountIssues,
   rethrow?: (err: unknown) => boolean,
+  capacity?: {
+    repo: CapacityRepo;
+    searchIssues: (jql: string) => Promise<CapacityIssue[]>;
+  },
 ): Promise<RefreshSheetResponse> => {
+  const sheet = await repo.findSheet(sheetId);
+
+  if (!sheet || sheet.projectId !== projectId) {
+    throw new Error("Sheet not found.");
+  }
+
+  if (sheet.type === "sprint_capacity") {
+    if (!capacity) {
+      throw new Error("Capacity refresh dependencies are required.");
+    }
+
+    const template = await rebuildJiraRows(
+      projectId,
+      sheetId,
+      capacity.repo,
+      capacity.searchIssues,
+    );
+
+    return { results: [], template };
+  }
+
+  if (sheet.type === "from_jira") {
+    throw new Error("From Jira refresh is not implemented yet.");
+  }
+
   const { cells } = await loadSheet(projectId, repo, sheetId);
 
   // async so a bad filter fails just that cell instead of the whole refresh

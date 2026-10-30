@@ -184,7 +184,13 @@ migrationRunner
     "v3_008_sheets_unique_order",
     `CREATE UNIQUE INDEX IF NOT EXISTS uq_sheets_project_order
      ON sheets (project_id, sheet_order)`,
-  );
+  )
+  // BE2's reserved range. Leases fence concurrent template writes; pending keeps
+  // change notification correct when a multi-statement refresh needs a retry.
+  .enqueue("v3_015_capacity_operations", `ALTER TABLE sheets
+    ADD COLUMN capacity_token VARCHAR(36) NULL,
+    ADD COLUMN capacity_expires_at TIMESTAMP(3) NULL,
+    ADD COLUMN capacity_pending BOOLEAN NOT NULL DEFAULT FALSE`);
 
 let migrated: Promise<string[]> | null = null;
 

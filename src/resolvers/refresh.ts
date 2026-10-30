@@ -1,6 +1,7 @@
 import type { Request } from "@forge/resolver";
 import type { RefreshSheetResponse } from "../../shared/api";
-import { countIssues, needsConsent } from "../clients/jira";
+import { countIssues, needsConsent, searchCapacityIssues } from "../clients/jira";
+import * as jiraRows from "../repositories/jiraRows";
 import * as cells from "../repositories/cells";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
@@ -33,5 +34,9 @@ export const refreshSheet = async (
     repo,
     countIssues,
     needsConsent,
+    {
+      repo: { ...sheets, ...jiraRows },
+      searchIssues: searchCapacityIssues,
+    },
   );
 };

@@ -467,8 +467,8 @@
 - Backend:
   - Status: ❌ Not implemented.
     - No sprint-specific toolbar or data-update workflow.
-  - How:
-  - Justification:
+  - How: Sprint listing, row refresh, Available Hours and custom-column resolvers now exist; the toolbar still needs frontend wiring.
+  - Justification: Backend calls are ready, but the toolbar is not a backend-rendered surface.
 
 #### 2.4.2 Sprint Capacity Planning worksheet
 
@@ -490,10 +490,11 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No planning creation workflow; creation currently accepts only Blank Grid.
-  - How:
-  - Justification:
+  - Status: ❌ Partly implemented.
+    - Creation/config, paginated sprint selection and issue retrieval, allocation aggregation, row persistence/loading, manual inputs, refresh reconciliation and manual custom columns are implemented and covered by local tests.
+    - Custom formulas remain pending D5. Unattended sync remains feature #6. Hosted Jira/SQL verification is outstanding.
+  - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing getSheet/refreshSheet calls dispatch to the template path. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Frontend integration and derived capacity calculations remain frontend work; this branch changes the backend only.
+  - Justification: Manual custom values are supported while formula semantics remain unresolved; incomplete estimates are flagged and never presented as confirmed zero-work capacity.
 
 ### 2.5 Import CSV
 

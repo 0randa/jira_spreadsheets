@@ -1,8 +1,13 @@
 import api, { NeedsAuthenticationError, route } from "@forge/api";
 import type { Route } from "@forge/api";
-import { bodyFromResponse, countFromResponse } from "./jiraResponse";
-import { SprintOption } from "../../shared/api";
-
+import {
+  bodyFromResponse,
+  countFromResponse,
+  parseCapacityIssue,
+} from "./jiraResponse";
+import type { SprintOption } from "../../shared/api";
+import type { CapacityIssue } from "../services/sprint";
+import { isObject } from "../utils/helper";
 export type JiraBoard = { id: number };
 
 /**
@@ -80,10 +85,6 @@ export const filterLookups = {
     }),
 };
 
-// Helper function to check the return object from Jira.
-const isObject = (
-  value: unknown
-): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  *
@@ -128,7 +129,7 @@ const collectPages = async <T>(
 
     startAt = nextStartAt;
   }
-}
+};
 
 const parseBoard = (value: unknown): JiraBoard => {
   if (
@@ -138,11 +139,11 @@ const parseBoard = (value: unknown): JiraBoard => {
     value.id <= 0 ||
     typeof value.name !== "string"
   ) {
-    throw new Error("Jira returned an invalid sprint.");
+    throw new Error("Jira returned an invalid board.");
   }
 
   return { id: value.id };
-}
+};
 
 const parseSprint = (value: unknown): SprintOption => {
   if (
@@ -157,7 +158,7 @@ const parseSprint = (value: unknown): SprintOption => {
       value.state !== "closed"
     )
   ) {
-    throw new Error("Jira returned an invalid ");
+    throw new Error("Jira returned an invalid sprint.");
   }
 
   return {
@@ -165,26 +166,68 @@ const parseSprint = (value: unknown): SprintOption => {
     name: value.name,
     state: value.state
   };
-}
+};
 
 /** Lists all Scrum boards associated with the current project. */
-export const listProjectBoards = async (projectId: string): Promise<JiraBoard[]> =>
-  collectPages(
+export const listProjectBoards = async (
+  projectId: string,
+): Promise<JiraBoard[]> => {
+  return collectPages(
     (startAt) =>
       requestJson(
         route`/rest/agile/1.0/board?projectKeyOrId=${projectId}&type=scrum&startAt=${startAt}&maxResults=50`,
       ),
     parseBoard,
   );
+};
 
 /** Lists every sprint visible to the user on one Scrum board. */
 export const listBoardSprints = async (
   boardId: number,
-): Promise<SprintOption[]> =>
-  collectPages(
+): Promise<SprintOption[]> => {
+  return collectPages(
     (startAt) =>
       requestJson(
         route`/rest/agile/1.0/board/${boardId}/sprint?startAt=${startAt}&maxResults=50`,
       ),
     parseSprint,
   );
+};
+
+/** Fetch every search page before returning; token loops and partial results fail. */
+export const searchCapacityIssues = async (jql: string): Promise<CapacityIssue[]> => {
+  const issues = new Map<string, CapacityIssue>();
+  const tokens = new Set<string>();
+  let nextPageToken: string | undefined;
+
+  while (true) {
+    const page = await requestJson(route`/rest/api/3/search/jql`, {
+      jql,
+      fields: ["assignee", "timeoriginalestimate"],
+      maxResults: 100,
+      ...(nextPageToken === undefined ? {} : { nextPageToken }),
+    });
+    if (
+      !isObject(page) ||
+      !Array.isArray(page.issues) ||
+      typeof page.isLast !== "boolean"
+    ) {
+      throw new Error("Jira returned an invalid issue-search page.");
+    }
+
+    for (const raw of page.issues) {
+      const issue = parseCapacityIssue(raw);
+      issues.set(issue.id, issue);
+    }
+    if (page.isLast) {
+      return [...issues.values()];
+    }
+
+    const token = page.nextPageToken;
+    if (typeof token !== "string" || !token || tokens.has(token)) {
+      throw new Error("Jira issue-search pagination did not advance.");
+    }
+    tokens.add(token);
+    nextPageToken = token;
+  }
+};

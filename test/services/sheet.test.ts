@@ -477,7 +477,10 @@ test.each([
   const { sheet } = await addSheet("10000", type, repo, config);
   expect(sheet).toMatchObject({ type, name: "Sheet 1", order: 0 });
   expect(await repo.findSheet(sheet.id)).toMatchObject({ config: expected });
-  const loaded = await loadSheet("10000", repo, sheet.id);
+  const loaded = await loadSheet("10000", repo, sheet.id, {
+    listJiraRows: async () => [],
+    listRowInputs: async () => [],
+  });
   expect(loaded.config).toEqual(expected);
   expect(loaded.cells).toEqual([]);
   expect(await listProjectSheets("10000", repo)).toEqual({ sheets: [sheet] });

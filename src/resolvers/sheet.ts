@@ -8,6 +8,7 @@ import type {
   SaveCellsResponse,
 } from "../../shared/api";
 import * as cells from "../repositories/cells";
+import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
 import {
@@ -37,7 +38,7 @@ const repo: SheetRepo = { ...sheets, ...cells };
 export const getSheet = async (req: Request): Promise<GetSheetResponse> => {
   const { projectId } = getProjectContext(req);
   await ensureMigrated();
-  return loadSheet(projectId, repo, readSheetId(req.payload));
+  return loadSheet(projectId, repo, readSheetId(req.payload), jiraRows);
 };
 
 /**

@@ -1,0 +1,251 @@
+import { sql, type UpdateQueryResponse } from "@forge/sql";
+import type { CustomColumn, RowInput } from "../../shared/api";
+import type { CapacityLease } from "../services/capacity";
+import type { CapacityRow } from "../services/sprint";
+// Every write is fenced by a short-lived token. Expired invocations cannot write
+// over a newer refresh or recreate inputs after another operation removed a row.
+
+const ACTIVE = `id = ? AND project_id = ? AND sheet_type = 'sprint_capacity'
+  AND capacity_token = ? AND capacity_expires_at > CURRENT_TIMESTAMP(3)`;
+
+const params = (lease: CapacityLease): [string, string, string] => [
+  lease.sheetId,
+  lease.projectId,
+  lease.token,
+];
+
+const EXISTS = `EXISTS (SELECT 1 FROM sheets WHERE ${ACTIVE})`;
+
+export const acquireCapacityLease = async (
+  lease: CapacityLease,
+): Promise<boolean> => {
+  const { rows } = await sql
+    .prepare<UpdateQueryResponse>(
+      `UPDATE sheets SET capacity_token = ?,
+    capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 5 MINUTE)
+    WHERE id = ? AND project_id = ? AND sheet_type = 'sprint_capacity'
+    AND (capacity_token IS NULL OR capacity_expires_at <= CURRENT_TIMESTAMP(3))`,
+    )
+    .bindParams(lease.token, lease.sheetId, lease.projectId)
+    .execute();
+  return rows.affectedRows === 1;
+};
+
+export const releaseCapacityLease = async (
+  lease: CapacityLease,
+): Promise<void> => {
+  await sql
+    .prepare(
+      `UPDATE sheets SET capacity_token = NULL, capacity_expires_at = NULL
+    WHERE id = ? AND project_id = ? AND capacity_token = ?`,
+    )
+    .bindParams(...params(lease))
+    .execute();
+};
+
+export const assertCapacityLease = async (
+  lease: CapacityLease,
+): Promise<void> => {
+  const { rows } = await sql
+    .prepare<{
+      id: string;
+    }>(`SELECT id FROM sheets WHERE ${ACTIVE}`)
+    .bindParams(...params(lease))
+    .execute();
+  if (rows.length !== 1) {
+    throw new Error(
+      "Sheet operation expired or sheet was removed. Please retry.",
+    );
+  }
+};
+
+export const listJiraRows = async (sheetId: string): Promise<CapacityRow[]> => {
+  const { rows } = await sql
+    .prepare<{
+      rowKey: string;
+      valuesJson: string;
+    }>(
+      `SELECT row_key AS rowKey, jira_values_json AS valuesJson FROM jira_rows
+     WHERE sheet_id = ? ORDER BY row_order, row_key`,
+    )
+    .bindParams(sheetId)
+    .execute();
+  return rows.map((row) => ({
+    rowKey: row.rowKey,
+    jiraValues: JSON.parse(row.valuesJson),
+  }));
+};
+
+export const listRowInputs = async (sheetId: string): Promise<RowInput[]> => {
+  const { rows } = await sql
+    .prepare<{
+      rowKey: string;
+      columnKey: string;
+      value: string | null;
+      valueType: string;
+    }>(
+      `SELECT row_key AS rowKey, column_key AS columnKey, value, value_type AS valueType
+     FROM jira_row_inputs WHERE sheet_id = ?`,
+    )
+    .bindParams(sheetId)
+    .execute();
+  return rows.map((row) => {
+    let value: RowInput["value"] = row.value;
+
+    if (row.value !== null && row.valueType === "number") {
+      value = Number(row.value);
+    }
+
+    return {
+      rowKey: row.rowKey,
+      columnKey: row.columnKey,
+      value,
+    };
+  });
+};
+
+export const markCapacityPending = async (
+  lease: CapacityLease,
+): Promise<void> => {
+  await sql
+    .prepare(`UPDATE sheets SET capacity_pending = TRUE WHERE ${ACTIVE}`)
+    .bindParams(...params(lease))
+    .execute();
+  await assertCapacityLease(lease);
+};
+
+/** Upserts touch Jira values only; user-entered values live in a separate table. */
+
+export const upsertJiraRows = async (
+  lease: CapacityLease,
+  rows: CapacityRow[],
+): Promise<void> => {
+  for (const [order, row] of rows.entries()) {
+    await sql
+      .prepare(
+        `INSERT INTO jira_rows (sheet_id, row_key, row_order, jira_values_json)
+      SELECT id, ?, ?, ? FROM sheets WHERE ${ACTIVE}
+      ON DUPLICATE KEY UPDATE row_order = VALUES(row_order), jira_values_json = VALUES(jira_values_json)`,
+      )
+      .bindParams(
+        row.rowKey,
+        order,
+        JSON.stringify(row.jiraValues),
+        ...params(lease),
+      )
+      .execute();
+  }
+};
+
+/** Inputs go first so interruption cannot leave values attached to a removed row. */
+
+export const deleteStaleJiraRows = async (
+  lease: CapacityLease,
+  keepKeys: string[],
+): Promise<void> => {
+  const keep = new Set(keepKeys);
+  for (const row of await listJiraRows(lease.sheetId)) {
+    if (keep.has(row.rowKey)) {
+      continue;
+    }
+    for (const table of ["jira_row_inputs", "jira_rows"]) {
+      await sql
+        .prepare(
+          `DELETE FROM ${table} WHERE sheet_id = ? AND row_key = ? AND ${EXISTS}`,
+        )
+        .bindParams(lease.sheetId, row.rowKey, ...params(lease))
+        .execute();
+    }
+  }
+};
+
+/** Publish sync metadata only after row and input cleanup have fully succeeded. */
+
+export const completeCapacityRefresh = async (
+  lease: CapacityLease,
+): Promise<void> => {
+  const { rows } = await sql
+    .prepare<UpdateQueryResponse>(
+      `UPDATE sheets SET
+    last_synced_at = CURRENT_TIMESTAMP(3),
+    jira_changed_at = CASE WHEN capacity_pending THEN CURRENT_TIMESTAMP(3) ELSE jira_changed_at END,
+    capacity_pending = FALSE WHERE ${ACTIVE}`,
+    )
+    .bindParams(...params(lease))
+    .execute();
+  // An unchanged millisecond can report zero affected rows; verify ownership separately.
+  if (rows.affectedRows === 0) {
+    await assertCapacityLease(lease);
+  }
+};
+
+export const writeRowInputs = async (
+  lease: CapacityLease,
+  inputs: RowInput[],
+  accountId: string | null,
+): Promise<void> => {
+  for (const input of inputs) {
+    if (input.value === null) {
+      await sql
+        .prepare(
+          `DELETE FROM jira_row_inputs WHERE sheet_id = ? AND row_key = ?
+        AND column_key = ? AND ${EXISTS}`,
+        )
+        .bindParams(
+          lease.sheetId,
+          input.rowKey,
+          input.columnKey,
+          ...params(lease),
+        )
+        .execute();
+    } else {
+      await sql
+        .prepare(
+          `INSERT INTO jira_row_inputs
+        (sheet_id, row_key, column_key, kind, value, value_type, updated_by)
+        SELECT id, ?, ?, 'manual', ?, ?, ? FROM sheets WHERE ${ACTIVE}
+        AND EXISTS (SELECT 1 FROM jira_rows WHERE sheet_id = ? AND row_key = ?)
+        ON DUPLICATE KEY UPDATE kind = 'manual', value = VALUES(value),
+        value_type = VALUES(value_type), updated_by = VALUES(updated_by)`,
+        )
+        .bindParams(
+          input.rowKey,
+          input.columnKey,
+          String(input.value),
+          typeof input.value,
+          accountId,
+          ...params(lease),
+          lease.sheetId,
+          input.rowKey,
+        )
+        .execute();
+    }
+  }
+};
+
+/** JSON_SET changes only column definitions, preserving sprintId and layout settings. */
+
+export const writeCustomColumns = async (
+  lease: CapacityLease,
+  columns: CustomColumn[],
+): Promise<void> => {
+  await sql
+    .prepare(
+      `UPDATE sheets SET config_json = JSON_SET(config_json, '$.customColumns',
+    JSON_EXTRACT(?, '$')) WHERE ${ACTIVE}`,
+    )
+    .bindParams(JSON.stringify(columns), ...params(lease))
+    .execute();
+};
+
+export const deleteColumnInputs = async (
+  lease: CapacityLease,
+  columnKey: string,
+): Promise<void> => {
+  await sql
+    .prepare(
+      `DELETE FROM jira_row_inputs WHERE sheet_id = ? AND column_key = ? AND ${EXISTS}`,
+    )
+    .bindParams(lease.sheetId, columnKey, ...params(lease))
+    .execute();
+};

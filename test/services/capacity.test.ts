@@ -1,0 +1,314 @@
+import { expect, test, vi } from "vitest";
+import {
+  addProjectCustomColumn,
+  deleteProjectCustomColumn,
+  rebuildJiraRows,
+  renameProjectCustomColumn,
+  saveProjectRowInputs,
+} from "../../src/services/capacity";
+import { loadSheet, saveSheetCells } from "../../src/services/sheet";
+import { refreshProjectSheet } from "../../src/services/refresh";
+import { capacityFixture } from "../helpers/capacity";
+import type { CapacityIssue } from "../../src/services/sprint";
+
+const issue = (
+  id: string,
+  accountId: string,
+  seconds: number | null,
+): CapacityIssue => ({
+  id,
+  assignee: {
+    accountId,
+    name: accountId,
+  },
+  originalEstimateSeconds: seconds,
+});
+
+const input = (rowKey = "assignee:alice", value: number | null = 24) => ({
+  rowKey,
+  columnKey: "available_hours",
+  value,
+});
+
+const populate = async (repo: ReturnType<typeof capacityFixture>["repo"]) =>
+  rebuildJiraRows("10000", "s1", repo, async () => [
+    issue("1", "alice", 3600),
+    issue("2", "bob", 7200),
+  ]);
+
+test("slices 2/4: stored rows reopen without Jira/cells; blank availability and type/project guards", async () => {
+  const { repo } = capacityFixture();
+  await populate(repo);
+  const loaded = await loadSheet("10000", repo, "s1", repo);
+  expect(loaded.cells).toEqual([]);
+  expect(loaded.config).toEqual({ sprintId: 42 });
+  expect(loaded.rows).toHaveLength(2);
+  expect(loaded.rows?.[0].inputs).toEqual({});
+  await expect(saveSheetCells("10000", null, "s1", [], repo)).rejects.toThrow(
+    "row inputs",
+  );
+  await expect(loadSheet("other", repo, "s1", repo)).rejects.toThrow(
+    "Sheet not found",
+  );
+});
+
+test("slice 5: save, reload, clear, zero and validation of changed inputs", async () => {
+  const { repo, inputs, sheet } = capacityFixture();
+  await populate(repo);
+  expect(
+    await saveProjectRowInputs("10000", "user", "s1", [input()], repo),
+  ).toEqual({ saved: 1 });
+  expect((await loadSheet("10000", repo, "s1", repo)).rows?.[0].inputs).toEqual(
+    { available_hours: 24 },
+  );
+  const changedAt = sheet.jiraChangedAt;
+  await saveProjectRowInputs(
+    "10000",
+    "user",
+    "s1",
+    [input("assignee:alice", 0)],
+    repo,
+  );
+  expect([...inputs.values()][0].value).toBe(0);
+  for (const invalid of [
+    input("missing"),
+    input("assignee:alice", -1),
+    {
+      ...input(),
+      columnKey: "allocatedHours",
+    },
+  ]) {
+    await expect(
+      saveProjectRowInputs("10000", "user", "s1", [invalid], repo),
+    ).rejects.toThrow();
+  }
+  await saveProjectRowInputs(
+    "10000",
+    "user",
+    "s1",
+    [input("assignee:alice", null)],
+    repo,
+  );
+  expect(inputs.size).toBe(0);
+  expect(sheet.jiraChangedAt).toBe(changedAt);
+});
+
+test("slice 5: validate the whole changed-input batch before writing any values", async () => {
+  const { repo, inputs } = capacityFixture();
+  await populate(repo);
+  await expect(
+    saveProjectRowInputs(
+      "10000",
+      null,
+      "s1",
+      [input(), input("missing")],
+      repo,
+    ),
+  ).rejects.toThrow();
+  expect(inputs.size).toBe(0);
+});
+
+test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol blank and is repeatable", async () => {
+  const { repo, sheet } = capacityFixture();
+  await populate(repo);
+  await saveProjectRowInputs(
+    "10000",
+    null,
+    "s1",
+    [input(), input("assignee:bob", 20)],
+    repo,
+  );
+  const searchIssues = async () => [
+    issue("1", "alice", 7200),
+    issue("3", "alice", null),
+    issue("2", "carol", 3600),
+  ];
+  const response = await refreshProjectSheet(
+    "10000",
+    "s1",
+    repo,
+    async () => 0,
+    undefined,
+    {
+      repo,
+      searchIssues,
+    },
+  );
+  expect(response.template).toEqual({
+    rowCount: 2,
+    changed: true,
+  });
+  const loaded = await loadSheet("10000", repo, "s1", repo);
+  expect(loaded.rows).toEqual([
+    {
+      rowKey: "assignee:alice",
+      jiraValues: {
+        name: "alice",
+        allocatedHours: 2,
+        hasMissingEstimates: true,
+      },
+      inputs: { available_hours: 24 },
+    },
+    {
+      rowKey: "assignee:carol",
+      jiraValues: {
+        name: "carol",
+        allocatedHours: 1,
+        hasMissingEstimates: false,
+      },
+      inputs: {},
+    },
+  ]);
+  const changedAt = sheet.jiraChangedAt;
+  expect(await rebuildJiraRows("10000", "s1", repo, searchIssues)).toEqual({
+    rowCount: 2,
+    changed: false,
+  });
+  expect(sheet.jiraChangedAt).toBe(changedAt);
+  expect(sheet.lastSyncedAt).not.toBe(changedAt);
+  await populate(repo); // Bob returns, without his previous availability.
+  expect((await loadSheet("10000", repo, "s1", repo)).rows?.[1].inputs).toEqual(
+    {},
+  );
+});
+
+test("slice 6: failed search writes nothing; interrupted SQL retains pending change for retry", async () => {
+  const { repo, sheet, rows } = capacityFixture();
+  await populate(repo);
+  const previous = structuredClone([...rows]);
+  const lastSyncedAt = sheet.lastSyncedAt;
+  await expect(
+    rebuildJiraRows("10000", "s1", repo, async () => {
+      throw new Error("page failed");
+    }),
+  ).rejects.toThrow("page failed");
+  expect([...rows]).toEqual(previous);
+  expect(sheet.lastSyncedAt).toBe(lastSyncedAt);
+  const cleanup = vi
+    .spyOn(repo, "deleteStaleJiraRows")
+    .mockRejectedValueOnce(new Error("SQL failed"));
+  const search = async () => [
+    issue("1", "alice", 10800),
+    issue("2", "bob", 7200),
+  ];
+  await expect(rebuildJiraRows("10000", "s1", repo, search)).rejects.toThrow(
+    "SQL failed",
+  );
+  expect(sheet.lastSyncedAt).toBe(lastSyncedAt);
+  cleanup.mockRestore();
+  await rebuildJiraRows("10000", "s1", repo, search);
+  expect(sheet.jiraChangedAt).not.toBe(lastSyncedAt);
+});
+
+test("slice 6: an empty complete search removes all assignees and inputs", async () => {
+  const { repo, rows, inputs } = capacityFixture();
+  await populate(repo);
+  await saveProjectRowInputs("10000", null, "s1", [input()], repo);
+  expect(await rebuildJiraRows("10000", "s1", repo, async () => [])).toEqual({
+    rowCount: 0,
+    changed: true,
+  });
+  expect(rows.size).toBe(0);
+  expect(inputs.size).toBe(0);
+});
+
+test("slices 7/8: stable custom IDs preserve values on rename; delete cleans values and retries", async () => {
+  const { repo, sheet, inputs } = capacityFixture();
+  await populate(repo);
+  const { customColumns } = await addProjectCustomColumn(
+    "10000",
+    "s1",
+    "Notes",
+    repo,
+  );
+  const columnKey = customColumns[0].id;
+  await saveProjectRowInputs(
+    "10000",
+    null,
+    "s1",
+    [
+      {
+        rowKey: "assignee:alice",
+        columnKey,
+        value: "Away Friday",
+      },
+      input(),
+    ],
+    repo,
+  );
+  expect(
+    (
+      await renameProjectCustomColumn(
+        "10000",
+        "s1",
+        columnKey,
+        "Planning notes",
+        repo,
+      )
+    ).customColumns,
+  ).toEqual([
+    {
+      id: columnKey,
+      name: "Planning notes",
+    },
+  ]);
+  expect(
+    (await loadSheet("10000", repo, "s1", repo)).rows?.[0].inputs[columnKey],
+  ).toBe("Away Friday");
+  expect(sheet.config).toMatchObject({ sprintId: 42 });
+  vi.spyOn(repo, "deleteColumnInputs").mockRejectedValueOnce(
+    new Error("SQL failed"),
+  );
+  await expect(
+    deleteProjectCustomColumn("10000", "s1", columnKey, repo),
+  ).rejects.toThrow("SQL failed");
+  expect((await loadSheet("10000", repo, "s1", repo)).rows?.[0].inputs).toEqual(
+    { available_hours: 24 },
+  );
+  await deleteProjectCustomColumn("10000", "s1", columnKey, repo);
+  expect([...inputs.values()]).toEqual([input()]);
+  await deleteProjectCustomColumn("10000", "s1", columnKey, repo);
+  await expect(
+    saveProjectRowInputs(
+      "10000",
+      null,
+      "s1",
+      [
+        {
+          rowKey: "assignee:alice",
+          columnKey,
+          value: "stale",
+        },
+      ],
+      repo,
+    ),
+  ).rejects.toThrow();
+});
+
+test("all mutations reject another project or sheet type; overlapping operations cannot interleave", async () => {
+  const { repo, sheet } = capacityFixture();
+  await expect(
+    addProjectCustomColumn("other", "s1", "Notes", repo),
+  ).rejects.toThrow("Sheet not found");
+  let finish!: (issues: CapacityIssue[]) => void;
+  let started!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const refresh = rebuildJiraRows("10000", "s1", repo, () => {
+    started();
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  await ready;
+  await expect(
+    addProjectCustomColumn("10000", "s1", "Notes", repo),
+  ).rejects.toThrow("busy");
+  finish([]);
+  await refresh;
+  sheet.type = "blank";
+  await expect(
+    addProjectCustomColumn("10000", "s1", "Notes", repo),
+  ).rejects.toThrow("Sprint Capacity");
+});
