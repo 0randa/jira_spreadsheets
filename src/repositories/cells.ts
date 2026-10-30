@@ -1,6 +1,11 @@
 import { sql } from "@forge/sql";
 import type { CellFormat } from "../../shared/api";
-import type { CellPosition, CellRow, CellWrite } from "../services/sheet";
+import type {
+  CellPosition,
+  CellRow,
+  CellWrite,
+  ResultSave,
+} from "../services/sheet";
 
 // keeps each statement's parameter list a sensible size
 const CHUNK_SIZE = 500;
@@ -207,6 +212,41 @@ export const deleteColumns = async (
     .bindParams(count, sheetId, endCol)
     .execute();
   await sql.prepare(UNPARK).bindParams(sheetId).execute();
+};
+
+/**
+ * Saves refreshed jql results, one cell at a time.
+ * a cell whose query changed since the refresh started is skipped,
+ * and updated_at stays put since a refresh isn't an edit
+ *
+ * @param sheetId the sheet's uuid
+ * @param saves the ok results, each with the query text it ran
+ */
+export const saveResults = async (
+  sheetId: string,
+  saves: ResultSave[],
+): Promise<void> => {
+  for (const save of saves) {
+    await sql
+      .prepare(
+        `UPDATE cells
+         SET cached_result = ?,
+             jql_last_synced_at = CURRENT_TIMESTAMP(3),
+             jql_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jql_changed_at),
+             updated_at = updated_at
+         WHERE sheet_id = ? AND row_idx = ? AND col_idx = ?
+           AND kind = 'jql' AND value = ?`,
+      )
+      .bindParams(
+        String(save.result),
+        save.changed ? 1 : 0,
+        sheetId,
+        save.rowIdx,
+        save.colIdx,
+        save.value,
+      )
+      .execute();
+  }
 };
 
 /**

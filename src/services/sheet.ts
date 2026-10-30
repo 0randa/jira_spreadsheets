@@ -86,6 +86,16 @@ export type CellWrite = {
 
 export type CellPosition = { rowIdx: number; colIdx: number };
 
+// one refreshed jql result to save. value is the query text it ran,
+// so a query changed since then doesn't get the old result
+export type ResultSave = {
+  rowIdx: number;
+  colIdx: number;
+  value: string;
+  result: number;
+  changed: boolean;
+};
+
 export type SheetRepo = {
   findSheet: (sheetId: string) => Promise<SheetRow | null>;
   listSheets: (projectId: string) => Promise<SheetRow[]>;
@@ -117,6 +127,7 @@ export type SheetRepo = {
     startCol: number,
     count: number,
   ) => Promise<void>;
+  saveResults: (sheetId: string, saves: ResultSave[]) => Promise<void>;
 };
 
 const CREATE_RETRIES = 5;
