@@ -1,11 +1,17 @@
 import type {
+  CreateSheetResponse,
   CustomColumn,
   CustomColumnsResponse,
   RowInput,
   SaveRowInputsResponse,
   SprintCapacityConfig,
 } from "../../shared/api";
-import type { SheetRow } from "./sheet";
+import {
+  addSheet,
+  parseSheetConfig,
+  type SheetRepo,
+  type SheetRow,
+} from "./sheet";
 import {
   fetchSprintCapacityRows,
   type CapacityIssue,
@@ -101,59 +107,125 @@ const mutateCapacity = async <T>(
   }
 };
 
-/** Shared entry point for initial population, manual Refresh and a future trigger. */
+export type RebuildResult = {
+  rowCount: number;
+  changed: boolean;
+};
 
+/**
+ * Swaps the stored Jira rows for freshly fetched ones.
+ * only writes when something changed,
+ * the caller already holds the lease
+ *
+ * @param sheetId the capacity sheet
+ * @param rows the rows from Jira, every page already fetched
+ * @param lease the lease the writes are fenced by
+ * @param repo where the rows live
+ * @returns how many rows there are and whether any changed
+ * @throws if the lease expired or a write fails
+ */
+const writeJiraRows = async (
+  sheetId: string,
+  rows: CapacityRow[],
+  lease: CapacityLease,
+  repo: CapacityRepo,
+): Promise<RebuildResult> => {
+  const previous = await repo.listJiraRows(sheetId);
+  const before = new Map(previous.map((row) => [row.rowKey, row.jiraValues]));
+  const changed =
+    previous.length !== rows.length ||
+    rows.some((row) => {
+      const old = before.get(row.rowKey);
+      return (
+        !old ||
+        old.name !== row.jiraValues.name ||
+        old.allocatedHours !== row.jiraValues.allocatedHours ||
+        old.hasMissingEstimates !== row.jiraValues.hasMissingEstimates
+      );
+    });
+  // the pending flag keeps the change notice if SQL fails part way through
+  if (changed) {
+    await repo.markCapacityPending(lease);
+    await repo.upsertJiraRows(lease, rows);
+    await repo.deleteStaleJiraRows(
+      lease,
+      rows.map((row) => row.rowKey),
+    );
+  }
+  await repo.completeCapacityRefresh(lease);
+  return {
+    rowCount: rows.length,
+    changed,
+  };
+};
+
+/**
+ * Refetches the sprint from Jira and updates the stored rows.
+ * used by manual Refresh, and later by a trigger
+ *
+ * @param projectId the project from Forge context
+ * @param sheetId the capacity sheet
+ * @param repo where the sheet and rows live
+ * @param searchIssues runs the sprint JQL in Jira
+ * @returns how many rows there are and whether any changed
+ * @throws if it isn't this project's capacity sheet, it's busy,
+ * or Jira or SQL fails
+ */
 export const rebuildJiraRows = async (
   projectId: string,
   sheetId: string,
   repo: CapacityRepo,
   searchIssues: (jql: string) => Promise<CapacityIssue[]>,
-): Promise<{
-  rowCount: number;
-  changed: boolean;
-}> => {
+): Promise<RebuildResult> => {
   return mutateCapacity(
     projectId,
     sheetId,
     repo,
     async (_sheet, config, lease) => {
+      // every Jira page succeeds before the first write
       const rows = await fetchSprintCapacityRows(
         projectId,
         config.sprintId,
         searchIssues,
       );
-      const previous = await repo.listJiraRows(sheetId);
-      const before = new Map(
-        previous.map((row) => [row.rowKey, row.jiraValues]),
-      );
-      const changed =
-        previous.length !== rows.length ||
-        rows.some((row) => {
-          const old = before.get(row.rowKey);
-          return (
-            !old ||
-            old.name !== row.jiraValues.name ||
-            old.allocatedHours !== row.jiraValues.allocatedHours ||
-            old.hasMissingEstimates !== row.jiraValues.hasMissingEstimates
-          );
-        });
-      // All Jira pages have succeeded before the first write. A durable pending flag
-      // preserves change notification if SQL fails after only some rows were updated.
-      if (changed) {
-        await repo.markCapacityPending(lease);
-        await repo.upsertJiraRows(lease, rows);
-        await repo.deleteStaleJiraRows(
-          lease,
-          rows.map((row) => row.rowKey),
-        );
-      }
-      await repo.completeCapacityRefresh(lease);
-      return {
-        rowCount: rows.length,
-        changed,
-      };
+      return writeJiraRows(sheetId, rows, lease, repo);
     },
   );
+};
+
+/**
+ * Creates a Sprint Capacity sheet with its rows already filled.
+ * Jira goes first, so a bad sprint or a consent prompt creates nothing,
+ * if SQL fails after the insert the empty sheet stays and Refresh fills it
+ *
+ * @param projectId the project from Forge context
+ * @param config the sheet config from the payload, checked here
+ * @param repo where the sheet and rows live
+ * @param searchIssues runs the sprint JQL in Jira
+ * @returns the new tab
+ * @throws if the config is invalid, or Jira or SQL fails
+ */
+export const addCapacitySheet = async (
+  projectId: string,
+  config: unknown,
+  repo: CapacityRepo & SheetRepo,
+  searchIssues: (jql: string) => Promise<CapacityIssue[]>,
+): Promise<CreateSheetResponse> => {
+  const parsed = parseSheetConfig("sprint_capacity", config);
+  if (!parsed || !("sprintId" in parsed)) {
+    throw new Error("Missing sprint configuration.");
+  }
+  const rows = await fetchSprintCapacityRows(
+    projectId,
+    parsed.sprintId,
+    searchIssues,
+  );
+  const created = await addSheet(projectId, "sprint_capacity", repo, config);
+  const sheetId = created.sheet.id;
+  await mutateCapacity(projectId, sheetId, repo, (_sheet, _config, lease) =>
+    writeJiraRows(sheetId, rows, lease, repo),
+  );
+  return created;
 };
 
 /** Save only requested inputs. Null clears a value; zero hours is an explicit value. */

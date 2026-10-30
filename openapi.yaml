@@ -243,8 +243,10 @@ paths:
         The backend picks the name, "Sheet N", where N keeps counting up
         per project and is never reused, even after a delete. Tab names are
         unique within a project. Jira-backed sheets require configuration, stored
-        in `sheets.config_json`. Creation stores metadata/settings only; Jira row
-        generation and CSV cell import are separate workflows.
+        in `sheets.config_json`. A `sprint_capacity` sheet fetches its sprint
+        from Jira before it is created and stores the assignee rows, so a Jira
+        error (including a consent prompt) creates no sheet. Other types store
+        metadata/settings only; CSV cell import is a separate workflow.
       requestBody:
         required: true
         content:
