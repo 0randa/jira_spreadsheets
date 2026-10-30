@@ -1,0 +1,103 @@
+import { expect, test, vi } from "vitest";
+import {
+  aggregateCapacityByAssignee,
+  fetchSprintCapacityRows,
+  listProjectSprints,
+  type CapacityIssue,
+} from "../../src/services/sprint";
+
+export const issue = (
+  id: string,
+  accountId: string | null,
+  seconds: number | null,
+): CapacityIssue => {
+  return {
+    id,
+    assignee:
+      accountId === null
+        ? null
+        : {
+            accountId,
+            name: accountId,
+          },
+    originalEstimateSeconds: seconds,
+  };
+};
+
+test("slice 1: collect boards and deduplicate sprint IDs, not names", async () => {
+  const sprint = {
+    id: 42,
+    name: "Sprint",
+    state: "active" as const,
+  };
+  const tools = {
+    listProjectBoards: vi.fn(async () => [{ id: 1 }, { id: 2 }]),
+    listBoardSprints: vi.fn(async (id: number) =>
+      id === 1
+        ? [sprint]
+        : [
+            sprint,
+            {
+              ...sprint,
+              id: 43,
+            },
+          ],
+    ),
+  };
+  expect(await listProjectSprints("10000", tools)).toEqual([
+    sprint,
+    {
+      ...sprint,
+      id: 43,
+    },
+  ]);
+  expect(tools.listProjectBoards).toHaveBeenCalledWith("10000");
+  tools.listProjectBoards.mockResolvedValueOnce([]);
+  expect(await listProjectSprints("10000", tools)).toEqual([]);
+});
+
+test("slice 3: aggregate by account, flag missing estimates, skip unassigned and deduplicate issues", () => {
+  const rows = aggregateCapacityByAssignee([
+    issue("1", "alice", 3600),
+    issue("2", "alice", 7200),
+    issue("3", "alice", null),
+    issue("4", "bob", 0),
+    issue("5", null, 10000),
+    issue("1", "alice", 3600),
+  ]);
+  expect(rows).toEqual([
+    {
+      rowKey: "assignee:alice",
+      jiraValues: {
+        name: "alice",
+        allocatedHours: 3,
+        hasMissingEstimates: true,
+      },
+    },
+    {
+      rowKey: "assignee:bob",
+      jiraValues: {
+        name: "bob",
+        allocatedHours: 0,
+        hasMissingEstimates: false,
+      },
+    },
+  ]);
+  expect(aggregateCapacityByAssignee([])).toEqual([]);
+});
+
+test("slice 3: search is scoped to the project and selected sprint; failures propagate", async () => {
+  const search = vi.fn(async () => [issue("1", "alice", 5400)]);
+  expect(
+    (await fetchSprintCapacityRows("10000", 42, search))[0].jiraValues
+      .allocatedHours,
+  ).toBe(1.5);
+  expect(search).toHaveBeenCalledWith("project = 10000 AND (sprint = 42)");
+  await expect(fetchSprintCapacityRows("10000", -1, search)).rejects.toThrow(
+    "Invalid sprint",
+  );
+  search.mockRejectedValueOnce(new Error("Jira failed"));
+  await expect(fetchSprintCapacityRows("10000", 42, search)).rejects.toThrow(
+    "Jira failed",
+  );
+});

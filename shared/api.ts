@@ -121,6 +121,57 @@ export type SheetType = "blank" | "from_jira" | "sprint_capacity" | "import_csv"
 
 export type SprintCapacityConfig = {
   sprintId: number;
+  customColumns?: CustomColumn[];
+};
+
+export type CustomColumn = {
+  id: string;
+  name: string;
+};
+
+export type RowInputValue = string | number | null;
+
+export type RowInput = {
+  rowKey: string;
+  columnKey: string;
+  value: RowInputValue;
+};
+
+export type SprintCapacityRow = {
+  rowKey: string;
+  jiraValues: {
+    name: string;
+    allocatedHours: number;
+    hasMissingEstimates: boolean;
+  };
+  inputs: Record<string, RowInputValue>;
+};
+
+export type SaveRowInputsRequest = {
+  sheetId: string;
+  inputs: RowInput[];
+};
+
+export type SaveRowInputsResponse = {
+  saved: number;
+};
+
+export type AddCustomColumnRequest = {
+  sheetId: string;
+  name: string;
+};
+
+export type RenameCustomColumnRequest = AddCustomColumnRequest & {
+  columnKey: string;
+};
+
+export type DeleteCustomColumnRequest = {
+  sheetId: string;
+  columnKey: string;
+};
+
+export type CustomColumnsResponse = {
+  customColumns: CustomColumn[];
 };
 
 // jql "" means the whole project, which is what a new sheet starts with
@@ -168,6 +219,9 @@ export type GetSheetResponse = {
   sheet: SheetSummary;
   config?: SprintCapacityConfig | FromJiraConfig;
   cells: Cell[];
+  rows?: SprintCapacityRow[];
+  lastSyncedAt?: string | null;
+  jiraChangedAt?: string | null;
 };
 
 // invoke("saveCells", payload)
@@ -220,7 +274,13 @@ export type RefreshResult =
 // invoke("refreshSheet", payload), reruns that tab's jql cells
 export type RefreshSheetRequest = { sheetId: string };
 
-export type RefreshSheetResponse = { results: RefreshResult[] };
+export type RefreshSheetResponse = {
+  results: RefreshResult[];
+  template?: {
+    rowCount: number;
+    changed: boolean;
+  };
+};
 
 // ---- filter options (src/resolvers/filter.ts) ----
 
@@ -253,4 +313,15 @@ export type GetFilterOptionsRequest = {
 
 export type GetFilterOptionsResponse = {
   options: FilterOption[];
+};
+
+// ---- sprint options (src/resolvers/sprint.ts) ----
+export type SprintOption = {
+  id: number;
+  name: string;
+  state: "future" | "active" | "closed";
+};
+
+export type ListSprintsResponse = {
+  sprints: SprintOption[];
 };
