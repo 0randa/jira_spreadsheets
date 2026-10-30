@@ -1148,6 +1148,12 @@ components:
               enum: [jql]
             value:
               $ref: "#/components/schemas/JqlValue"
+            result:
+              type: number
+              description: >
+                The runQuery value for this query, saved as the cell's shared
+                result. Must be finite. Left out, the cell saves with no result
+              example: 53
 
     EmptyInput:
       allOf:
