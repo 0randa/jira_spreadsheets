@@ -48,6 +48,7 @@ export const aggregateCapacityByAssignee = (
   const uniqueIssues = new Map(issues.map((issue) => [issue.id, issue]));
 
   for (const issue of uniqueIssues.values()) {
+    // rows are per assignee (WORKBOOK_BEHAVIOUR 2.4.2), so unassigned work is skipped
     if (!issue.assignee) {
       continue;
     }

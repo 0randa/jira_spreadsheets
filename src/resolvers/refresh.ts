@@ -1,6 +1,6 @@
 import type { Request } from "@forge/resolver";
 import type { RefreshSheetResponse } from "../../shared/api";
-import { countIssues, needsConsent, searchCapacityIssues, metricJira } from "../clients/jira";
+import { metricJira, needsConsent, searchCapacityIssues } from "../clients/jira";
 import * as jiraRows from "../repositories/jiraRows";
 import * as cells from "../repositories/cells";
 import { ensureMigrated } from "../repositories/migrations";
