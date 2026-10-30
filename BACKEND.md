@@ -107,7 +107,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
-| `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query. Count only for now |
+| `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
 | `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells for one worksheet |
@@ -122,15 +122,13 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 
 **Current implemented contract:**
 - `createSheet` accepts `blank`, `import_csv`, `sprint_capacity` and `from_jira`.
-- Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer). From Jira requires `config: { jql, editorMode? }`, with nonblank JQL and editor mode defaulting to `basic`.
+- Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer). From Jira omits `config`; the backend saves `{ jql: "", editorMode: "basic" }`, where `""` means the whole project (Schema §Q.2).
 - Settings are validated before sheet number allocation, serialized to `sheets.config_json`, and decoded on repository reads. `getSheet` returns optional top-level `config`; tab summaries stay unchanged. Invalid stored JSON/settings fail explicitly; SQL NULL remains readable for existing sheets.
 - Creation stores metadata/settings only. Sprint listing, Jira row generation and CSV import processing remain separate features. From Jira JQL validation here checks shape, not Jira syntax or project scoping.
-- `runQuery({ metric: "count", jql })` is a selected-cell aggregate operation used by Blank Grid.
+- `runQuery({ metric, jql })` is a selected-cell aggregate operation used by Blank Grid. `metric` is `count`, `storyPoints` or `timeSpent`.
 
 **Typed in `shared/api.ts` but not implemented yet** (see `docs/design/backend-spec.md`; `TODO(#n)` comments in `src/` mark where each lands):
-- `JqlCellValue.editorMode` is optional and `saveCells` drops it. It must be saved, and older cells defaulted to `"basic"`, before it becomes required (#9, spec §2).
-- `metric` allows `storyPoints` and `timeSpent`, but `runQuery` and `saveCells` reject anything except `count` (#2, spec §3).
-- `CellInput` allows `formula` and formatting fields, but `saveCells` rejects formula and ignores formatting (#9, spec §2).
+- `JqlCellValue.editorMode` is optional. `saveCells` saves it (missing means `"basic"`) and `getSheet` returns older cells as `"basic"`; making it required is a later contract change (#9, spec §2).
 - `RefreshResult.count` holds the cell's value for any metric. Renaming it to `value` needs a matching frontend change.
 
 **Target contracts as worksheet types are implemented:**
@@ -198,7 +196,9 @@ Important Forge SQL / MySQL-compatible behaviours:
 - `value_type` exists to preserve scalar meaning such as numeric `123` versus text `"00123"`.
 - `cells.cached_result` is stored as text. Numeric Jira aggregates must be converted back to numbers before formula evaluation.
 - Display units such as hours belong in presentation, not inside the machine-readable cached numeric value.
-- `font_color VARCHAR(9)` can store values such as `#RRGGBB` or `#RRGGBBAA`; validate supported values before writing.
+- `font_color VARCHAR(9)` can store values such as `#RRGGBB` or `#RRGGBBAA`; validate supported values before writing. `fill_color` follows the same rule.
+- `v3_009`–`v3_012` add `is_strikethrough`, `fill_color`, `h_align` (`left`/`center`/`right`, NULL = grid default) and `font_family` (up to 64 letters, digits, spaces and `-`) to `cells`. A cleared cell keeps its row while any of the nine format columns is set.
+- `v3_013` adds `borders VARCHAR(256)` to `cells`: JSON text of the sides that have a border, `{ top?, right?, bottom?, left? }`, each `{ color: "#RRGGBB", style }`, saved in that side order. NULL means no borders. A save always replaces the whole set.
 - `created_at` / `updated_at` are database-managed row timestamps. They are not equivalent to Jira change timestamps.
 
 ### 3.5 Migrations
@@ -259,7 +259,7 @@ CREATE TABLE notes (...);
 DROP TABLE IF EXISTS notes;
 ```
 
-After `v3_008`, the next migration should use the `v3_009_...` sequence.
+After `v3_013`, the next migration should use the `v3_014_...` sequence.
 
 A trigger is **not required** for migrations in the current architecture. A future trigger could run migrations independently of user activity, but the current lazy approach is sufficient for this project.
 

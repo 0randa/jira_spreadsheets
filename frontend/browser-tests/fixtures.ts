@@ -17,9 +17,12 @@ export const test = base.extend({
 export const cell = (page: Page, row = 0, col = 0) =>
   page.locator('.ht_master tbody tr').nth(row).locator('td').nth(col)
 
+// a style-only input has no content, so it saves as an empty cell
 export const savedCell = (input: CellInput): Cell => ({
-  ...input, sheetId: 's1', isBold: false, isItalic: false, fontSize: null,
-  fontColor: null, updatedBy: null, updatedAt: '',
+  ...(input.kind === undefined ? { ...input, kind: 'empty' as const, value: null } : input),
+  sheetId: 's1', isBold: false, isItalic: false, fontSize: null,
+  fontColor: null, isStrikethrough: false, fillColor: null, hAlign: null,
+  fontFamily: null, borders: null, updatedBy: null, updatedAt: '',
 })
 
 export async function backend(page: Page, initial: CellInput[] = []) {

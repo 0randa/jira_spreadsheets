@@ -9,7 +9,8 @@ import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react'
 import type { CellState } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
 import { COL_COUNT, ROW_COUNT } from './types'
-import type { CellPosition, SpreadsheetGridHandle } from './types'
+import { cellKey } from './types'
+import type { CellFormatting, CellPosition, SpreadsheetGridHandle } from './types'
 
 // Grid styles: preserve base CSS → theme CSS → local overrides
 import 'handsontable/styles/handsontable.min.css'
@@ -20,6 +21,7 @@ registerAllModules()
 
 type Props = {
   cells?: CellState | null
+  cellFormatting: ReadonlyMap<string, CellFormatting>
   data: string[][]
   selectedCell: CellPosition | null
   onSelection: (position: CellPosition) => void
@@ -27,7 +29,7 @@ type Props = {
 }
 
 export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
-  function SpreadsheetGrid({ cells, data, selectedCell, onSelection, onChange }, ref) {
+  function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
 
     useEffect(() => {
@@ -52,12 +54,17 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hotRef.current?.hotInstance),
       commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
+      getData: () => hotRef.current?.hotInstance?.getData() ?? [],
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const hot = hotRef.current?.hotInstance
         if (!hot) throw new Error('Spreadsheet is not ready.')
         hot.setDataAtCell(rowIdx, colIdx, value, source)
       },
     }), [])
+
+    useEffect(() => {
+      hotRef.current?.hotInstance?.render()
+    }, [cellFormatting])
 
     return (
       <HotTable
@@ -74,11 +81,16 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         height="100%"
         colWidths="120px"
         licenseKey="non-commercial-and-evaluation"
-        cells={(row, col) => ({
-          className: selectedCell?.rowIdx === row && selectedCell?.colIdx === col
-            ? 'query-target-cell'
-            : '',
-        })}
+        cells={(row, col) => {
+          const formatting = cellFormatting.get(cellKey(row, col))
+          const classes = [
+            selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
+            formatting?.isBold && 'cell-bold',
+            formatting?.isItalic && 'cell-italic',
+          ].filter(Boolean)
+
+          return { className: classes.join(' ') }
+        }}
         beforeUndoStackChange={(_actions, source) => {
           if (cells && source && managedHistorySources.has(source)) return false
         }}

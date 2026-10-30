@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 // Local filter logic and types: count active criteria and type query callbacks
 import { countActiveFields } from './fields'
+import { METRIC_REQUIRED } from './types'
 import type { FilterProps, JqlEditorProps, QueryTab } from './types'
 
 // Local UI component: Basic and raw JQL query controls
@@ -11,6 +12,9 @@ import { QueryBuilder } from './QueryBuilder'
 
 // Local styles: filter trigger, popup, and footer
 import styles from './QueryBuilder.module.css'
+
+import FilterButton from '@atlaskit/button/filter-button';
+import { FilterIconExp } from '../workbook/icons'
 
 type Props = FilterProps & JqlEditorProps & {
   isApplying: boolean
@@ -27,12 +31,20 @@ export const CellQueryDialog = ({
 }: Props) => {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<QueryTab>('basic')
+  // shown after a Save attempt without a metric; disappears once one is picked
+  const [triedSave, setTriedSave] = useState(false)
+  const metricError = triedSave && !value.metric ? METRIC_REQUIRED : undefined
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const dialogId = useId()
   const close = () => {
     setIsOpen(false)
+    setTriedSave(false)
     triggerRef.current?.focus({ preventScroll: true })
+  }
+  const save = () => {
+    if (!value.metric) { setTriedSave(true); return }
+    onApply()
   }
   const count = countActiveFields(value)
 
@@ -65,25 +77,23 @@ export const CellQueryDialog = ({
 
   return (
     <div className={styles.filterRoot} ref={rootRef}>
-      <Button
-        ref={triggerRef}
-        appearance="subtle"
-        aria-expanded={isOpen}
-        aria-haspopup="dialog"
-        aria-controls={isOpen ? dialogId : undefined}
-        isSelected={isOpen || count > 0}
+      <FilterButton 
+        iconBefore={FilterIconExp} 
+        trailingMetric={count}
+        isSelected={isOpen}
         onClick={() => {
           if (!isOpen) setTab('basic')
+          setTriedSave(false)
           setIsOpen(!isOpen)
         }}
       >
         Filter
-        {count > 0 && <span className={styles.filterCount}>{count}</span>}
-      </Button>
+      </FilterButton>
 
       {isOpen && (
         <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>
-          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} tab={tab} onTabChange={setTab} />
+          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} tab={tab} onTabChange={setTab}
+            metricError={metricError} />
           <div className={styles.filterFooter}>
             <Button
               appearance='subtle'
@@ -95,7 +105,7 @@ export const CellQueryDialog = ({
               <Button
                 appearance='primary'
                 isDisabled={isApplying}
-                onClick={onApply}
+                onClick={save}
               >
                 {isApplying ? 'Saving...' : 'Save'}
               </Button>

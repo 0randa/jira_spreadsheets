@@ -1,3 +1,11 @@
 .spreadsheet-grid .query-target-cell {
-  box-shadow: inset 0 0 0 1px #7c5cfc !important;
+  box-shadow: inset 0 0 0 1px #1642e6 !important;
+}
+
+.spreadsheet-grid .cell-bold {
+  font-weight: bold !important;
+}
+
+.spreadsheet-grid .cell-italic {
+  font-style: italic !important;
 }

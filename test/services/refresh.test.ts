@@ -4,7 +4,8 @@ import type { Request } from '@forge/resolver';
 import { refreshCells, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
 import { readSheetId } from '../../src/utils/payload';
 import type { CellRow, SheetRepo } from '../../src/services/sheet';
-import type { Cell } from '../../shared/api';
+import type { Cell, Metric } from '../../shared/api';
+import type { MetricJira } from '../../src/services/query';
 import { refreshSheet } from '../../src/resolvers/refresh';
 
 const counts: Record<string, number> = { 'status = Done': 7, 'assignee = currentUser()': 3 };
@@ -97,23 +98,38 @@ const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
     touchSheet: async () => {},
     listCells: async () => rows.map((row) => ({
         rowIdx: 0, colIdx: 0, kind: 'manual', value: '', isBold: false, isItalic: false,
-        fontSize: null, fontColor: null, updatedBy: null, updatedAt: '',
+        fontSize: null, fontColor: null, isStrikethrough: false, fillColor: null,
+        hAlign: null, fontFamily: null, borders: null, updatedBy: null, updatedAt: '',
         ...row,
     })),
     upsertCells: async () => {},
-    deleteCells: async () => {},
+    clearCells: async () => {},
+    formatCells: async () => {},
 });
 
-const jqlRow = (rowIdx: number, colIdx: number, jql: string): Partial<CellRow> => ({
-    rowIdx, colIdx, kind: 'jql', value: JSON.stringify({ jql, metric: 'count' }),
+const jqlRow = (
+    rowIdx: number, colIdx: number, jql: string, metric: Metric = 'count',
+): Partial<CellRow> => ({
+    rowIdx, colIdx, kind: 'jql', value: JSON.stringify({ jql, metric }),
+});
+
+// a fake jira that answers counts, with one page per sum
+const fakeJira = (
+    countIssues: (jql: string) => Promise<number>,
+    overrides: Partial<MetricJira> = {},
+): MetricJira => ({
+    countIssues,
+    searchPage: async () => ({ values: [], nextPageToken: null }),
+    listFields: async () => [{ id: 'customfield_10016', name: 'Story Points' }],
+    ...overrides,
 });
 
 test('an empty saved Basic filter reloads and refreshes within the trusted project', async () => {
     const queries: string[] = [];
-    const response = await refreshProjectSheet('10000', 's1', repoWith([jqlRow(0, 0, '')]), async jql => {
+    const response = await refreshProjectSheet('10000', 's1', repoWith([jqlRow(0, 0, '')]), fakeJira(async jql => {
         queries.push(jql);
         return 12;
-    });
+    }));
     expect(queries).toEqual(['project = 10000']);
     expect(response.results).toEqual([{ cell: 'A1', ok: true, count: 12 }]);
 });
@@ -121,6 +137,7 @@ test('an empty saved Basic filter reloads and refreshes within the trusted proje
 test('toRefreshCells keeps only jql cells and names them A1-style', () => {
     const base = {
         sheetId: 's1', isBold: false, isItalic: false, fontSize: null, fontColor: null,
+        isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
         updatedBy: null, updatedAt: '',
     };
     const cells: Cell[] = [
@@ -130,8 +147,8 @@ test('toRefreshCells keeps only jql cells and names them A1-style', () => {
     ];
 
     assert.deepStrictEqual(toRefreshCells(cells), [
-        { ref: 'A1', jql: 'status = Done' },
-        { ref: 'C5', jql: 'priority = High' },
+        { ref: 'A1', jql: 'status = Done', metric: 'count' },
+        { ref: 'C5', jql: 'priority = High', metric: 'count' },
     ]);
 });
 
@@ -147,7 +164,7 @@ test('refreshProjectSheet counts the saved jql cells, locked to the project', as
         jqlRow(1, 0, 'assignee = currentUser()'),
     ]);
 
-    const { results } = await refreshProjectSheet('10000', 's1', repo, countIssues);
+    const { results } = await refreshProjectSheet('10000', 's1', repo, fakeJira(countIssues));
 
     assert.deepStrictEqual(results, [
         { cell: 'A1', ok: true, count: 7 },
@@ -162,7 +179,7 @@ test('refreshProjectSheet counts the saved jql cells, locked to the project', as
 test('refreshProjectSheet only refreshes this project\'s sheets', async () => {
     const repo = repoWith([jqlRow(0, 0, 'status = Done')]);
     await expect(
-        refreshProjectSheet('10000', 'other', repo, async () => 1),
+        refreshProjectSheet('10000', 'other', repo, fakeJira(async () => 1)),
     ).rejects.toThrow('Sheet not found.');
 });
 
@@ -174,7 +191,7 @@ test('readSheetId needs a sheetId', () => {
 
 test('refreshProjectSheet with no jql cells returns no results', async () => {
     const repo = repoWith([{ rowIdx: 0, colIdx: 0, kind: 'manual', value: '42' }]);
-    const { results } = await refreshProjectSheet('10000', 's1', repo, async () => 1);
+    const { results } = await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 1));
     assert.deepStrictEqual(results, []);
 });
 
@@ -184,7 +201,7 @@ test('a filter that breaks out of the project only fails that cell', async () =>
         jqlRow(1, 0, 'status = Done'),
     ]);
 
-    const { results } = await refreshProjectSheet('10000', 's1', repo, async () => 5);
+    const { results } = await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 5));
 
     assert.deepStrictEqual(results, [
         { cell: 'A1', ok: false, error: 'JQL filter has unbalanced parentheses or quotes.' },
@@ -205,4 +222,63 @@ test('errors marked rethrow fail the whole refresh instead of one cell', async (
             return 3;
         }, (err) => err === consent),
     ).rejects.toBe(consent);
+});
+
+test('each cell refreshes with its own metric', async () => {
+    const repo = repoWith([
+        jqlRow(0, 0, 'status = Done'),
+        jqlRow(1, 0, 'status = Done', 'storyPoints'),
+        jqlRow(2, 0, 'status = Done', 'timeSpent'),
+    ]);
+    const jira = fakeJira(async () => 4, {
+        searchPage: async (_jql, fieldId) => ({
+            values: fieldId === 'timespent' ? [3600, 1800] : [3, 5],
+            nextPageToken: null,
+        }),
+    });
+
+    const { results } = await refreshProjectSheet('10000', 's1', repo, jira);
+
+    assert.deepStrictEqual(results, [
+        { cell: 'A1', ok: true, count: 4 },
+        { cell: 'A2', ok: true, count: 8 },
+        { cell: 'A3', ok: true, count: 1.5 },
+    ]);
+});
+
+test('the story points field is looked up once per refresh', async () => {
+    let lookups = 0;
+    const jira = fakeJira(async () => 1, {
+        listFields: async () => {
+            lookups++;
+            return [{ id: 'customfield_10016', name: 'Story Points' }];
+        },
+    });
+
+    await refreshProjectSheet('10000', 's1', repoWith([
+        jqlRow(0, 0, 'status = Done', 'storyPoints'),
+        jqlRow(1, 0, 'status != Done', 'storyPoints'),
+    ]), jira);
+    assert.equal(lookups, 1);
+
+    // a sheet with no story points cells never looks it up
+    await refreshProjectSheet('10000', 's1', repoWith([
+        jqlRow(0, 0, 'status = Done', 'timeSpent'),
+    ]), jira);
+    assert.equal(lookups, 1);
+});
+
+test('no story points field only fails the story points cells', async () => {
+    const repo = repoWith([
+        jqlRow(0, 0, 'status = Done', 'storyPoints'),
+        jqlRow(1, 0, 'status = Done'),
+    ]);
+    const jira = fakeJira(async () => 2, { listFields: async () => [] });
+
+    const { results } = await refreshProjectSheet('10000', 's1', repo, jira);
+
+    assert.deepStrictEqual(results, [
+        { cell: 'A1', ok: false, error: 'This Jira site has no Story Points field.' },
+        { cell: 'A2', ok: true, count: 2 },
+    ]);
 });

@@ -256,7 +256,7 @@ paths:
                   properties:
                     type:
                       type: string
-                      enum: [blank, import_csv]
+                      enum: [blank, import_csv, from_jira]
                     config:
                       not: {}
                 - type: object
@@ -267,14 +267,6 @@ paths:
                       enum: [sprint_capacity]
                     config:
                       $ref: "#/components/schemas/SprintCapacityConfig"
-                - type: object
-                  required: [type, config]
-                  properties:
-                    type:
-                      type: string
-                      enum: [from_jira]
-                    config:
-                      $ref: "#/components/schemas/FromJiraConfig"
       responses:
         "200":
           description: The new tab
@@ -434,9 +426,10 @@ paths:
     post:
       tags: [Jira]
       operationId: runQuery
-      summary: Count issues matching a search, in this project
+      summary: Count, story points or time spent for a search, in this project
       description: |
-        `invoke("runQuery", { metric: "count", jql })`.
+        `invoke("runQuery", { metric, jql })`, where `metric` is `count`,
+        `storyPoints` or `timeSpent`.
 
         Send only the filter, e.g. `status = Done`. The backend locks it to
         the current project (`project = <id> AND (<filter>)`). Brackets and
@@ -446,6 +439,13 @@ paths:
         issues they can see. The first use may show Forge's "Allow access"
         prompt. If Jira rejects the JQL, its own error message is passed
         through.
+
+        `storyPoints` and `timeSpent` add the field up over every matching
+        issue, page by page. Empty fields count as 0. They fail with
+        `Too many issues to add up, narrow the filter.` past 5,000 issues,
+        and `storyPoints` fails with `This Jira site has no Story Points
+        field.` if the site has neither "Story Points" nor "Story point
+        estimate".
       requestBody:
         required: true
         content:
@@ -454,7 +454,7 @@ paths:
               $ref: "#/components/schemas/RunQueryRequest"
       responses:
         "200":
-          description: The count
+          description: The metric's value
           content:
             application/json:
               schema:
@@ -668,7 +668,6 @@ components:
         metric:
           type: string
           enum: [count, storyPoints, timeSpent]
-          description: Only `count` is accepted for now
         editorMode:
           type: string
           enum: [basic, raw]
@@ -686,6 +685,11 @@ components:
         - isItalic
         - fontSize
         - fontColor
+        - isStrikethrough
+        - fillColor
+        - hAlign
+        - fontFamily
+        - borders
         - updatedBy
         - updatedAt
       properties:
@@ -711,6 +715,23 @@ components:
           nullable: true
         fontColor:
           type: string
+          nullable: true
+        isStrikethrough:
+          type: boolean
+        fillColor:
+          type: string
+          nullable: true
+        hAlign:
+          type: string
+          enum: [left, center, right]
+          nullable: true
+          description: null is the grid default, text left and numbers right
+        fontFamily:
+          type: string
+          nullable: true
+        borders:
+          allOf:
+            - $ref: "#/components/schemas/CellBorders"
           nullable: true
         updatedBy:
           type: string
@@ -884,7 +905,9 @@ components:
       properties:
         jql:
           type: string
-          pattern: '\S'
+          description: |
+            The sheet's filter. `""` means the whole project, which is what a
+            new From Jira sheet starts with.
         editorMode:
           type: string
           enum: [basic, raw]
@@ -918,25 +941,24 @@ components:
           nullable: true
 
     CellInput:
-      description: One changed cell to save. Pick by `kind`.
+      description: |
+        One changed cell to save. Pick by `kind`, or leave out `kind` and
+        `value` to change only the formatting. An entry with a bad field is
+        rejected whole, content included.
       oneOf:
         - $ref: "#/components/schemas/ManualInput"
         - $ref: "#/components/schemas/FormulaInput"
         - $ref: "#/components/schemas/JqlInput"
         - $ref: "#/components/schemas/EmptyInput"
-      discriminator:
-        propertyName: kind
-        mapping:
-          manual: "#/components/schemas/ManualInput"
-          formula: "#/components/schemas/FormulaInput"
-          jql: "#/components/schemas/JqlInput"
-          empty: "#/components/schemas/EmptyInput"
+        - $ref: "#/components/schemas/StyleOnlyInput"
 
     CellFormat:
       type: object
       description: |
         Formatting a save can change. A field left out means "don't change
-        it". Not saved by the backend yet.
+        it", and `null` resets a size, colour, fill, alignment or font to the
+        grid default. Send the
+        final state (`isBold: true`), never a toggle.
       properties:
         isBold:
           type: boolean
@@ -944,10 +966,61 @@ components:
           type: boolean
         fontSize:
           type: integer
+          minimum: 8
+          maximum: 72
           nullable: true
         fontColor:
           type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
           nullable: true
+        isStrikethrough:
+          type: boolean
+        fillColor:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+          nullable: true
+        hAlign:
+          type: string
+          enum: [left, center, right]
+          nullable: true
+        fontFamily:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$"
+          maxLength: 64
+          nullable: true
+        borders:
+          description: >
+            The cell's whole border set, not one side. Null or an empty
+            object clears every side.
+          allOf:
+            - $ref: "#/components/schemas/CellBorders"
+          nullable: true
+
+    CellBorders:
+      type: object
+      description: A side left out has no border.
+      additionalProperties: false
+      properties:
+        top:
+          $ref: "#/components/schemas/BorderSide"
+        right:
+          $ref: "#/components/schemas/BorderSide"
+        bottom:
+          $ref: "#/components/schemas/BorderSide"
+        left:
+          $ref: "#/components/schemas/BorderSide"
+
+    BorderSide:
+      type: object
+      required: [color, style]
+      additionalProperties: false
+      properties:
+        color:
+          type: string
+          pattern: "^#[0-9a-fA-F]{6}$"
+        style:
+          type: string
+          enum: [thin, medium, thick, dashed, dotted, double]
 
     Position:
       type: object
@@ -978,7 +1051,6 @@ components:
               description: An empty string clears the cell
 
     FormulaInput:
-      description: Typed but not accepted by `saveCells` yet
       allOf:
         - $ref: "#/components/schemas/Position"
         - $ref: "#/components/schemas/CellFormat"
@@ -1020,7 +1092,18 @@ components:
               type: string
               nullable: true
               enum: [null]
-              description: Clears the cell (deletes its row)
+              description: |
+                Clears the cell. A formatted cell keeps its row and style as
+                `kind: empty`; an unformatted one loses its row.
+
+    StyleOnlyInput:
+      description: |
+        Changes only the formatting; `kind` and `value` stay as saved. On a
+        position with no saved cell it makes an empty formatted one. Needs
+        at least one formatting field.
+      allOf:
+        - $ref: "#/components/schemas/Position"
+        - $ref: "#/components/schemas/CellFormat"
 
     SaveCellsRequest:
       type: object
@@ -1044,7 +1127,7 @@ components:
         `Cell is outside the 200 × 26 sheet.`,
         `Manual cell value must be text.`, `Cell value is too long.`,
         `JQL is too long.`,
-        `Jira cell needs a JQL string and the Count metric.`,
+        `Jira cell needs a JQL string and a metric (count, storyPoints or timeSpent).`,
         `Cell kind "…" can't be saved.`
       properties:
         rowIdx:
@@ -1076,7 +1159,6 @@ components:
         metric:
           type: string
           enum: [count, storyPoints, timeSpent]
-          description: Only `count` is accepted for now
         jql:
           type: string
           description: The filter only. Don't add `project = …`.
@@ -1092,13 +1174,13 @@ components:
         value:
           type: number
           minimum: 0
-          description: Issues, story points, or hours
+          description: Issues, story points, or hours (`timeSpent` is in hours)
           example: 7
         approximate:
           type: boolean
           description: |
             True for `count`, since Jira's fast count isn't guaranteed exact.
-            Story point and time sums will be exact
+            False for story point and time sums, which are exact
 
     RefreshResult:
       type: object
@@ -1110,10 +1192,10 @@ components:
         ok:
           type: boolean
         count:
-          type: integer
+          type: number
           description: |
             Only when `ok` is true. The cell's metric value, whichever metric
-            it uses
+            it uses. Story points and hours can be fractional
           example: 7
         error:
           type: string

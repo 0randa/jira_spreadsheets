@@ -63,7 +63,7 @@ src/
 │   │   ├── WorkbookShell.tsx         # UI: active grid, chooser, tabs and session feedback
 │   │   ├── workbookState.ts          # STATE: saved tab list and retained worksheet sessions
 │   │   ├── useWorkbook.ts            # HOOK: subscribes to workbook state and owns its lifetime
-│   │   ├── WorkbookHeader.tsx        # UI: React page heading and existing Refresh action
+│   │   ├── WorkbookHeader.tsx        # UI: React page heading, Refresh action and CSV/PDF Export menu
 │   │   ├── WorkbookShell.module.css # STYLE: screen and status-message layout
 │   │   ├── WorksheetChooser.tsx      # UI: creation cards and availability state
 │   │   ├── WorksheetChooser.module.css
@@ -88,25 +88,28 @@ src/
 │   ├── toolbar/
 │   │   ├── SpreadsheetToolbar.tsx    # UI: controls and query slot
 │   │   └── SpreadsheetToolbar.module.css
-│   └── jira-query/
-│       ├── CellQueryDialog.tsx       # UI: Filter trigger, popup dismissal, Save/Cancel
-│       ├── QueryBuilder.tsx          # UI: Basic/JQL tabs and disabled Saved filters
-│       ├── BasicFilter.tsx           # UI: field list and add/remove/clear actions
-│       ├── FilterOptions.tsx         # UI: field search, options, loading/errors
-│       ├── FilterIcon.tsx            # UI: existing inline SVG glyphs
-│       ├── JqlEditor.tsx             # UI: raw text and Run query action/status
-│       ├── QueryBuilder.module.css   # STYLE: shared filter components
-│       ├── useCellQuery.ts           # HOOK: Basic/raw query execution and cell targeting
-│       ├── useFilterOptions.ts       # HOOK: option lookup, debounce, cache, retry
-│       ├── fields.ts                 # LOGIC: supported fields and pinned choices
-│       ├── jql.ts                    # LOGIC: Basic selections → JQL string
-│       └── types.ts                  # TYPES: filter state and component contracts
+│   ├── jira-query/
+│   │   ├── CellQueryDialog.tsx       # UI: Filter trigger, popup dismissal, Save/Cancel
+│   │   ├── QueryBuilder.tsx          # UI: Basic/JQL tabs and disabled Saved filters
+│   │   ├── BasicFilter.tsx           # UI: field list and add/remove/clear actions
+│   │   ├── FilterOptions.tsx         # UI: field search, options, loading/errors
+│   │   ├── FilterIcon.tsx            # UI: existing inline SVG glyphs
+│   │   ├── JqlEditor.tsx             # UI: raw text and Run query action/status
+│   │   ├── QueryBuilder.module.css   # STYLE: shared filter components
+│   │   ├── useCellQuery.ts           # HOOK: Basic/raw query execution and cell targeting
+│   │   ├── useFilterOptions.ts       # HOOK: option lookup, debounce, cache, retry
+│   │   ├── fields.ts                 # LOGIC: supported fields and pinned choices
+│   │   ├── jql.ts                    # LOGIC: Basic selections → JQL string
+│   │   └── types.ts                  # TYPES: filter state and component contracts
+│   └── import-export/
+│       └── exportSheet.ts            # LOGIC: trimmed grid → CSV text / PDF (lazy-loaded jsPDF), browser download
 ├── styles/
 │   └── global.css                   # STYLE: existing root typography and colours
 └── assets/                          # Existing copy/paste/font-colour/sum PNGs
 
 test/
 ├── cellQueryDialog.test.ts           # Basic/JQL tab-specific actions
+├── exportSheet.test.ts              # CSV escaping, grid trimming, column labels, file names
 ├── grid.test.ts                     # Cell conversion, change sources, refresh references
 ├── saveQueue.test.ts                # Ordering, merging, retry, rejection handling
 ├── filter.test.ts                   # Basic filter → JQL generation
@@ -134,6 +137,7 @@ main.tsx
     └── ErrorBoundary
         └── WorkbookShell
             ├── WorkbookHeader
+            │   ├── ExportMenu
             │   └── SheetStatus (and workbook operation messages)
             ├── SpreadsheetToolbar
             │   └── CellQueryDialog
@@ -151,7 +155,8 @@ main.tsx
 
 | Owner | State/responsibility |
 |---|---|
-| `WorkbookShell` / `useWorkbook` | Workbook lifetime/subscription, active grid handle and chooser/tab composition |
+| `WorkbookShell` / `useWorkbook` | Workbook lifetime/subscription, active grid handle, chooser/tab composition and export error |
+| `ExportMenu` | Export popup visibility; passes the chosen format to `WorkbookShell` |
 | `workbookState` | List/create/load states; one retained cell state, queue, selection and query/refresh controller per opened worksheet |
 | `useSheet` | Adapts the active session to grid changes and existing status/retry controls; it does not own session lifetime |
 | `useCellQuery` | Uses the session-owned query controller; captures target cells, retains Basic filter/error state, and executes both modes |
@@ -168,7 +173,7 @@ main.tsx
 
 The grid receives one array built when loading succeeds. Handsontable mutates this array in place. Ordinary React rerenders retain the same array; constructing a fresh blank array during rendering would discard edits.
 
-Only the grid wrapper and its private grid-adapter helpers, such as `cellHistory.ts`, access the Handsontable instance. Workbook, toolbar and query components use callbacks and the typed `SpreadsheetGridHandle`, which exposes `isReady()`, `commitEdit()` and `writeCell(position, value, source)`. Worksheet navigation uses `commitEdit()` before changing views. Connected query/refresh hooks use semantic cell commands; the grid wrapper attaches their display/history adapter without exposing the Handsontable instance.
+Only the grid wrapper and its private grid-adapter helpers, such as `cellHistory.ts`, access the Handsontable instance. Workbook, toolbar and query components use callbacks and the typed `SpreadsheetGridHandle`, which exposes `isReady()`, `commitEdit()`, `getData()` and `writeCell(position, value, source)`. Worksheet navigation uses `commitEdit()` before changing views; export calls `commitEdit()` before `getData()` so an in-progress edit is included. Connected query/refresh hooks use semantic cell commands; the grid wrapper attaches their display/history adapter without exposing the Handsontable instance.
 
 ### 2.4 Worksheet-type capabilities and toolbar dispatch
 
@@ -193,12 +198,16 @@ Architecture rules:
 - Changing worksheet type changes both control visibility and operation semantics. Hiding Metric alone is not sufficient.
 - User-facing toolbar behaviour belongs in `WORKBOOK_BEHAVIOUR.md`.
 
-CSV import/export ownership:
+CSV/PDF export ownership (implemented):
+- `ExportMenu` in `WorkbookHeader` calls `WorkbookShell`, which reads the active grid through `getData()` and passes it, with the current cell formatting, to `import-export/exportSheet.ts`.
+- Generation and download happen entirely in the browser from the currently selected, already-authorised worksheet state; no resolver is involved.
+- `jspdf` and `jspdf-autotable` are dynamically imported so they load only when a PDF is exported.
+- The MVP does not require a dedicated backend export-history or file-generation service.
+
+CSV import ownership (planned):
 - The frontend owns file selection and `.csv` parsing in `import-export/`.
 - Parsed CSV values are normalised into ordinary worksheet cells before persistence.
 - The backend owns creating the imported worksheet, validating cell writes and storing those cells.
-- CSV/PDF export is generated in the frontend from the currently selected, already-authorised worksheet state.
-- The MVP does not require a dedicated backend export-history or file-generation service.
 - XLSX import/export is outside the MVP.
 
 ## 3. API boundary
@@ -219,7 +228,7 @@ The current API wrappers support Blank Grid workflows. As worksheet types are ad
 - **From Jira filter/reconciliation:** one saved sheet-level filter that replaces/reconciles Jira rows.
 - **Sprint Capacity:** sprint-specific creation/refresh logic; no user-authored JQL contract in the MVP.
 - **CSV import:** frontend parses the file; backend creation/persistence uses worksheet/cell APIs.
-- **CSV/PDF export:** frontend-only generation from current authorised worksheet state unless a later requirement needs server-side generation.
+- **CSV/PDF export:** implemented client-side from current authorised worksheet state; makes no Forge calls unless a later requirement needs server-side generation.
 
 Exact resolver names should be added to this table when the corresponding backend contracts are implemented.
 
@@ -255,7 +264,7 @@ When changing frontend behaviour or styling:
 
 ### 5.1 Production-build verification
 
-The deployable production build is the final verification target. Vite processes dependency imports and CSS differently during development and production bundling, so a working development server or Forge tunnel does not guarantee the same behaviour after deployment. Verify the built application's interactions and appearance as well as successful compilation.
+The deployable production build is the final verification target. Vite processes dependency imports and CSS differently during development and production bundling, so a working development server or Forge tunnel does not guarantee the same behaviour after deployment. Verify the built application's interactions and appearance as well as successful compilation. PDF export loads jsPDF as a separate dynamic-import chunk, so check it in the built application rather than only the development server or tunnel.
 
 From `frontend/`, run `PLAYWRIGHT_PRODUCTION=true npm run test:browser` for production-mode browser regression coverage. It builds a test harness using application components, a separate entry point and mocked Forge Bridge APIs; it does not execute the exact `frontend/dist` artifact or normal host-theme startup. These checks are opt-in and are not enforced by CI.
 
@@ -275,7 +284,7 @@ This is proposed guidance, not an inventory of implemented features. Add modules
 | `jira-query/` | Reusable Basic/raw query-editor UI; cell-level and sheet-level owners provide different submission handlers |
 | `jira-table/` | Issue-row mapping, Jira-owned fields and editable custom-data rules |
 | `sprint-capacity/` | Sprint selection, assignee rows and capacity calculations |
-| `import-export/` | Frontend CSV parsing plus client-side CSV/PDF export; imported cells reuse shared worksheet infrastructure |
+| `import-export/` | Client-side CSV/PDF export (`exportSheet.ts`, implemented) and CSV import parsing (planned); imported cells reuse shared worksheet infrastructure. The Export menu UI stays in `WorkbookHeader` |
 
 Preserve these principles as the application grows:
 
@@ -286,7 +295,7 @@ Preserve these principles as the application grows:
 - Keep Forge Bridge access in `api/`. Add operations only when supported backend contracts exist; Jira execution, project scoping and persistence remain in the backend.
 - Extend the existing tests as behaviour is implemented.
 
-Import scope is fixed as CSV. The frontend parses `.csv` values into the ordinary editable worksheet model, then persists them through backend worksheet/cell contracts. Imported worksheets reuse Blank Grid editing and cell-level Jira-query capabilities after import. CSV/PDF export is generated client-side from the selected authorised worksheet state. User-facing behaviour is documented in [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md), section 2.5.
+Import scope is fixed as CSV. The frontend parses `.csv` values into the ordinary editable worksheet model, then persists them through backend worksheet/cell contracts. Imported worksheets reuse Blank Grid editing and cell-level Jira-query capabilities after import. CSV/PDF export is implemented client-side in `import-export/exportSheet.ts` from the selected authorised worksheet state. User-facing behaviour is documented in [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md), section 2.5.
 
 ### 6.2 Illustrative complete target tree
 
@@ -328,6 +337,7 @@ frontend/
 │   │   ├── workbook/                    # Project-level screen containing all sheet tabs
 │   │   │   ├── WorkbookShell.tsx        # UI: arranges toolbar, grid, status, tabs, and dialogs
 │   │   │   ├── WorkbookShell.module.css # STYLE: page layout and available grid space
+│   │   │   ├── WorkbookHeader.tsx       # UI: heading, Refresh and CSV/PDF Export menu (implemented)
 │   │   │   ├── SheetTabBar.tsx          # UI: switch tabs; add, rename, and delete actions
 │   │   │   ├── SheetTabBar.module.css   # STYLE: tab-strip layout and active-tab appearance
 │   │   │   ├── CreateSheetDialog.tsx    # UI: Blank / From Jira / Sprint / Import choices
@@ -375,11 +385,9 @@ frontend/
 │   │   │   └── types.ts                 # TYPES: sprint configuration and capacity-row models
 │   │   │
 │   │   └── import-export/
+│   │       ├── exportSheet.ts           # LOGIC: sheet snapshot → CSV / PDF file (implemented)
 │   │       ├── ImportCsvDialog.tsx      # UI: choose/validate .csv and display import progress/errors
-│   │       ├── ExportMenu.tsx           # UI: client-side CSV and PDF export for active worksheet
-│   │       ├── csvImport.ts             # LOGIC: parse CSV values → normalised ordinary cells
-│   │       ├── csvExport.ts             # LOGIC: sheet snapshot → CSV file
-│   │       └── pdfExport.ts             # LOGIC: sheet snapshot → PDF file
+│   │       └── csvImport.ts             # LOGIC: parse CSV values → normalised ordinary cells
 │   │
 │   ├── assets/                          # ASSETS: retain existing images until consumers are replaced
 │   │
@@ -389,6 +397,7 @@ frontend/
 └── test/
     ├── grid.test.ts                     # TEST: grid data and edit conversion
     ├── saveQueue.test.ts                # TEST: batching, ordering, failures, and retries
+    ├── exportSheet.test.ts              # TEST: CSV escaping, grid trimming, and file names
     ├── sheetSessions.test.tsx           # TEST: tab switching while requests/saves are pending
     ├── jql.test.ts                      # TEST: JQL generation and supported conversion
     ├── queryBuilder.test.tsx            # TEST: editing drafts, mode switching, and validation

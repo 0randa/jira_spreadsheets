@@ -19,11 +19,14 @@ export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
 export type CellPosition = { rowIdx: number; colIdx: number }
 
+export type CellFormatting = { isBold: boolean; isItalic: boolean }
+
 export type GridWriteSource = 'jql-result' | 'refresh'
 
 /** The only imperative grid operations exposed outside the Handsontable wrapper. */
 export type SpreadsheetGridHandle = {
   isReady: () => boolean
   commitEdit: () => void
+  getData: () => unknown[][]
   writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
 }

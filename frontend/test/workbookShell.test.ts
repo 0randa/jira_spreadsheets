@@ -19,17 +19,26 @@ vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createS
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
-vi.mock('@atlaskit/icon/core/add', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/arrow-left', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/download', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/refresh', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/chevron-left', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
-vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/add', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/arrow-left', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/download', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/refresh', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/chevron-left', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
+// vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
+vi.mock('@/features/workbook/icons', () => Object.fromEntries(
+  ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
+))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup', () => ({ Popup: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({ PopupTrigger: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup-content', () => ({ PopupContent: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup', () => ({
+  Popup: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}))
+vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({
+  PopupTrigger: ({ children }: { children: (props: object) => ReactNode }) => children({}),
+}))
+vi.mock('@atlaskit/popup/compositional/popup-content', () => ({
+  PopupContent: ({ children }: { children: () => ReactNode }) => children(),
+}))
 
 // Keep real sheet/query/refresh hooks; replace DOM-dependent rendering only.
 vi.mock('@atlaskit/button/default/button', () => ({
@@ -76,7 +85,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
         { rowIdx: input.rowIdx, colIdx: input.colIdx }, display, source === 'refresh' ? 'refresh' : 'jql-result')),
       record: () => {},
     }), [cells])
-    useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, writeCell: grid.write }), [])
+    useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, getData: () => [], writeCell: grid.write }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),
 }))
@@ -121,7 +130,7 @@ test('chooser cards and Back preserve the existing named sheet and mounted grid'
   const root = await openWorkbook()
   expect(root.findByType('header').findByType('h2').children).toEqual(['Spreadsheets'])
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
-  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
   expect(button('Delivery summary').props['aria-current']).toBe('page')
   expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
@@ -191,6 +200,7 @@ test('refresh completes under the chooser without reloading the sheet', async ()
   vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
     sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: '', metric: 'count' },
     isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+    isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
   }] })
   const root = await openWorkbook()
   const request = deferred<Awaited<ReturnType<typeof refreshSheet>>>()
@@ -217,7 +227,7 @@ test('Refresh is disabled until the listed worksheet has loaded', async () => {
   expect(button('Refresh').props.disabled).toBe(true)
   await act(async () => { request.resolve(emptySheet) })
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
-  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
 })
 

@@ -1,10 +1,14 @@
 import type {
   RenameSheetResponse,
   DeleteSheetResponse,
+  BorderSide,
   Cell,
+  CellBorders,
+  CellFormat,
   CellInput,
   CreateSheetResponse,
   GetSheetResponse,
+  HAlign,
   ListSheetsResponse,
   SaveCellResult,
   SaveCellsResponse,
@@ -13,12 +17,31 @@ import type {
   SprintCapacityConfig,
   FromJiraConfig,
 } from "../../shared/api";
-import type { CapacityReadRepo } from "./capacity";
+import type { CapacityReadRepo, isMetric } from "./capacity";
 import { parseCustomColumns } from "./capacityConfig";
-
 export const ROW_COUNT = 200;
 export const COL_COUNT = 26;
 export const MAX_VALUE_LENGTH = 32767;
+export const MIN_FONT_SIZE = 8;
+export const MAX_FONT_SIZE = 72;
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+// a font name, never anything a style attribute could misread
+const FONT_FAMILY = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
+const H_ALIGNS = ["left", "center", "right"];
+// saved in this order, so the same borders always give the same json
+const BORDER_SIDES = ["top", "right", "bottom", "left"] as const;
+const BORDER_STYLES = ["thin", "medium", "thick", "dashed", "dotted", "double"];
+const FORMAT_FIELDS = [
+  "isBold",
+  "isItalic",
+  "fontSize",
+  "fontColor",
+  "isStrikethrough",
+  "fillColor",
+  "hAlign",
+  "fontFamily",
+  "borders",
+] as const;
 
 export type SheetRow = {
   id: string;
@@ -40,6 +63,11 @@ export type CellRow = {
   isItalic: boolean;
   fontSize: number | null;
   fontColor: string | null;
+  isStrikethrough: boolean;
+  fillColor: string | null;
+  hAlign: HAlign | null;
+  fontFamily: string | null;
+  borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
 };
@@ -47,7 +75,7 @@ export type CellRow = {
 export type CellWrite = {
   rowIdx: number;
   colIdx: number;
-  kind: "manual" | "jql";
+  kind: "manual" | "formula" | "jql";
   value: string;
 };
 
@@ -68,7 +96,17 @@ export type SheetRepo = {
     cells: CellWrite[],
     accountId: string | null,
   ) => Promise<void>;
-  deleteCells: (sheetId: string, cells: CellPosition[]) => Promise<void>;
+  clearCells: (
+    sheetId: string,
+    cells: CellPosition[],
+    accountId: string | null,
+  ) => Promise<void>;
+  formatCells: (
+    sheetId: string,
+    cells: CellPosition[],
+    format: CellFormat,
+    accountId: string | null,
+  ) => Promise<void>;
 };
 
 const CREATE_RETRIES = 5;
@@ -99,6 +137,11 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     isItalic: row.isItalic,
     fontSize: row.fontSize,
     fontColor: row.fontColor,
+    isStrikethrough: row.isStrikethrough,
+    fillColor: row.fillColor,
+    hAlign: row.hAlign,
+    fontFamily: row.fontFamily,
+    borders: row.borders,
     updatedBy: row.updatedBy,
     updatedAt: row.updatedAt,
   };
@@ -108,13 +151,171 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
       return { ...base, kind: "manual", value: row.value ?? "" };
     case "formula":
       return { ...base, kind: "formula", value: row.value ?? "" };
-    case "jql":
-      return { ...base, kind: "jql", value: JSON.parse(row.value ?? "") };
+    case "jql": {
+      const query = JSON.parse(row.value ?? "");
+      // cells saved before editorMode existed open in basic
+      return {
+        ...base,
+        kind: "jql",
+        value: { ...query, editorMode: query.editorMode ?? "basic" },
+      };
+    }
     case "empty":
       return { ...base, kind: "empty", value: null };
     default:
       throw new Error(`Unknown cell kind "${row.kind}".`);
   }
+};
+
+/**
+ * Checks a cell's borders from the frontend.
+ * every side needs exactly a colour and a line style,
+ * and an empty set means no borders at all
+ *
+ * @param input the borders field from one saveCells entry
+ * @returns the borders in side order, null for none, or undefined if bad
+ */
+const parseBorders = (input: unknown): CellBorders | null | undefined => {
+  if (input === null) return null;
+  if (typeof input !== "object" || Array.isArray(input)) return undefined;
+
+  const sides = input as Record<string, unknown>;
+  if (
+    Object.keys(sides).some(
+      (key) => !(BORDER_SIDES as readonly string[]).includes(key),
+    )
+  ) {
+    return undefined;
+  }
+
+  const borders: CellBorders = {};
+  for (const key of BORDER_SIDES) {
+    const side = sides[key];
+    if (side === undefined) continue;
+    if (typeof side !== "object" || side === null) return undefined;
+    const { color, style, ...extra } = side as Record<string, unknown>;
+    if (
+      Object.keys(extra).length > 0 ||
+      typeof color !== "string" ||
+      !HEX_COLOR.test(color) ||
+      !BORDER_STYLES.includes(style as string)
+    ) {
+      return undefined;
+    }
+    borders[key] = { color, style } as BorderSide;
+  }
+  return Object.keys(borders).length > 0 ? borders : null;
+};
+
+/**
+ * Checks the formatting fields on one cell from the frontend.
+ * only the fields that were sent end up in the result,
+ * so merging two of them never wipes a style with undefined
+ *
+ * @param input one entry from the saveCells payload
+ * @returns the sent formatting if it's fine, or the reason it isn't
+ */
+export const parseCellFormat = (
+  input: Record<string, unknown>,
+): { ok: true; format: CellFormat } | { ok: false; error: string } => {
+  const {
+    isBold,
+    isItalic,
+    fontSize,
+    fontColor,
+    isStrikethrough,
+    fillColor,
+    hAlign,
+    fontFamily,
+    borders,
+  } = input;
+  const format: CellFormat = {};
+
+  if (isBold !== undefined) {
+    if (typeof isBold !== "boolean") {
+      return { ok: false, error: "Bold must be true or false." };
+    }
+    format.isBold = isBold;
+  }
+  if (isItalic !== undefined) {
+    if (typeof isItalic !== "boolean") {
+      return { ok: false, error: "Italic must be true or false." };
+    }
+    format.isItalic = isItalic;
+  }
+  if (fontSize !== undefined) {
+    if (
+      fontSize !== null &&
+      (!Number.isInteger(fontSize) ||
+        (fontSize as number) < MIN_FONT_SIZE ||
+        (fontSize as number) > MAX_FONT_SIZE)
+    ) {
+      return {
+        ok: false,
+        error: `Font size must be a whole number from ${MIN_FONT_SIZE} to ${MAX_FONT_SIZE}.`,
+      };
+    }
+    format.fontSize = fontSize as number | null;
+  }
+  if (fontColor !== undefined) {
+    if (
+      fontColor !== null &&
+      (typeof fontColor !== "string" || !HEX_COLOR.test(fontColor))
+    ) {
+      return { ok: false, error: "Font colour must look like #1F6FEB." };
+    }
+    format.fontColor = fontColor as string | null;
+  }
+  if (isStrikethrough !== undefined) {
+    if (typeof isStrikethrough !== "boolean") {
+      return { ok: false, error: "Strikethrough must be true or false." };
+    }
+    format.isStrikethrough = isStrikethrough;
+  }
+  if (fillColor !== undefined) {
+    if (
+      fillColor !== null &&
+      (typeof fillColor !== "string" || !HEX_COLOR.test(fillColor))
+    ) {
+      return { ok: false, error: "Fill colour must look like #FFF59D." };
+    }
+    format.fillColor = fillColor as string | null;
+  }
+  if (hAlign !== undefined) {
+    if (hAlign !== null && !H_ALIGNS.includes(hAlign as string)) {
+      return {
+        ok: false,
+        error: 'Alignment must be "left", "center" or "right".',
+      };
+    }
+    format.hAlign = hAlign as HAlign | null;
+  }
+  if (fontFamily !== undefined) {
+    if (
+      fontFamily !== null &&
+      (typeof fontFamily !== "string" || !FONT_FAMILY.test(fontFamily))
+    ) {
+      return {
+        ok: false,
+        error: "Font must be a name of up to 64 letters, numbers and spaces.",
+      };
+    }
+    format.fontFamily = fontFamily as string | null;
+  }
+  if (borders !== undefined) {
+    const parsed = parseBorders(borders);
+    if (parsed === undefined) {
+      return {
+        ok: false,
+        error:
+          "Borders must be top, right, bottom or left sides, " +
+          "each with a #RRGGBB colour and a line style.",
+      };
+    }
+    format.borders = parsed;
+  }
+
+  return { ok: true, format };
 };
 
 /**
@@ -144,50 +345,71 @@ export const parseCellInput = (
     return { ok: false, error: "Cell is outside the 200 × 26 sheet." };
   }
 
-  const position = { rowIdx: rowIdx as number, colIdx: colIdx as number };
+  const parsedFormat = parseCellFormat(input as Record<string, unknown>);
+  if (!parsedFormat.ok) return parsedFormat;
+
+  const position = {
+    rowIdx: rowIdx as number,
+    colIdx: colIdx as number,
+    ...parsedFormat.format,
+  };
+
+  // no kind and no value means only the formatting changes
+  if (kind === undefined && value === undefined) {
+    if (Object.keys(parsedFormat.format).length === 0) {
+      return { ok: false, error: "Cell needs a kind or some formatting." };
+    }
+    return { ok: true, cell: position };
+  }
 
   switch (kind) {
     case "empty":
       return { ok: true, cell: { ...position, kind, value: null } };
 
     case "manual":
+    case "formula":
       if (typeof value !== "string") {
-        return { ok: false, error: "Manual cell value must be text." };
+        return { ok: false, error: "Cell value must be text." };
       }
       if (value.length > MAX_VALUE_LENGTH) {
         return { ok: false, error: "Cell value is too long." };
       }
+      // formulas are saved as the expression, the frontend works them out
       return { ok: true, cell: { ...position, kind, value } };
 
     case "jql": {
       const query = value as Record<string, unknown> | null;
-      // TODO(#2): allow storyPoints and timeSpent, see backend-spec §3
       if (
         typeof query !== "object" ||
         query === null ||
         typeof query.jql !== "string" ||
-        query.metric !== "count"
+        !isMetric(query.metric)
       ) {
         return {
           ok: false,
-          error: "Jira cell needs a JQL string and the Count metric.",
+          error:
+            "Jira cell needs a JQL string and a metric " +
+            "(count, storyPoints or timeSpent).",
         };
       }
       if (query.jql.length > MAX_VALUE_LENGTH) {
         return { ok: false, error: "JQL is too long." };
       }
-      // TODO(#9): keep editorMode, it's dropped here, see backend-spec §2
+      // the frontend doesn't send it yet, so missing means basic
+      const editorMode = query.editorMode ?? "basic";
+      if (editorMode !== "basic" && editorMode !== "raw") {
+        return { ok: false, error: 'Editor mode must be "basic" or "raw".' };
+      }
       return {
         ok: true,
         cell: {
           ...position,
           kind,
-          value: { jql: query.jql, metric: "count" },
+          value: { jql: query.jql, metric: query.metric, editorMode },
         },
       };
     }
 
-    // TODO(#9): accept formula and formatting, see backend-spec §2
     default:
       return {
         ok: false,
@@ -235,7 +457,7 @@ export const listProjectSheets = async (
   return { sheets: rows.map(toSummary) };
 };
 
-/** Validate and normalize sheet settings before allocating a sheet number. */
+/** Validate and normalize sheet settings, from a create payload or the database. */
 export const parseSheetConfig = (
   type: SheetType,
   input: unknown,
@@ -268,7 +490,8 @@ export const parseSheetConfig = (
   }
 
   const { jql, editorMode } = config;
-  if (typeof jql !== "string" || jql.trim().length === 0) {
+  // "" is the whole project, the default a new sheet is saved with
+  if (typeof jql !== "string") {
     throw new Error("From Jira configuration requires a JQL string.");
   }
   if (editorMode !== undefined && editorMode !== "basic" && editorMode !== "raw") {
@@ -304,7 +527,15 @@ export const addSheet = async (
     throw new Error("Unsupported sheet type.");
   }
 
-  const validatedConfig = parseSheetConfig(type, config);
+  // from jira has no filter prompt, it starts on the whole project and the
+  // user picks a filter later. "" works because every query gets the
+  // project clause added (Schema §Q.2)
+  if (type === "from_jira" && config !== undefined) {
+    throw new Error("From Jira sheets start without settings.");
+  }
+  const validatedConfig = type === "from_jira"
+    ? { jql: "", editorMode: "basic" as const }
+    : parseSheetConfig(type, config);
 
   for (let attempt = 0; attempt < CREATE_RETRIES; attempt++) {
     const number = await repo.readSheetNumber(projectId);
@@ -405,7 +636,8 @@ export const loadSheet = async (
 
 /**
  * Saves the cells the user changed.
- * empty cells get deleted so only filled cells have a row
+ * cleared cells lose their row unless they're formatted,
+ * so only filled or formatted cells have one
  * a bad cell gets an error but doesn't stop the others saving
  *
  * @param projectId the project from forge's context
@@ -447,20 +679,45 @@ export const saveSheetCells = async (
     }
 
     const { cell } = parsed;
-    changes.set(`${cell.rowIdx}:${cell.colIdx}`, cell);
+    const key = `${cell.rowIdx}:${cell.colIdx}`;
+    // applied in order, so content then style-only keeps both
+    changes.set(key, { ...changes.get(key), ...cell } as CellInput);
     results.push({ rowIdx: cell.rowIdx, colIdx: cell.colIdx, ok: true });
   }
 
-  const deletes: CellPosition[] = [];
+  const clears: CellPosition[] = [];
   const upserts: CellWrite[] = [];
+  // cells with the same formatting are saved together
+  const formats = new Map<
+    string,
+    { format: CellFormat; cells: CellPosition[] }
+  >();
 
   for (const cell of changes.values()) {
     const { rowIdx, colIdx } = cell;
 
-    if (cell.kind === "empty" || (cell.kind === "manual" && cell.value === "")) {
-      deletes.push({ rowIdx, colIdx });
-    } else if (cell.kind === "manual") {
-      upserts.push({ rowIdx, colIdx, kind: "manual", value: cell.value });
+    const sent = FORMAT_FIELDS.filter((field) => cell[field] !== undefined);
+    if (sent.length > 0) {
+      // json keeps undefined and null apart, and borders by their sides
+      const formatKey = FORMAT_FIELDS.map((field) =>
+        JSON.stringify(cell[field]),
+      ).join("|");
+      const group = formats.get(formatKey) ?? {
+        format: Object.fromEntries(
+          sent.map((field) => [field, cell[field]]),
+        ) as CellFormat,
+        cells: [] as CellPosition[],
+      };
+      group.cells.push({ rowIdx, colIdx });
+      formats.set(formatKey, group);
+    }
+
+    if (cell.kind === undefined) {
+      // style only, the content stays as it is
+    } else if (cell.kind === "empty" || cell.value === "") {
+      clears.push({ rowIdx, colIdx });
+    } else if (cell.kind === "manual" || cell.kind === "formula") {
+      upserts.push({ rowIdx, colIdx, kind: cell.kind, value: cell.value });
     } else if (cell.kind === "jql") {
       upserts.push({
         rowIdx,
@@ -471,9 +728,15 @@ export const saveSheetCells = async (
     }
   }
 
-  if (deletes.length > 0) await repo.deleteCells(sheetId, deletes);
+  // formats go last so a style sent with a clear lands on the kept row
+  if (clears.length > 0) await repo.clearCells(sheetId, clears, accountId);
   if (upserts.length > 0) await repo.upsertCells(sheetId, upserts, accountId);
-  if (deletes.length > 0 || upserts.length > 0) await repo.touchSheet(sheetId);
+  for (const { format, cells } of formats.values()) {
+    await repo.formatCells(sheetId, cells, format, accountId);
+  }
+  if (clears.length > 0 || upserts.length > 0 || formats.size > 0) {
+    await repo.touchSheet(sheetId);
+  }
 
   return { results };
 };

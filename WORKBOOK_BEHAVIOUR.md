@@ -94,16 +94,30 @@
   - Export the worksheet's current displayed/derived data supported by the export implementation.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - Export is a visible icon button without an `onClick` callback; no export workflow is connected.
+  - Status: ✅ Implemented.
+    - Unit tests cover CSV escaping, grid trimming, column labels and file names; hosted Jira and deployed-build verification are pending.
   - How:
+    - [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx): the Export icon button opens a popup with "Export as CSV" and "Export as PDF".
+    - Disable Export whenever the toolbar is disabled (choosing a worksheet, no loaded grid, pending create/delete, blocked worksheet).
+    - `WorkbookShell` commits any in-progress edit, reads the active grid through `getData()` and passes it to [exportSheet.ts](frontend/src/features/import-export/exportSheet.ts).
+    - Trim the grid to the used area from A1, dropping trailing blank rows and columns.
+    - CSV: quote fields containing commas, quotes, line breaks or leading/trailing spaces; use CRLF line endings and a UTF-8 BOM so Excel reads non-ASCII text correctly.
+    - PDF: dynamically import `jspdf`/`jspdf-autotable`; A4, landscape above 6 columns; worksheet name as title; A/B/C column and 1/2/3 row headers; bold/italic cell formatting preserved.
+    - An empty worksheet produces an empty CSV, or a PDF stating "This worksheet is empty."
+    - Name the file after the worksheet, replacing characters file systems reject; fall back to `worksheet`.
+    - On failure, show "Couldn't export CSV/PDF: <reason>" in the header with a Dismiss button.
   - Justification:
+    - The selected worksheet's values are already loaded and authorised in the browser, so generating files client-side avoids a backend round trip and file-generation service.
+    - Committing the active edit first means the export matches what the user sees.
+    - Lazy-loading jsPDF keeps the large PDF library out of the initial bundle.
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - The Export button sends no request and performs no backend operation.
+  - Status: ✅ Not required.
+    - Export is generated in the browser and sends no request.
   - How:
+    - Export reuses worksheet data already returned by `getSheet` and kept current by saves and refresh.
   - Justification:
+    - The MVP needs no export history or server-side generation; add a resolver only if a later requirement does.
 
 ### 1.3 Refresh
 
@@ -141,7 +155,7 @@
     - `refreshSheet({ sheetId })` calls `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts).
     - Call `loadSheet` to check ownership and load the requested worksheet's saved cells.
     - Extract saved JQL cells and scope each query to the trusted project.
-    - `refreshCells` uses `Promise.allSettled` to return per-cell counts or errors.
+    - `refreshCells` uses `Promise.allSettled` to return per-cell values or errors. Each cell runs its own metric through `runMetricQuery`; the Story Points field is looked up at most once per refresh.
     - Propagate designated errors, including consent failures.
     - Return refreshed counts without persisting them.
   - Justification:
@@ -204,7 +218,7 @@
     - The repository filters by `project_id` and returns `{ sheets: [] }` when empty.
     - Listing, displaying the chooser and displaying the toolbar perform no creation.
     - Explicit `createSheet` calls `addSheet` and returns success only after insertion.
-    - Backend creation accepts all four sheet types. Jira-backed types require validated configuration, saved in `config_json` and returned by `getSheet`. This metadata support does not yet enable template creation in the chooser or generate Jira rows/imported cells.
+    - Backend creation accepts all four sheet types. Sprint Capacity requires a sprint ID; From Jira takes no settings and starts on the whole project. Both are saved in `config_json` and returned by `getSheet`. This metadata support does not yet enable template creation in the chooser or generate Jira rows/imported cells.
     - Retry recognised name/order conflicts; propagate other failures. See section 2.2.1.
   - Justification:
     - Read-only listing avoids creating unwanted worksheets merely because someone opens the app.
@@ -306,7 +320,8 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Manual/JQL saving exists; formula writes are missing.
+    - Manual, formula and JQL saving exist.
+    - `saveCells` saves cell borders (per side, with a colour and line style), but the toolbar doesn't set or draw them yet.
     - No separate Copy/Paste/Bold/Sum resolvers exist.
   - How:
     - `saveCells` validates and persists supported inputs.
@@ -358,9 +373,9 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Scoped Count execution works; other metrics remain unfinished.
+    - Scoped Count, Story Points and Time Spent execution works through `runQuery`; JQL cells save, reload and refresh with their own metric.
   - How:
-    - `runQuery` delegates Count execution to `runCountQuery` in [query.ts](src/services/query.ts).
+    - `runQuery` delegates every metric to `runMetricQuery` in [query.ts](src/services/query.ts). Story Points and Time Spent page through Jira search and add up the field; Time Spent returns hours.
     - Validate raw filter structure, then `buildProjectScopedJql` groups it under the trusted project clause.
     - The Jira client executes through `api.asUser()`, so results respect the viewing user's Jira permissions.
     - Use Jira's approximate-count API and return `approximate: true`.
@@ -394,12 +409,12 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Loading, manual/JQL saving and Count queries exist; other metrics and formula saving are missing.
+    - Loading, manual/formula/JQL saving and all three metric queries exist; JQL cells keep their metric through save, reload and refresh.
   - How:
     - [Sheet resolvers](src/resolvers/sheet.ts) expose create/load/save operations; [sheet services](src/services/sheet.ts) implement them.
     - Creation accepts only `type: "blank"`.
     - Store manual values and JQL definitions through the shared cell model.
-    - `runCountQuery` in [query.ts](src/services/query.ts) returns project-scoped Count results.
+    - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
   - Justification:
     - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
     - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.
@@ -803,7 +818,7 @@
 
 - Backend:
   - Status: ❌ Partly implemented.
-    - Manual/JQL saves work; formula persistence remains unfinished.
+    - Manual, formula and JQL saves work.
   - How:
     - `saveCells` in [sheet.ts](src/resolvers/sheet.ts) validates payload shape and rejects requests above 5,200 cells.
     - `saveSheetCells` in [sheet.ts](src/services/sheet.ts) checks project ownership and validates each input: inside the 200 × 26 grid, supported kind and at most 32,767 characters.

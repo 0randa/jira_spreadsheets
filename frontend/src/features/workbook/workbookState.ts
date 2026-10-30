@@ -1,4 +1,4 @@
-import type { SheetSummary } from '../../../../shared/api'
+import type { Cell, SheetSummary } from '../../../../shared/api'
 import { createSheet, getSheet, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { createCellState } from '@/features/grid/cellState'
@@ -15,7 +15,7 @@ import type { RefreshController } from '@/features/grid/useSheetSync'
 export type SheetLoad =
   | { state: 'loading' }
   | { state: 'error'; message: string }
-  | { state: 'ready'; grid: string[][]; sheet: SheetSummary }
+  | { state: 'ready'; grid: string[][]; cells: Cell[]; sheet: SheetSummary }
 export type WorksheetSession = {
   id: string
   load: SheetLoad
@@ -75,7 +75,12 @@ export function createWorkbookState() {
       session.sync = createRefreshController(session.id, cells)
       session.cleanup.push(queue.onChange(status => { session.saveStatus = status; publish() }),
         session.query.subscribe(publish), session.sync.subscribe(publish))
-      session.load = { state: 'ready', grid: data, sheet: state.sheets.find(sheet => sheet.id === session.id) ?? response.sheet }
+      session.load = {
+        state: 'ready',
+        grid: data,
+        cells: response.cells,
+        sheet: state.sheets.find(sheet => sheet.id === session.id) ?? response.sheet,
+      }
       publish()
     } catch (error) {
       if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session) return

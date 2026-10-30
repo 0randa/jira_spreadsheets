@@ -12,6 +12,8 @@ import { runQuery } from '@/api/queries'
 import { getSheet, listSheets } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import { METRIC_REQUIRED } from '@/features/jira-query/types'
+import type { FilterState } from '@/features/jira-query/types'
 import { useWorkbook } from '@/features/workbook/useWorkbook'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
@@ -55,6 +57,7 @@ const gridHandle = () => ({
   current: {
     isReady: vi.fn(() => true),
     commitEdit: vi.fn(),
+    getData: vi.fn(() => []),
     writeCell: vi.fn<SpreadsheetGridHandle['writeCell']>(),
   },
 })
@@ -80,8 +83,8 @@ function cellState(grid: ReturnType<typeof gridHandle>, enqueue = vi.fn(), refre
 
 const count = (value: number): RunQueryResponse => ({ metric: 'count', value, approximate: true })
 const emptySheet: GetSheetResponse = { sheet: { id: 's1', name: 'Sheet 1', type: 'blank', order: 0 }, cells: [] }
-const doneFilter = {
-  ...EMPTY_FILTER, selected: { status: [{ label: 'Done', value: 'Done' }] },
+const doneFilter: FilterState = {
+  ...EMPTY_FILTER, metric: 'count', selected: { status: [{ label: 'Done', value: 'Done' }] },
 }
 
 beforeEach(() => {
@@ -159,6 +162,19 @@ test('changing Basic selections invalidates an outstanding result', async () => 
   expect(hook.current.filterResult).toBeNull()
 })
 
+test('Basic query without a metric reports an error and sends no request', async () => {
+  const grid = gridHandle()
+  const selected = { current: { rowIdx: 0, colIdx: 0 } }
+  const enqueue = vi.fn()
+  const cells = cellState(grid, enqueue)
+  const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
+
+  await act(async () => { await hook.current.handleApplyFilter() })
+  expect(runQuery).not.toHaveBeenCalled()
+  expect(grid.current.writeCell).not.toHaveBeenCalled()
+  expect(hook.current.filterResult).toEqual({ state: 'error', message: METRIC_REQUIRED })
+})
+
 test('empty Basic criteria run a project-wide count and save the query definition', async () => {
   vi.mocked(runQuery).mockResolvedValue(count(7))
   const grid = gridHandle()
@@ -166,6 +182,7 @@ test('empty Basic criteria run a project-wide count and save the query definitio
   const enqueue = vi.fn()
   const cells = cellState(grid, enqueue)
   const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
+  act(() => hook.current.handleFilterChange({ ...EMPTY_FILTER, metric: 'count' }))
 
   await act(async () => { await hook.current.handleApplyFilter() })
   expect(runQuery).toHaveBeenCalledWith({ metric: 'count', jql: '' })

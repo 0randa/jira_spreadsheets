@@ -43,8 +43,34 @@ export type CellBase = {
   isItalic: boolean;
   fontSize: number | null;
   fontColor: string | null;
+  isStrikethrough: boolean;
+  fillColor: string | null;
+  hAlign: HAlign | null;
+  fontFamily: string | null;
+  borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
+};
+
+// null alignment means the grid default, text left and numbers right
+export type HAlign = "left" | "center" | "right";
+
+export type BorderStyle =
+  | "thin"
+  | "medium"
+  | "thick"
+  | "dashed"
+  | "dotted"
+  | "double";
+
+export type BorderSide = { color: string; style: BorderStyle };
+
+// a side left out has no border
+export type CellBorders = {
+  top?: BorderSide;
+  right?: BorderSide;
+  bottom?: BorderSide;
+  left?: BorderSide;
 };
 
 // a saved cell, as getSheet returns it
@@ -60,17 +86,24 @@ export type CellFormat = {
   isItalic?: boolean;
   fontSize?: number | null;
   fontColor?: string | null;
+  isStrikethrough?: boolean;
+  fillColor?: string | null;
+  hAlign?: HAlign | null;
+  fontFamily?: string | null;
+  // always the cell's whole border set, null or {} clears it
+  borders?: CellBorders | null;
 };
 
 type CellInputBase = { rowIdx: number; colIdx: number } & CellFormat;
 
 // one changed cell, as saveCells takes it
-// formula and formatting are typed but not saved yet
+// leave out kind and value to change only the formatting
 export type CellInput =
   | (CellInputBase & { kind: "manual"; value: string })
   | (CellInputBase & { kind: "formula"; value: string })
   | (CellInputBase & { kind: "jql"; value: JqlCellValue })
-  | (CellInputBase & { kind: "empty"; value: null });
+  | (CellInputBase & { kind: "empty"; value: null })
+  | (CellInputBase & { kind?: undefined; value?: undefined });
 
 // ---- sheet (src/resolvers/sheet.ts) ----
 
@@ -132,6 +165,7 @@ export type CustomColumnsResponse = {
   customColumns: CustomColumn[];
 };
 
+// jql "" means the whole project, which is what a new sheet starts with
 export type FromJiraConfig = {
   jql: string;
   editorMode?: EditorMode;
@@ -153,7 +187,7 @@ export type CreateSheetRequest =
   | { type: "blank"; config?: never }
   | { type: "import_csv"; config?: never }
   | { type: "sprint_capacity"; config: SprintCapacityConfig }
-  | { type: "from_jira"; config: FromJiraConfig };
+  | { type: "from_jira"; config?: never };
 
 export type CreateSheetResponse = { sheet: SheetSummary };
 

@@ -1,0 +1,69 @@
+import { beforeEach, expect, test, vi } from "vitest";
+
+const { execute, prepare, bindParams } = vi.hoisted(() => ({ execute: vi.fn(), prepare: vi.fn(), bindParams: vi.fn() }));
+vi.mock("@forge/sql", () => ({
+  sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
+}));
+
+import { clearCells, formatCells } from "../../src/repositories/cells";
+
+// a query with its whitespace squashed, so tests can match on it
+const query = (call: number) => String(prepare.mock.calls[call][0]).replace(/\s+/g, " ");
+
+beforeEach(() => {
+  execute.mockReset();
+  execute.mockResolvedValue({ rows: { affectedRows: 1 } });
+  prepare.mockClear();
+  bindParams.mockClear();
+});
+
+test("clearing empties the cells, then deletes the ones with no formatting", async () => {
+  await clearCells("s1", [{ rowIdx: 0, colIdx: 1 }, { rowIdx: 2, colIdx: 3 }], "abc");
+
+  expect(prepare).toHaveBeenCalledTimes(2);
+  expect(query(0)).toContain("UPDATE cells SET kind = 'empty', value = NULL, updated_by = ?");
+  expect(bindParams).toHaveBeenNthCalledWith(1, "abc", "s1", 0, 1, 2, 3);
+  expect(query(1)).toContain("DELETE FROM cells");
+  expect(query(1)).toContain("kind = 'empty' AND is_bold = FALSE AND is_italic = FALSE AND font_size IS NULL AND font_color IS NULL");
+  expect(query(1)).toContain("AND is_strikethrough = FALSE AND fill_color IS NULL AND h_align IS NULL AND font_family IS NULL AND borders IS NULL");
+  expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 0, 1, 2, 3);
+});
+
+test("formatting names only the sent columns and binds their values", async () => {
+  await formatCells("s1", [{ rowIdx: 0, colIdx: 0 }, { rowIdx: 0, colIdx: 1 }], { isBold: true, fontColor: null }, "abc");
+
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(query(0)).toContain("(sheet_id, row_idx, col_idx, kind, value, updated_by, is_bold, font_color)");
+  expect(query(0)).toContain("VALUES (?, ?, ?, 'empty', NULL, ?, ?, ?), (?, ?, ?, 'empty', NULL, ?, ?, ?)");
+  expect(query(0)).toContain("ON DUPLICATE KEY UPDATE is_bold = VALUES(is_bold), font_color = VALUES(font_color), updated_by = VALUES(updated_by)");
+  expect(query(0)).not.toContain("font_size");
+  expect(query(0)).not.toContain("kind = VALUES");
+  expect(bindParams).toHaveBeenCalledWith("s1", 0, 0, "abc", true, null, "s1", 0, 1, "abc", true, null);
+});
+
+test("the new styles map to their own columns", async () => {
+  await formatCells("s1", [{ rowIdx: 0, colIdx: 0 }], { fillColor: "#FFF59D", hAlign: "center" }, "abc");
+
+  expect(query(0)).toContain("(sheet_id, row_idx, col_idx, kind, value, updated_by, fill_color, h_align)");
+  expect(query(0)).toContain("ON DUPLICATE KEY UPDATE fill_color = VALUES(fill_color), h_align = VALUES(h_align), updated_by = VALUES(updated_by)");
+  expect(query(0)).not.toContain("is_strikethrough");
+  expect(query(0)).not.toContain("font_family");
+  expect(bindParams).toHaveBeenCalledWith("s1", 0, 0, "abc", "#FFF59D", "center");
+});
+
+test("borders are bound as json text in their own column", async () => {
+  await formatCells("s1", [{ rowIdx: 0, colIdx: 0 }, { rowIdx: 0, colIdx: 1 }], { borders: { top: { color: "#000000", style: "thin" } } }, "abc");
+  await formatCells("s1", [{ rowIdx: 1, colIdx: 0 }], { borders: null }, "abc");
+
+  expect(query(0)).toContain("(sheet_id, row_idx, col_idx, kind, value, updated_by, borders)");
+  expect(query(0)).toContain("ON DUPLICATE KEY UPDATE borders = VALUES(borders), updated_by = VALUES(updated_by)");
+  const json = '{"top":{"color":"#000000","style":"thin"}}';
+  expect(bindParams).toHaveBeenNthCalledWith(1, "s1", 0, 0, "abc", json, "s1", 0, 1, "abc", json);
+  expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 1, 0, "abc", null);
+});
+
+test("formatting with no fields sent does nothing", async () => {
+  await formatCells("s1", [{ rowIdx: 0, colIdx: 0 }], {}, "abc");
+
+  expect(prepare).not.toHaveBeenCalled();
+});

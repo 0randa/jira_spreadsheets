@@ -10,7 +10,16 @@ type JiraCountBody = JiraErrorBody & {
   count?: number;
 };
 
-const errorFromResponse = (status: number, body: JiraErrorBody): Error => {
+export type JiraSearchBody = {
+  issues?: { fields?: Record<string, unknown> }[];
+  nextPageToken?: string;
+  isLast?: boolean;
+};
+
+// one page of a search, with one field's value per issue
+export type IssuePage = { values: number[]; nextPageToken: string | null };
+
+const errorFromResponse =(status: number, body: JiraErrorBody): Error => {
   const messages = [
     ...(body.errorMessages ?? []),
     ...Object.values(body.errors ?? {}),
@@ -39,6 +48,36 @@ export const countFromResponse = (
   }
 
   throw errorFromResponse(status, body);
+};
+
+/**
+ * Turns a Jira search page into numbers we can add up.
+ * kept separate from jira.ts so we can test it without forge
+ * an empty field (null) or anything that isn't a number counts as 0
+ *
+ * @param body the json from POST /rest/api/3/search/jql
+ * @param fieldId the field we asked for, e.g. "timespent"
+ * @returns one number per issue, and the next page's token (null if last)
+ * @throws if the page has no issues list
+ */
+export const pageFromResponse = (
+  body: JiraSearchBody,
+  fieldId: string,
+): IssuePage => {
+  if (!Array.isArray(body.issues)) {
+    throw new Error("Jira sent back a search page we couldn't read.");
+  }
+
+  const values = body.issues.map((issue) => {
+    const value = issue.fields?.[fieldId];
+    return typeof value === "number" ? value : 0;
+  });
+  const nextPageToken =
+    body.isLast !== true && typeof body.nextPageToken === "string"
+      ? body.nextPageToken
+      : null;
+
+  return { values, nextPageToken };
 };
 
 /**

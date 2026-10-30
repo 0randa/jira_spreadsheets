@@ -1,12 +1,18 @@
 import { sql } from "@forge/sql";
+import type { CellFormat } from "../../shared/api";
 import type { CellPosition, CellRow, CellWrite } from "../services/sheet";
 
 // keeps each statement's parameter list a sensible size
 const CHUNK_SIZE = 500;
 
-type CellDbRow = Omit<CellRow, "isBold" | "isItalic" | "updatedAt"> & {
+type CellDbRow = Omit<
+  CellRow,
+  "isBold" | "isItalic" | "isStrikethrough" | "borders" | "updatedAt"
+> & {
   isBold: number | boolean;
   isItalic: number | boolean;
+  isStrikethrough: number | boolean;
+  borders: string | null;
   updatedAt: string | Date;
 };
 
@@ -30,6 +36,8 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
       `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value,
               is_bold AS isBold, is_italic AS isItalic,
               font_size AS fontSize, font_color AS fontColor,
+              is_strikethrough AS isStrikethrough, fill_color AS fillColor,
+              h_align AS hAlign, font_family AS fontFamily, borders,
               updated_by AS updatedBy, updated_at AS updatedAt
        FROM cells WHERE sheet_id = ?
        ORDER BY row_idx, col_idx`,
@@ -42,6 +50,8 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
     ...row,
     isBold: Boolean(row.isBold),
     isItalic: Boolean(row.isItalic),
+    isStrikethrough: Boolean(row.isStrikethrough),
+    borders: row.borders === null ? null : JSON.parse(row.borders),
     updatedAt:
       row.updatedAt instanceof Date
         ? row.updatedAt.toISOString()
@@ -49,7 +59,19 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
   }));
 };
 
-// TODO(#9): write the formatting columns, see backend-spec §2
+// format fields and their columns, column names only ever come from here
+const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
+  isBold: "is_bold",
+  isItalic: "is_italic",
+  fontSize: "font_size",
+  fontColor: "font_color",
+  isStrikethrough: "is_strikethrough",
+  fillColor: "fill_color",
+  hAlign: "h_align",
+  fontFamily: "font_family",
+  borders: "borders",
+};
+
 /**
  * Saves cells, adding new ones and overwriting existing ones.
  * formatting is left alone
@@ -89,14 +111,18 @@ export const upsertCells = async (
 };
 
 /**
- * Removes cleared cells.
+ * Clears cells but keeps their formatting.
+ * a cleared cell with no formatting left loses its row,
+ * so only filled or formatted cells have one
  *
  * @param sheetId the sheet's uuid
  * @param cells the positions to clear
+ * @param accountId the user clearing them
  */
-export const deleteCells = async (
+export const clearCells = async (
   sheetId: string,
   cells: CellPosition[],
+  accountId: string | null,
 ): Promise<void> => {
   for (const chunk of chunks(cells)) {
     const conditions = chunk
@@ -105,8 +131,80 @@ export const deleteCells = async (
     const params = chunk.flatMap((cell) => [cell.rowIdx, cell.colIdx]);
 
     await sql
-      .prepare(`DELETE FROM cells WHERE sheet_id = ? AND (${conditions})`)
+      .prepare(
+        `UPDATE cells SET kind = 'empty', value = NULL, updated_by = ?
+         WHERE sheet_id = ? AND (${conditions})`,
+      )
+      .bindParams(accountId, sheetId, ...params)
+      .execute();
+
+    await sql
+      .prepare(
+        `DELETE FROM cells
+         WHERE sheet_id = ? AND kind = 'empty'
+           AND is_bold = FALSE AND is_italic = FALSE
+           AND font_size IS NULL AND font_color IS NULL
+           AND is_strikethrough = FALSE AND fill_color IS NULL
+           AND h_align IS NULL AND font_family IS NULL AND borders IS NULL
+           AND (${conditions})`,
+      )
       .bindParams(sheetId, ...params)
+      .execute();
+  }
+};
+
+/**
+ * Sets the same formatting on some cells, leaving their content alone.
+ * a position with no row yet gets an empty one holding just the style
+ *
+ * @param sheetId the sheet's uuid
+ * @param cells the positions to format
+ * @param format the fields to set, ones left out keep their saved value
+ * @param accountId the user formatting them
+ */
+export const formatCells = async (
+  sheetId: string,
+  cells: CellPosition[],
+  format: CellFormat,
+  accountId: string | null,
+): Promise<void> => {
+  const fields = (Object.keys(FORMAT_COLUMNS) as (keyof CellFormat)[]).filter(
+    (field) => format[field] !== undefined,
+  );
+  if (fields.length === 0) return;
+
+  const columns = fields.map((field) => FORMAT_COLUMNS[field]);
+  // borders are stored as json text
+  const values = fields.map((field) =>
+    field === "borders" && format.borders
+      ? JSON.stringify(format.borders)
+      : format[field],
+  );
+  const updates = [...columns, "updated_by"]
+    .map((column) => `${column} = VALUES(${column})`)
+    .join(", ");
+
+  for (const chunk of chunks(cells)) {
+    const placeholders = chunk
+      .map(() => `(?, ?, ?, 'empty', NULL, ?${", ?".repeat(fields.length)})`)
+      .join(", ");
+    const params = chunk.flatMap((cell) => [
+      sheetId,
+      cell.rowIdx,
+      cell.colIdx,
+      accountId,
+      ...values,
+    ]);
+
+    await sql
+      .prepare(
+        `INSERT INTO cells
+           (sheet_id, row_idx, col_idx, kind, value, updated_by,
+            ${columns.join(", ")})
+         VALUES ${placeholders}
+         ON DUPLICATE KEY UPDATE ${updates}`,
+      )
+      .bindParams(...params)
       .execute();
   }
 };

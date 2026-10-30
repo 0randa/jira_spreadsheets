@@ -6,6 +6,7 @@ import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import type { CellState, CellTicket } from '@/features/grid/cellState'
 import { EMPTY_FILTER } from './fields'
 import { buildFilterJql } from './jql'
+import { METRIC_REQUIRED } from './types'
 import type { FilterState } from './types'
 
 type FilterResult =
@@ -41,18 +42,24 @@ export function createQueryController(cells: CellState) {
     },
     async run(position: CellPosition, raw?: string) {
       const basic = raw === undefined
-      const jql = raw ?? buildFilterJql(state.filter)
+      const jql = raw ?? buildFilterJql(state.filter) // made into JQL
+      const metric = basic ? state.filter.metric : 'count'
+      if (!metric) { error(METRIC_REQUIRED); return }
+
       if (!basic && !jql.trim()) throw new Error('Enter a JQL query before running it.')
+      
       const ticket = cells.beginQuery(position)
       pending.add(ticket)
+
       const id = basic ? ++requestId : requestId
       if (basic) basicTicket = ticket
       if (basic) update({ ...state, filterResult: { state: 'loading' } })
       else update({ ...state, rawError: null })
+    
       try {
-        const result = await runQuery({ metric: 'count', jql })
+        const result = await runQuery({ metric, jql })
         if (!alive || (basic && id !== requestId)) return
-        const applied = cells.finishQuery(ticket, { jql, metric: 'count' }, result.value)
+        const applied = cells.finishQuery(ticket, { jql, metric }, result.value)
         if (basic && id === requestId) update({ ...state, filterResult: applied ? { state: 'success', result } : null })
       } catch (cause) {
         if (alive && cells.current(ticket)) {
@@ -97,11 +104,12 @@ export const useCellQuery = (
     ...state,
     handleFilterChange: (next: FilterState) => controller?.changeFilter(next),
     handleApplyFilter: async () => {
-      const selected = selectedCellRef.current
-      if (!selected) { controller?.error('Select a spreadsheet cell first.'); return }
+      const selected = selectedCellRef.current // gets the current cell position in form CellPosition: { rowIdx: number; colIdx: number } 
+      if (!selected) { controller?.error('Select a spreadsheet cell first.'); return } // checking if a cell is selected or not
       if (!gridRef.current?.isReady() || !controller) { controller?.error('Spreadsheet is not ready.'); return }
-      gridRef.current.commitEdit()
-      await controller.run(selected)
+      gridRef.current.commitEdit() // something handsontable
+
+      await controller.run(selected) // the actual logic for basic filter
     },
     handleRunJql: async (jql: string) => {
       if (!jql.trim()) throw new Error('Enter a JQL query before running it.')

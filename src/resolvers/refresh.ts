@@ -1,6 +1,6 @@
 import type { Request } from "@forge/resolver";
 import type { RefreshSheetResponse } from "../../shared/api";
-import { countIssues, needsConsent, searchCapacityIssues } from "../clients/jira";
+import { countIssues, needsConsent, searchCapacityIssues, metricJira } from "../clients/jira";
 import * as jiraRows from "../repositories/jiraRows";
 import * as cells from "../repositories/cells";
 import { ensureMigrated } from "../repositories/migrations";
@@ -15,7 +15,8 @@ const repo: SheetRepo = { ...sheets, ...cells };
 /**
  * Reruns every jql cell in one tab.
  * frontend calls: invoke("refreshSheet", { sheetId })
- * counts are per user, jira only counts what the viewer can see
+ * each cell uses its own metric. values are per user,
+ * jira only counts what the viewer can see
  *
  * @param req the request forge passes in
  * @returns { results } one per jql cell, e.g. { cell: "A1", ok: true, count: 7 }
@@ -32,7 +33,7 @@ export const refreshSheet = async (
     projectId,
     sheetId,
     repo,
-    countIssues,
+    metricJira,
     needsConsent,
     {
       repo: { ...sheets, ...jiraRows },
