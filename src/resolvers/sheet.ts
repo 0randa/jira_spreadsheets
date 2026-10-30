@@ -3,6 +3,7 @@ import type {
   RenameSheetResponse,
   DeleteSheetResponse,
   CreateSheetResponse,
+  DeleteColumnsResponse,
   GetSheetResponse,
   ListSheetsResponse,
   SaveCellsResponse,
@@ -16,6 +17,7 @@ import {
   COL_COUNT,
   ROW_COUNT,
   addSheet,
+  deleteSheetColumns,
   listProjectSheets,
   loadSheet,
   saveSheetCells,
@@ -113,6 +115,31 @@ export const saveCells = async (
     accountId,
     payload.sheetId,
     payload.cells,
+    repo,
+  );
+};
+
+/**
+ * Deletes some columns and moves the cells right of them left.
+ * frontend calls: invoke("deleteColumns", { sheetId, startCol, count })
+ * on an error, reload the sheet and don't retry
+ *
+ * @param req the request forge passes in
+ * @returns { sheet, cells } the whole sheet after the delete
+ * @throws if sheetId is missing, the range is bad or the sheet isn't this project's
+ */
+export const deleteColumns = async (
+  req: Request,
+): Promise<DeleteColumnsResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { startCol, count } = req.payload as Record<string, unknown>;
+  const { projectId, accountId } = getProjectContext(req);
+  await ensureMigrated();
+  return deleteSheetColumns(
+    projectId,
+    accountId,
+    sheetId,
+    { startCol, count },
     repo,
   );
 };

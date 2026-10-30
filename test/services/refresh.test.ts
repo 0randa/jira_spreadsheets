@@ -105,6 +105,7 @@ const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
     upsertCells: async () => {},
     clearCells: async () => {},
     formatCells: async () => {},
+    deleteColumns: async () => {},
 });
 
 const jqlRow = (

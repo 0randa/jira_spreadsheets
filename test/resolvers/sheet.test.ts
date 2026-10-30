@@ -1,23 +1,28 @@
 import type { Request } from "@forge/resolver";
 import { beforeEach, expect, test, vi } from "vitest";
 
-const { addSheet, ensureMigrated } = vi.hoisted(() => ({
+const { addSheet, deleteSheetColumns, ensureMigrated } = vi.hoisted(() => ({
   addSheet: vi.fn(),
+  deleteSheetColumns: vi.fn(),
   ensureMigrated: vi.fn(),
 }));
 vi.mock("../../src/services/sheet", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/services/sheet")>(),
   addSheet,
+  deleteSheetColumns,
 }));
 vi.mock("../../src/repositories/migrations", () => ({ ensureMigrated }));
 vi.mock("../../src/repositories/sheets", () => ({}));
 vi.mock("../../src/repositories/cells", () => ({}));
 
-import { createSheet } from "../../src/resolvers/sheet";
+import { createSheet, deleteColumns } from "../../src/resolvers/sheet";
 
 const request = (payload: unknown): Request => ({
   payload,
-  context: { extension: { project: { id: "10000", key: "TEST" } } },
+  context: {
+    accountId: "abc",
+    extension: { project: { id: "10000", key: "TEST" } },
+  },
 } as Request);
 
 beforeEach(() => vi.clearAllMocks());
@@ -36,4 +41,23 @@ test.each([undefined, null, [], "blank", 42])("malformed creation payload is rej
   await expect(createSheet(request(payload))).rejects.toThrow("requires an object payload");
   expect(ensureMigrated).not.toHaveBeenCalled();
   expect(addSheet).not.toHaveBeenCalled();
+});
+
+test("deleting columns forwards the range with the trusted context", async () => {
+  const response = { sheet: { id: "s1" }, cells: [] };
+  deleteSheetColumns.mockResolvedValueOnce(response);
+
+  expect(await deleteColumns(request({
+    sheetId: "s1", startCol: 2, count: 1, projectId: "other",
+  }))).toEqual(response);
+  expect(ensureMigrated).toHaveBeenCalledOnce();
+  expect(deleteSheetColumns).toHaveBeenCalledWith(
+    "10000", "abc", "s1", { startCol: 2, count: 1 }, expect.any(Object),
+  );
+});
+
+test("deleting columns needs a sheetId", async () => {
+  await expect(deleteColumns(request({ startCol: 2, count: 1 })))
+    .rejects.toThrow("sheetId is required.");
+  expect(deleteSheetColumns).not.toHaveBeenCalled();
 });
