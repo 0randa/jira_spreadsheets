@@ -5,7 +5,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { clearCells, deleteColumns, formatCells } from "../../src/repositories/cells";
+import { clearCells, deleteColumns, formatCells, listCells, upsertCells } from "../../src/repositories/cells";
 
 // a query with its whitespace squashed, so tests can match on it
 const query = (call: number) => String(prepare.mock.calls[call][0]).replace(/\s+/g, " ");
@@ -21,12 +21,36 @@ test("clearing empties the cells, then deletes the ones with no formatting", asy
   await clearCells("s1", [{ rowIdx: 0, colIdx: 1 }, { rowIdx: 2, colIdx: 3 }], "abc");
 
   expect(prepare).toHaveBeenCalledTimes(2);
-  expect(query(0)).toContain("UPDATE cells SET kind = 'empty', value = NULL, updated_by = ?");
+  expect(query(0)).toContain("UPDATE cells SET kind = 'empty', value = NULL, cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL, updated_by = ?");
   expect(bindParams).toHaveBeenNthCalledWith(1, "abc", "s1", 0, 1, 2, 3);
   expect(query(1)).toContain("DELETE FROM cells");
   expect(query(1)).toContain("kind = 'empty' AND is_bold = FALSE AND is_italic = FALSE AND font_size IS NULL AND font_color IS NULL");
   expect(query(1)).toContain("AND is_strikethrough = FALSE AND fill_color IS NULL AND h_align IS NULL AND font_family IS NULL AND borders IS NULL");
   expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 0, 1, 2, 3);
+});
+
+test("saving new content clears the old jql result", async () => {
+  await upsertCells("s1", [{ rowIdx: 0, colIdx: 0, kind: "manual", value: "5" }], "abc");
+
+  expect(query(0)).toContain("value = VALUES(value), cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL, updated_by = VALUES(updated_by)");
+});
+
+test("listing reads the saved result and turns dates into iso strings", async () => {
+  execute.mockResolvedValueOnce({
+    rows: [{
+      rowIdx: 0, colIdx: 0, kind: "jql", value: "{}", isBold: 0, isItalic: 0,
+      fontSize: null, fontColor: null, isStrikethrough: 0, fillColor: null,
+      hAlign: null, fontFamily: null, borders: null, cachedResult: "53",
+      syncedAt: new Date("2026-10-30T04:12:00.000Z"), updatedBy: null,
+      updatedAt: "2026-10-30 04:12:00.000",
+    }],
+  });
+
+  const [row] = await listCells("s1");
+
+  expect(query(0)).toContain("cached_result AS cachedResult, jql_last_synced_at AS syncedAt");
+  expect(row.cachedResult).toBe("53");
+  expect(row.syncedAt).toBe("2026-10-30T04:12:00.000Z");
 });
 
 test("formatting names only the sent columns and binds their values", async () => {

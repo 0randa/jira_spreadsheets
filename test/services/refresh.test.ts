@@ -99,7 +99,8 @@ const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
     listCells: async () => rows.map((row) => ({
         rowIdx: 0, colIdx: 0, kind: 'manual', value: '', isBold: false, isItalic: false,
         fontSize: null, fontColor: null, isStrikethrough: false, fillColor: null,
-        hAlign: null, fontFamily: null, borders: null, updatedBy: null, updatedAt: '',
+        hAlign: null, fontFamily: null, borders: null, cachedResult: null,
+        syncedAt: null, updatedBy: null, updatedAt: '',
         ...row,
     })),
     upsertCells: async () => {},
@@ -142,9 +143,9 @@ test('toRefreshCells keeps only jql cells and names them A1-style', () => {
         updatedBy: null, updatedAt: '',
     };
     const cells: Cell[] = [
-        { ...base, rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } },
+        { ...base, rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' }, result: null, syncedAt: null },
         { ...base, rowIdx: 0, colIdx: 1, kind: 'manual', value: 'hello' },
-        { ...base, rowIdx: 4, colIdx: 2, kind: 'jql', value: { jql: 'priority = High', metric: 'count' } },
+        { ...base, rowIdx: 4, colIdx: 2, kind: 'jql', value: { jql: 'priority = High', metric: 'count' }, result: 3, syncedAt: '' },
     ];
 
     assert.deepStrictEqual(toRefreshCells(cells), [

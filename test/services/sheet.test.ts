@@ -31,6 +31,8 @@ const blankRow = (rowIdx: number, colIdx: number): CellRow => ({
   hAlign: null,
   fontFamily: null,
   borders: null,
+  cachedResult: null,
+  syncedAt: null,
   updatedBy: null,
   updatedAt: "2026-10-12T00:00:00.000Z",
 });
@@ -492,6 +494,8 @@ test("rowToCell parses booleans and jql json from the database", () => {
     hAlign: null,
     fontFamily: null,
     borders: null,
+    cachedResult: null,
+    syncedAt: null,
     updatedBy: null,
     updatedAt: "2026-10-12T00:00:00.000Z",
   });
@@ -504,6 +508,32 @@ test("rowToCell parses booleans and jql json from the database", () => {
     editorMode: "basic",
   });
   assert.equal(cell.sheetId, "s1");
+  // nothing saved yet
+  if (cell.kind !== "jql") return;
+  assert.equal(cell.result, null);
+  assert.equal(cell.syncedAt, null);
+});
+
+test("rowToCell turns a saved jql result back into a number", () => {
+  const cell = rowToCell("s1", {
+    ...blankRow(0, 0),
+    kind: "jql",
+    value: '{"jql":"status = Done","metric":"timeSpent"}',
+    cachedResult: "12.5",
+    syncedAt: "2026-10-30T04:12:00.000Z",
+  });
+
+  assert.equal(cell.kind, "jql");
+  if (cell.kind !== "jql") return;
+  assert.equal(cell.result, 12.5);
+  assert.equal(cell.syncedAt, "2026-10-30T04:12:00.000Z");
+});
+
+test("rowToCell leaves the result off non-jql cells", () => {
+  const cell = rowToCell("s1", { ...blankRow(0, 0), kind: "manual", value: "5" });
+
+  assert.equal("result" in cell, false);
+  assert.equal("syncedAt" in cell, false);
 });
 
 test("a formula saves and reloads as the same expression", async () => {
