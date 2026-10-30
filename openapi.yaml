@@ -290,6 +290,44 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /deleteColumns:
+    post:
+      tags: [Sheet]
+      operationId: deleteColumns
+      summary: Delete columns and move the cells after them left
+      description: |
+        `invoke("deleteColumns", { sheetId, startCol, count })`.
+
+        Deletes columns `startCol` to `startCol + count - 1` (0-based) and
+        moves every cell right of them left by `count`, keeping formatting.
+        Formula references move too: `=E1` becomes `=D1` after deleting C,
+        a range across the deleted columns shrinks, and a reference into
+        them becomes `#REF!`.
+
+        Fails with `Sheet not found.`, `Columns can only be deleted on Blank
+        and Import CSV sheets.` or `Choose columns inside the grid.`.
+        The writes aren't atomic, so on a failure reload with `getSheet` and
+        **don't retry**: a retry would delete another column.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteColumnsRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              startCol: 2
+              count: 1
+      responses:
+        "200":
+          description: The whole sheet after the delete, the same as getSheet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
   /runQuery:
     post:
       tags: [Jira]
@@ -657,6 +695,24 @@ components:
         sheetId:
           type: string
           format: uuid
+
+    DeleteColumnsRequest:
+      type: object
+      required: [sheetId, startCol, count]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        startCol:
+          type: integer
+          minimum: 0
+          maximum: 25
+          description: First column to delete, 0-based
+        count:
+          type: integer
+          minimum: 1
+          maximum: 26
+          description: How many columns, with startCol + count at most 26
 
     SheetSummary:
       type: object
