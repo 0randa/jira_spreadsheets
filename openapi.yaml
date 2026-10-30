@@ -39,6 +39,138 @@ tags:
     description: Re-run JQL cells, in `src/resolvers/refresh.ts`
 
 paths:
+  /listSprints:
+    post:
+      tags: [Jira]
+      operationId: listSprints
+      summary: List unique sprints from the current project's Scrum boards
+      responses:
+        "200":
+          description: All visible sprints, deduplicated by ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sprints]
+                properties:
+                  sprints:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SprintOption'
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /saveRowInputs:
+    post:
+      tags: [Sheet]
+      operationId: saveRowInputs
+      summary: Save only changed Available Hours or custom input values
+      description: Sprint Capacity only. Null clears a value. Formula and JQL kinds are unsupported.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, inputs]
+              properties:
+                sheetId:
+                  type: string
+                inputs:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    $ref: '#/components/schemas/RowInput'
+      responses:
+        "200":
+          description: Every requested write completed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [saved]
+                properties:
+                  saved:
+                    type: integer
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /addCustomColumn:
+    post:
+      tags: [Sheet]
+      operationId: addCustomColumn
+      summary: Add a manual custom column with a stable server-generated ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, name]
+              properties:
+                sheetId:
+                  type: string
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+      responses:
+        "200":
+          $ref: '#/components/responses/CustomColumns'
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /renameCustomColumn:
+    post:
+      tags: [Sheet]
+      operationId: renameCustomColumn
+      summary: Rename a custom column while keeping its ID and values
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, columnKey, name]
+              properties:
+                sheetId:
+                  type: string
+                columnKey:
+                  type: string
+                  pattern: '^custom:[A-Za-z0-9-]{1,120}$'
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+      responses:
+        "200":
+          $ref: '#/components/responses/CustomColumns'
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /deleteCustomColumn:
+    post:
+      tags: [Sheet]
+      operationId: deleteCustomColumn
+      summary: Delete a custom column and its inputs on this sheet; safe to retry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, columnKey]
+              properties:
+                sheetId:
+                  type: string
+                columnKey:
+                  type: string
+                  pattern: '^custom:[A-Za-z0-9-]{1,120}$'
+      responses:
+        "200":
+          $ref: '#/components/responses/CustomColumns'
+        default:
+          $ref: '#/components/responses/Failed'
   /ping:
     post:
       tags: [Helpers]
@@ -111,8 +243,10 @@ paths:
         The backend picks the name, "Sheet N", where N keeps counting up
         per project and is never reused, even after a delete. Tab names are
         unique within a project. Jira-backed sheets require configuration, stored
-        in `sheets.config_json`. Creation stores metadata/settings only; Jira row
-        generation and CSV cell import are separate workflows.
+        in `sheets.config_json`. A `sprint_capacity` sheet fetches its sprint
+        from Jira before it is created and stores the assignee rows, so a Jira
+        error (including a consent prompt) creates no sheet. Other types store
+        metadata/settings only; CSV cell import is a separate workflow.
       requestBody:
         required: true
         content:
@@ -448,6 +582,18 @@ paths:
 
 components:
   responses:
+    CustomColumns:
+      description: Updated column definitions; sprint configuration is preserved
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [customColumns]
+            properties:
+              customColumns:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CustomColumn'
     Failed:
       description: |
         The call failed and the `invoke` promise rejects with an `Error`.
@@ -459,6 +605,71 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    SprintOption:
+      type: object
+      required: [id, name, state]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        state:
+          type: string
+          enum: [future, active, closed]
+
+    CustomColumn:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          pattern: '^custom:[A-Za-z0-9-]{1,120}$'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+
+    RowInputValue:
+      description: Text or a finite number; null clears. Available Hours accepts non-negative numbers only.
+      oneOf:
+        - type: string
+          nullable: true
+          maxLength: 32767
+        - type: number
+
+    RowInput:
+      type: object
+      required: [rowKey, columnKey, value]
+      properties:
+        rowKey:
+          type: string
+        columnKey:
+          type: string
+        value:
+          $ref: '#/components/schemas/RowInputValue'
+
+    SprintCapacityRow:
+      type: object
+      required: [rowKey, jiraValues, inputs]
+      properties:
+        rowKey:
+          type: string
+        jiraValues:
+          type: object
+          required: [name, allocatedHours, hasMissingEstimates]
+          properties:
+            name:
+              type: string
+            allocatedHours:
+              type: number
+              description: Sum of known estimates in hours; incomplete when hasMissingEstimates is true.
+            hasMissingEstimates:
+              type: boolean
+        inputs:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/RowInputValue'
     Error:
       type: object
       description: What the rejected `invoke` gives you. Forge may wrap `message`.
@@ -736,6 +947,11 @@ components:
       type: object
       required: [sprintId]
       properties:
+        customColumns:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CustomColumn'
         sprintId:
           type: integer
           minimum: 1
@@ -770,6 +986,17 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Cell"
+        rows:
+          type: array
+          description: Present for Sprint Capacity. Template sheets return cells as an empty array.
+          items:
+            $ref: '#/components/schemas/SprintCapacityRow'
+        lastSyncedAt:
+          type: string
+          nullable: true
+        jiraChangedAt:
+          type: string
+          nullable: true
 
     CellInput:
       description: |
@@ -1036,6 +1263,15 @@ components:
       type: object
       required: [results]
       properties:
+        template:
+          type: object
+          description: Present after a successful Sprint Capacity rebuild. Template failures reject the call.
+          required: [rowCount, changed]
+          properties:
+            rowCount:
+              type: integer
+            changed:
+              type: boolean
         results:
           type: array
           items:

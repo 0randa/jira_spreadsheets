@@ -8,9 +8,12 @@ import type {
   ListSheetsResponse,
   SaveCellsResponse,
 } from "../../shared/api";
+import { searchCapacityIssues } from "../clients/jira";
 import * as cells from "../repositories/cells";
+import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
+import { addCapacitySheet } from "../services/capacity";
 import {
   renameProjectSheet,
   deleteProjectSheet,
@@ -39,7 +42,7 @@ const repo: SheetRepo = { ...sheets, ...cells };
 export const getSheet = async (req: Request): Promise<GetSheetResponse> => {
   const { projectId } = getProjectContext(req);
   await ensureMigrated();
-  return loadSheet(projectId, repo, readSheetId(req.payload));
+  return loadSheet(projectId, repo, readSheetId(req.payload), jiraRows);
 };
 
 /**
@@ -57,12 +60,14 @@ export const listSheets = async (req: Request): Promise<ListSheetsResponse> => {
 };
 
 /**
- * Adds a new empty tab at the end.
+ * Adds a new tab at the end.
  * frontend calls: invoke("createSheet", { type: "blank" })
+ * a sprint capacity tab fetches its sprint from Jira first
  *
  * @param req the request forge passes in
  * @returns { sheet: { id, name, type, order } } the new tab
- * @throws if the payload, sheet type or configuration is invalid
+ * @throws if the payload, sheet type or configuration is invalid,
+ * or Jira fails for a sprint capacity tab
  */
 export const createSheet = async (
   req: Request,
@@ -76,6 +81,15 @@ export const createSheet = async (
 
   const { type, config } = payload as Record<string, unknown>;
   await ensureMigrated();
+  // capacity sheets start with their Jira rows filled in
+  if (type === "sprint_capacity") {
+    return addCapacitySheet(
+      projectId,
+      config,
+      { ...repo, ...jiraRows },
+      searchCapacityIssues,
+    );
+  }
   return addSheet(projectId, type, repo, config);
 };
 
