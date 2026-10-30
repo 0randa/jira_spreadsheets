@@ -167,7 +167,8 @@ When these operations are implemented, add their exact request/reply types to `s
 - Worksheet positions are unique within a project through the `v3_008` `(project_id, sheet_order)` index.
 - `projects.next_sheet_number` is the project-local counter used when allocating default `Sheet N` names.
 - Relationships between the six tables are logical. The schema does not rely on foreign keys or cascade deletion.
-- Several fields are reserved for future functionality, including formatting, cached Jira results, sync timestamps and worksheet configuration.
+- Several fields are reserved for future functionality, including the `jira_rows` sync timestamps and `sheet_user_state`.
+- A JQL cell's saved result lives in `cells.cached_result`, with `jql_last_synced_at` returned as `syncedAt`. Every content write (`upsertCells`, `clearCells`) sets `cached_result`, `jql_last_synced_at` and `jql_changed_at` to NULL, so a result never outlives the query that produced it.
 
 Feature rules that depend on these constraints, including creation concurrency and deletion recovery, belong in `WORKBOOK_BEHAVIOUR.md`.
 
