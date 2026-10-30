@@ -31,7 +31,7 @@ type CellDbRow = Omit<
 const toTimestamp = (value: string | Date) =>
   value instanceof Date ? value.toISOString() : String(value);
 
-// a saved jql result is stale once the cell's content changes
+// a saved jql result is stale once a cell is cleared
 const CLEAR_RESULT =
   "cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL";
 
@@ -91,9 +91,13 @@ const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
   borders: "borders",
 };
 
+// stamped now when the cell comes with a jql result, null otherwise
+const STAMP = "IF(? = 1, CURRENT_TIMESTAMP(3), NULL)";
+
 /**
  * Saves cells, adding new ones and overwriting existing ones.
- * formatting is left alone
+ * formatting is left alone. a jql cell sent with its result saves it,
+ * any other write clears the old one
  *
  * @param sheetId the sheet's uuid
  * @param cells the cells to save
@@ -105,24 +109,36 @@ export const upsertCells = async (
   accountId: string | null,
 ): Promise<void> => {
   for (const chunk of chunks(cells)) {
-    const placeholders = chunk.map(() => "(?, ?, ?, ?, ?, ?)").join(", ");
-    const params = chunk.flatMap((cell) => [
-      sheetId,
-      cell.rowIdx,
-      cell.colIdx,
-      cell.kind,
-      cell.value,
-      accountId,
-    ]);
+    const placeholders = chunk
+      .map(() => `(?, ?, ?, ?, ?, ?, ?, ${STAMP}, ${STAMP})`)
+      .join(", ");
+    const params = chunk.flatMap((cell) => {
+      const stamped = cell.result === undefined ? 0 : 1;
+      return [
+        sheetId,
+        cell.rowIdx,
+        cell.colIdx,
+        cell.kind,
+        cell.value,
+        accountId,
+        cell.result === undefined ? null : String(cell.result),
+        stamped,
+        stamped,
+      ];
+    });
 
     await sql
       .prepare(
-        `INSERT INTO cells (sheet_id, row_idx, col_idx, kind, value, updated_by)
+        `INSERT INTO cells
+           (sheet_id, row_idx, col_idx, kind, value, updated_by,
+            cached_result, jql_last_synced_at, jql_changed_at)
          VALUES ${placeholders}
          ON DUPLICATE KEY UPDATE
            kind = VALUES(kind),
            value = VALUES(value),
-           ${CLEAR_RESULT},
+           cached_result = VALUES(cached_result),
+           jql_last_synced_at = VALUES(jql_last_synced_at),
+           jql_changed_at = VALUES(jql_changed_at),
            updated_by = VALUES(updated_by)`,
       )
       .bindParams(...params)
