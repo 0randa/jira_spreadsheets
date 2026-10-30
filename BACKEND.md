@@ -398,6 +398,7 @@ Backend cell updates are replacements of one stored cell state, not independent 
 - Value changes must preserve formatting unless the operation intentionally changes it.
 - Do not persist toolbar visual state separately. UI state should derive from persisted cell data.
 - Stale Jira work for an old JQL definition must not repopulate a cell after its kind/query has changed.
+- Refresh saves each ok JQL result (`saveResults`) only where the cell still holds the same stored query text it ran. `jql_last_synced_at` moves on every save, `jql_changed_at` only when the number differs, and `updated_at` stays put. A failed cell keeps its last saved result, and a failed save fails the refresh.
 - Persist supported scalar type information consistently through `value_type`.
 
 ### 6.2 Multi-step writes and reconciliation
