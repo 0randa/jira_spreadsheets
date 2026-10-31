@@ -229,6 +229,17 @@ export type SaveCellsResponse = {
   results: SaveCellResult[];
 };
 
+// invoke("deleteColumns", payload)
+export type DeleteColumnsRequest = {
+  sheetId: string;
+  startCol: number; // 0-based, first column to delete
+  count: number; // how many columns, at least 1
+};
+
+// the whole sheet after the delete. its own name, like every call here,
+// so it can change later without touching getSheet
+export type DeleteColumnsResponse = GetSheetResponse;
+
 // ---- jira counts (src/resolvers/query.ts) ----
 
 // invoke("runQuery", payload)

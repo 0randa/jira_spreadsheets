@@ -6,6 +6,7 @@ import {
   renameProjectSheet,
   deleteProjectSheet,
   addSheet,
+  deleteSheetColumns,
   listProjectSheets,
   loadSheet,
   rowToCell,
@@ -110,6 +111,16 @@ const fakeRepo = () => {
         if (formatted) sheetCells!.set(key, kept);
         else sheetCells!.delete(key);
       }
+    },
+    deleteColumns: async (sheetId, startCol, count) => {
+      const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
+      const moved = new Map<string, CellRow>();
+      for (const row of sheetCells.values()) {
+        if (row.colIdx >= startCol && row.colIdx < startCol + count) continue;
+        const colIdx = row.colIdx < startCol ? row.colIdx : row.colIdx - count;
+        moved.set(`${row.rowIdx}:${colIdx}`, { ...row, colIdx });
+      }
+      cells.set(sheetId, moved);
     },
     formatCells: async (sheetId, positions, format, accountId) => {
       calls.formats++;
@@ -1126,4 +1137,109 @@ test.each([
   await expect(addSheet("10000", type, repo, config)).rejects.toThrow();
   expect(counters.size).toBe(0);
   expect(calls.inserts).toBe(0);
+});
+
+// fills a blank tab through saveCells, then deletes column C
+const sheetWithColumns = async (repo: SheetRepo) => {
+  const sheetId = await newSheet(repo);
+  await saveSheetCells("10000", "abc", sheetId, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "a" },
+    { rowIdx: 0, colIdx: 2, kind: "manual", value: "c" },
+    { rowIdx: 0, colIdx: 4, kind: "manual", value: "e", isBold: true },
+    { rowIdx: 1, colIdx: 0, kind: "formula", value: "=SUM(B1:E1)" },
+    { rowIdx: 1, colIdx: 4, kind: "formula", value: "=C1+E1" },
+    { rowIdx: 2, colIdx: 4, kind: "formula", value: "=A1" },
+  ], repo);
+  return sheetId;
+};
+
+const cellAt = (cells: Cell[], rowIdx: number, colIdx: number) =>
+  cells.find((cell) => cell.rowIdx === rowIdx && cell.colIdx === colIdx);
+
+test("deleting a column moves the cells right of it left", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithColumns(repo);
+
+  const { cells } = await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 0, 0)?.value, "a");
+  assert.equal(cellAt(cells, 0, 3)?.value, "e");
+  assert.equal(cellAt(cells, 0, 3)?.isBold, true);
+  assert.equal(cellAt(cells, 0, 4), undefined);
+  assert.isFalse(cells.some((cell) => cell.value === "c"));
+});
+
+test("deleting a column rewrites formulas and saves them where they moved", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithColumns(repo);
+
+  const { cells } = await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 1, 0)?.value, "=SUM(B1:D1)");
+  assert.equal(cellAt(cells, 1, 3)?.value, "=#REF!+D1");
+  assert.equal(cellAt(cells, 2, 3)?.value, "=A1");
+});
+
+test("unchanged formulas aren't saved again", async () => {
+  const { repo, calls } = fakeRepo();
+  const sheetId = await newSheet(repo);
+  await saveSheetCells("10000", "abc", sheetId, [
+    { rowIdx: 0, colIdx: 4, kind: "formula", value: "=A1" },
+  ], repo);
+  const upserts = calls.upserts;
+
+  await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.equal(calls.upserts, upserts);
+});
+
+test("the response is the sheet as getSheet would load it", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithColumns(repo);
+
+  const deleted = await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.deepStrictEqual(deleted, await loadSheet("10000", repo, sheetId));
+});
+
+test("columns can't be deleted on template sheets", async () => {
+  const { repo } = fakeRepo();
+  const { sheet } = await addSheet("10000", "from_jira", repo);
+
+  await expect(
+    deleteSheetColumns("10000", "abc", sheet.id, { startCol: 0, count: 1 }, repo),
+  ).rejects.toThrow("Columns can only be deleted on Blank and Import CSV sheets.");
+});
+
+test.each([
+  { startCol: 0, count: 0 },
+  { startCol: 25, count: 2 },
+  { startCol: -1, count: 1 },
+  { startCol: 1.5, count: 1 },
+  { startCol: "2", count: 1 },
+  null,
+])("a bad column range is rejected: %j", async (input) => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await expect(
+    deleteSheetColumns("10000", "abc", sheetId, input, repo),
+  ).rejects.toThrow("Choose columns inside the grid.");
+});
+
+test("another project's sheet isn't found", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo, "20000");
+
+  await expect(
+    deleteSheetColumns("10000", "abc", sheetId, { startCol: 0, count: 1 }, repo),
+  ).rejects.toThrow("Sheet not found.");
 });
