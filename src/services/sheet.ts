@@ -9,6 +9,7 @@ import type {
   CellValueType,
   CreateSheetResponse,
   DeleteColumnsResponse,
+  DeleteRowsResponse,
   GetSheetResponse,
   HAlign,
   ListSheetsResponse,
@@ -112,9 +113,10 @@ export type SheetRepo = {
     format: CellFormat,
     accountId: string | null,
   ) => Promise<void>;
-  deleteColumns: (
+  deleteLines: (
     sheetId: string,
-    startCol: number,
+    column: "col_idx" | "row_idx",
+    start: number,
     count: number,
   ) => Promise<void>;
 };
@@ -745,10 +747,88 @@ export const saveSheetCells = async (
 };
 
 /**
- * Deletes some columns, moves the cells right of them left
+ * Deletes some columns or rows, moves the cells after them back
  * and fixes formulas that pointed at the moved or deleted cells.
  * not atomic: the frontend reloads on an error and never retries,
- * since a retry would delete another column
+ * since a retry would delete another column or row
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user deleting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param axis "col" to delete columns, "row" to delete rows
+ * @param startInput the first one to delete from the payload, 0-based
+ * @param countInput how many to delete from the payload
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the delete, like getSheet
+ * @throws if the sheet isn't this project's, is a template, or the range is bad
+ */
+const deleteSheetLines = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  axis: "col" | "row",
+  startInput: unknown,
+  countInput: unknown,
+  repo: SheetRepo,
+): Promise<GetSheetResponse> => {
+  const lines = axis === "col" ? "columns" : "rows";
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
+  // template sheets keep their rows in jira_rows, not cells
+  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
+    throw new Error(
+      `${axis === "col" ? "Columns" : "Rows"} can only be deleted on ` +
+        "Blank and Import CSV sheets.",
+    );
+  }
+
+  const size = axis === "col" ? COL_COUNT : ROW_COUNT;
+  if (
+    !Number.isInteger(startInput) ||
+    !Number.isInteger(countInput) ||
+    (startInput as number) < 0 ||
+    (countInput as number) < 1 ||
+    (startInput as number) + (countInput as number) > size
+  ) {
+    throw new Error(`Choose ${lines} inside the grid.`);
+  }
+  const start = startInput as number;
+  const deleted = countInput as number;
+  const field = axis === "col" ? "colIdx" : "rowIdx";
+
+  // work out the new formulas before the cells move
+  const rewrites: CellWrite[] = [];
+  for (const row of await repo.listCells(sheetId)) {
+    if (row.kind !== "formula" || row.value === null) continue;
+    const index = row[field];
+    if (index >= start && index < start + deleted) continue;
+
+    const value = shiftFormulaRefs(row.value, axis, start, deleted);
+    if (value === row.value) continue;
+    rewrites.push({
+      rowIdx: row.rowIdx,
+      colIdx: row.colIdx,
+      [field]: index < start ? index : index - deleted,
+      kind: "formula",
+      value,
+    });
+  }
+
+  await repo.deleteLines(
+    sheetId,
+    axis === "col" ? "col_idx" : "row_idx",
+    start,
+    deleted,
+  );
+  if (rewrites.length > 0) {
+    await repo.upsertCells(sheetId, rewrites, accountId);
+  }
+  await repo.touchSheet(sheetId);
+
+  return loadSheet(projectId, repo, sheetId);
+};
+
+/**
+ * Deletes some columns and moves the cells right of them left.
  *
  * @param projectId the project from forge's context
  * @param accountId the user deleting, from forge's context
@@ -765,44 +845,34 @@ export const deleteSheetColumns = async (
   input: unknown,
   repo: SheetRepo,
 ): Promise<DeleteColumnsResponse> => {
-  const sheet = await findProjectSheet(projectId, sheetId, repo);
-  // template sheets keep their rows in jira_rows, not cells
-  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
-    throw new Error("Columns can only be deleted on Blank and Import CSV sheets.");
-  }
-
   const { startCol, count } = (input ?? {}) as Record<string, unknown>;
-  if (
-    !Number.isInteger(startCol) ||
-    !Number.isInteger(count) ||
-    (startCol as number) < 0 ||
-    (count as number) < 1 ||
-    (startCol as number) + (count as number) > COL_COUNT
-  ) {
-    throw new Error("Choose columns inside the grid.");
-  }
-  const start = startCol as number;
-  const deleted = count as number;
+  return deleteSheetLines(
+    projectId, accountId, sheetId, "col", startCol, count, repo,
+  );
+};
 
-  // work out the new formulas before the cells move
-  const rewrites: CellWrite[] = [];
-  for (const row of await repo.listCells(sheetId)) {
-    if (row.kind !== "formula" || row.value === null) continue;
-    if (row.colIdx >= start && row.colIdx < start + deleted) continue;
-
-    const value = shiftFormulaRefs(row.value, "col", start, deleted);
-    if (value === row.value) continue;
-    const colIdx = row.colIdx < start ? row.colIdx : row.colIdx - deleted;
-    rewrites.push({ rowIdx: row.rowIdx, colIdx, kind: "formula", value });
-  }
-
-  await repo.deleteColumns(sheetId, start, deleted);
-  if (rewrites.length > 0) {
-    await repo.upsertCells(sheetId, rewrites, accountId);
-  }
-  await repo.touchSheet(sheetId);
-
-  return loadSheet(projectId, repo, sheetId);
+/**
+ * Deletes some rows and moves the cells below them up.
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user deleting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param input { startRow, count } from the payload, e.g. { 2, 1 } is row 3
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the delete, like getSheet
+ * @throws if the sheet isn't this project's, is a template, or the range is bad
+ */
+export const deleteSheetRows = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  input: unknown,
+  repo: SheetRepo,
+): Promise<DeleteRowsResponse> => {
+  const { startRow, count } = (input ?? {}) as Record<string, unknown>;
+  return deleteSheetLines(
+    projectId, accountId, sheetId, "row", startRow, count, repo,
+  );
 };
 
 /** Case-insensitive UI semantics, with database uniqueness as a second guard. */

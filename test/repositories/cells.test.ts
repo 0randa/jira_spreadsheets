@@ -5,7 +5,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { clearCells, deleteColumns, formatCells } from "../../src/repositories/cells";
+import { clearCells, deleteLines, formatCells } from "../../src/repositories/cells";
 
 // a query with its whitespace squashed, so tests can match on it
 const query = (call: number) => String(prepare.mock.calls[call][0]).replace(/\s+/g, " ");
@@ -69,7 +69,7 @@ test("formatting with no fields sent does nothing", async () => {
 });
 
 test("deleting columns drops them, then parks and unparks the rest", async () => {
-  await deleteColumns("s1", 2, 3);
+  await deleteLines("s1", "col_idx", 2, 3);
 
   expect(prepare).toHaveBeenCalledTimes(4);
   expect(query(0)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
@@ -80,4 +80,17 @@ test("deleting columns drops them, then parks and unparks the rest", async () =>
   expect(bindParams).toHaveBeenNthCalledWith(3, 3, "s1", 5);
   expect(query(3)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
   expect(bindParams).toHaveBeenNthCalledWith(4, "s1");
+});
+
+test("deleting rows runs the same statements on row_idx", async () => {
+  await deleteLines("s1", "row_idx", 10, 2);
+
+  expect(prepare).toHaveBeenCalledTimes(4);
+  expect(query(0)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
+  expect(query(1)).toContain("DELETE FROM cells WHERE sheet_id = ? AND row_idx >= ? AND row_idx < ?");
+  expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 10, 12);
+  expect(query(2)).toContain("UPDATE cells SET row_idx = -(row_idx - ?) - 1 WHERE sheet_id = ? AND row_idx >= ?");
+  expect(bindParams).toHaveBeenNthCalledWith(3, 2, "s1", 12);
+  expect(query(3)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
+  expect(query(0)).not.toContain("col_idx");
 });

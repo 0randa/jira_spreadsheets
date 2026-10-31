@@ -267,6 +267,16 @@ export type DeleteColumnsRequest = {
 // so it can change later without touching getSheet
 export type DeleteColumnsResponse = GetSheetResponse;
 
+// invoke("deleteRows", payload)
+export type DeleteRowsRequest = {
+  sheetId: string;
+  startRow: number; // 0-based, first row to delete
+  count: number; // how many rows, at least 1
+};
+
+// the whole sheet after the delete, named like DeleteColumnsResponse
+export type DeleteRowsResponse = GetSheetResponse;
+
 // ---- jira counts (src/resolvers/query.ts) ----
 
 // invoke("runQuery", payload)

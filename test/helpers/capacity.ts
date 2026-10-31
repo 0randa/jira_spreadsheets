@@ -48,8 +48,8 @@ export const capacityFixture = () => {
     formatCells: async () => {
       throw new Error("Template must not format cells");
     },
-    deleteColumns: async () => {
-      throw new Error("Template must not delete columns");
+    deleteLines: async () => {
+      throw new Error("Template must not delete columns or rows");
     },
     acquireCapacityLease: async (lease) => {
       if (token) {

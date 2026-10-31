@@ -116,7 +116,7 @@ export const importFixture = () => {
       }
       cells.set(sheetId, stored);
     },
-    deleteColumns: async () => {},
+    deleteLines: async () => {},
     insertImportedCells: async (sheetId, writes, accountId) => {
       events.push("cells");
       stage(sheetId, writes, accountId);

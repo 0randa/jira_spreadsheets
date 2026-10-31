@@ -7,6 +7,7 @@ import {
   deleteProjectSheet,
   addSheet,
   deleteSheetColumns,
+  deleteSheetRows,
   listProjectSheets,
   loadSheet,
   rowToCell,
@@ -112,13 +113,15 @@ const fakeRepo = () => {
         else sheetCells!.delete(key);
       }
     },
-    deleteColumns: async (sheetId, startCol, count) => {
+    deleteLines: async (sheetId, column, start, count) => {
+      const field = column === "col_idx" ? "colIdx" : "rowIdx";
       const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
       const moved = new Map<string, CellRow>();
       for (const row of sheetCells.values()) {
-        if (row.colIdx >= startCol && row.colIdx < startCol + count) continue;
-        const colIdx = row.colIdx < startCol ? row.colIdx : row.colIdx - count;
-        moved.set(`${row.rowIdx}:${colIdx}`, { ...row, colIdx });
+        const index = row[field];
+        if (index >= start && index < start + count) continue;
+        const kept = { ...row, [field]: index < start ? index : index - count };
+        moved.set(`${kept.rowIdx}:${kept.colIdx}`, kept);
       }
       cells.set(sheetId, moved);
     },
@@ -1241,5 +1244,79 @@ test("another project's sheet isn't found", async () => {
 
   await expect(
     deleteSheetColumns("10000", "abc", sheetId, { startCol: 0, count: 1 }, repo),
+  ).rejects.toThrow("Sheet not found.");
+});
+
+// fills column A and B through saveCells, for the row tests
+const sheetWithRows = async (repo: SheetRepo) => {
+  const sheetId = await newSheet(repo);
+  await saveSheetCells("10000", "abc", sheetId, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "1" },
+    { rowIdx: 2, colIdx: 0, kind: "manual", value: "3" },
+    { rowIdx: 4, colIdx: 0, kind: "manual", value: "5", isBold: true },
+    { rowIdx: 0, colIdx: 1, kind: "formula", value: "=SUM(A1:A5)" },
+    { rowIdx: 4, colIdx: 1, kind: "formula", value: "=A3+A5" },
+    { rowIdx: 5, colIdx: 1, kind: "formula", value: "=B1" },
+  ], repo);
+  return sheetId;
+};
+
+test("deleting a row moves the cells below it up", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithRows(repo);
+
+  const { cells } = await deleteSheetRows(
+    "10000", "abc", sheetId, { startRow: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 0, 0)?.value, "1");
+  assert.equal(cellAt(cells, 3, 0)?.value, "5");
+  assert.equal(cellAt(cells, 3, 0)?.isBold, true);
+  assert.equal(cellAt(cells, 4, 0), undefined);
+  assert.isFalse(cells.some((cell) => cell.value === "3"));
+});
+
+test("deleting a row rewrites formulas and saves them where they moved", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithRows(repo);
+
+  const { cells } = await deleteSheetRows(
+    "10000", "abc", sheetId, { startRow: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 0, 1)?.value, "=SUM(A1:A4)");
+  assert.equal(cellAt(cells, 3, 1)?.value, "=#REF!+A4");
+  assert.equal(cellAt(cells, 4, 1)?.value, "=B1");
+});
+
+test("rows can't be deleted on template sheets", async () => {
+  const { repo } = fakeRepo();
+  const { sheet } = await addSheet("10000", "from_jira", repo);
+
+  await expect(
+    deleteSheetRows("10000", "abc", sheet.id, { startRow: 0, count: 1 }, repo),
+  ).rejects.toThrow("Rows can only be deleted on Blank and Import CSV sheets.");
+});
+
+test.each([
+  { startRow: 0, count: 0 },
+  { startRow: 199, count: 2 },
+  { startRow: 1.5, count: 1 },
+  { startCol: 0, count: 1 },
+])("a bad row range is rejected: %j", async (input) => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await expect(
+    deleteSheetRows("10000", "abc", sheetId, input, repo),
+  ).rejects.toThrow("Choose rows inside the grid.");
+});
+
+test("deleting rows on another project's sheet isn't found", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo, "20000");
+
+  await expect(
+    deleteSheetRows("10000", "abc", sheetId, { startRow: 0, count: 1 }, repo),
   ).rejects.toThrow("Sheet not found.");
 });

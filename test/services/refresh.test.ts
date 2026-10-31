@@ -107,7 +107,7 @@ const repoWith = (
     upsertCells: async () => {},
     clearCells: async () => {},
     formatCells: async () => {},
-    deleteColumns: async () => {},
+    deleteLines: async () => {},
 });
 
 const jqlRow = (

@@ -4,6 +4,7 @@ import type {
   DeleteSheetResponse,
   CreateSheetResponse,
   DeleteColumnsResponse,
+  DeleteRowsResponse,
   GetSheetResponse,
   ListSheetsResponse,
   SaveCellsResponse,
@@ -21,6 +22,7 @@ import {
   ROW_COUNT,
   addSheet,
   deleteSheetColumns,
+  deleteSheetRows,
   listProjectSheets,
   loadSheet,
   saveSheetCells,
@@ -154,6 +156,31 @@ export const deleteColumns = async (
     accountId,
     sheetId,
     { startCol, count },
+    repo,
+  );
+};
+
+/**
+ * Deletes some rows and moves the cells below them up.
+ * frontend calls: invoke("deleteRows", { sheetId, startRow, count })
+ * on an error, reload the sheet and don't retry
+ *
+ * @param req the request forge passes in
+ * @returns { sheet, cells } the whole sheet after the delete
+ * @throws if sheetId is missing, the range is bad or the sheet isn't this project's
+ */
+export const deleteRows = async (
+  req: Request,
+): Promise<DeleteRowsResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { startRow, count } = req.payload as Record<string, unknown>;
+  const { projectId, accountId } = getProjectContext(req);
+  await ensureMigrated();
+  return deleteSheetRows(
+    projectId,
+    accountId,
+    sheetId,
+    { startRow, count },
     repo,
   );
 };
