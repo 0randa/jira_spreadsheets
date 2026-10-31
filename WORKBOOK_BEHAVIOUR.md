@@ -124,6 +124,7 @@
 - Behaviour:
   - Refresh the selected worksheet's Jira data while preserving unsaved manual edits.
   - Late results must not overwrite another worksheet or newer input.
+  - Each JQL cell keeps one saved result shared by everyone, loaded with the sheet. A failed refresh keeps the last saved result; editing or clearing the cell drops it.
 
 - Frontend:
   - Status: ✅ Implemented.
@@ -150,19 +151,21 @@
 - Backend:
   - Status: ✅ Implemented.
     - Explicit-sheet refresh is connected; live verification is pending.
+    - Saved results are backend-only: the frontend doesn't yet show `result`/`syncedAt` from `getSheet` or send `result` with JQL saves.
   - How:
     - The frontend wrapper passes the selected ID to `refreshSheet({ sheetId })`.
     - `refreshSheet({ sheetId })` calls `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts).
-    - Call `loadSheet` to check ownership and load the requested worksheet's saved cells.
+    - Check ownership with `findSheet`, then read the worksheet's saved cells with `listCells`.
     - Extract saved JQL cells and scope each query to the trusted project.
     - `refreshCells` uses `Promise.allSettled` to return per-cell values or errors. Each cell runs its own metric through `runMetricQuery`; the Story Points field is looked up at most once per refresh.
     - Propagate designated errors, including consent failures.
-    - Return refreshed counts without persisting them.
+    - Save each successful result with `saveResults` before returning, only where the cell still holds the query that ran. Failed cells keep their saved result.
+    - `saveCells` saves a JQL cell's `result` when the frontend sends one (its `runQuery` value); any other content write clears the saved result.
   - Justification:
     - Loading saved definitions ties refresh to the requested worksheet's acknowledged state, rather than unsaved frontend input.
     - Backend project scoping keeps every refreshed query within the trusted project, even when a saved definition contains raw JQL.
     - Per-cell results preserve successful counts when another query fails; rejecting the whole result would discard those usable results.
-    - Returning counts without saving them leaves this as a display refresh; stored-data synchronisation remains a separate, unfinished capability.
+    - Saving results lets a worksheet open with its last known numbers instead of rerunning every query. Skipping cells whose query changed keeps an old result off a new query.
 
 ### 1.4 Synchronisation and change notifications
 
@@ -534,10 +537,10 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - Import creation/persistence is not implemented; target behaviour reuses shared saving and cell-level Jira-query operations.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (shared cell backend).
+    - Imported sheets use existing saving and cell-level Jira-query operations; frontend toolbar integration remains separate.
+  - How: Import persistence is now implemented through `importCsv`; frontend toolbar integration remains separate.
+  - Justification: The imported sheet uses the ordinary cell model and the existing Blank Grid editing/query path.
 
 #### 2.5.2 Imported worksheet
 
@@ -557,10 +560,11 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No Import CSV creation workflow exists; current creation accepts only Blank Grid.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (local tests; hosted Forge verification pending).
+    - `importCsv` accepts frontend-parsed CSV cells, validates before writing, persists values/scalar types/formulas/supported formatting, and publishes a new independent `import_csv` sheet only after all batches complete.
+    - Failed imports clean staged data; cleanup failures return an explicit error. CSV parsing and the chooser are not changed by this backend-only work.
+  - How: `services/importCsv.ts`, `resolvers/importCsv.ts`, `repositories/importCsv.ts`, and bulk insertion in `repositories/cells.ts`; API types in `shared/api.ts` and `openapi.yaml`.
+  - Justification: Existing cell validation, name allocation and editing paths are reused. Numeric meaning is stored in the existing `value_type` column, while identifiers such as `00123` remain text. No JQL or Jira sync metadata is introduced during import.
 
 ## 3. Worksheet tabs
 

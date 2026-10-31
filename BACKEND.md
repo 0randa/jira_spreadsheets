@@ -104,7 +104,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `listSheets` | none | Return worksheet metadata for the current project |
 | `createSheet` | `{ type, config? }` | Create worksheet metadata with validated settings |
 | `getSheet` | `{ sheetId }` | Load one project-owned worksheet and its stored cells |
-| `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs |
+| `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs; a JQL input may carry its `result` |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
 | `deleteColumns` | `{ sheetId, startCol, count }` | Delete Blank/Import CSV columns, move later cells left and rewrite formula references; returns the sheet like `getSheet` |
@@ -170,7 +170,8 @@ When these operations are implemented, add their exact request/reply types to `s
 - Worksheet positions are unique within a project through the `v3_008` `(project_id, sheet_order)` index.
 - `projects.next_sheet_number` is the project-local counter used when allocating default `Sheet N` names.
 - Relationships between the six tables are logical. The schema does not rely on foreign keys or cascade deletion.
-- Several fields are reserved for future functionality, including formatting, cached Jira results, sync timestamps and worksheet configuration.
+- Several fields are reserved for future functionality, including the `jira_rows` sync timestamps and `sheet_user_state`.
+- A JQL cell's saved result lives in `cells.cached_result`, with `jql_last_synced_at` returned as `syncedAt`. Content writes replace or clear it (rules in §6.1), so a result never outlives the query that produced it.
 
 Feature rules that depend on these constraints, including creation concurrency and deletion recovery, belong in `WORKBOOK_BEHAVIOUR.md`.
 
@@ -400,6 +401,8 @@ Backend cell updates are replacements of one stored cell state, not independent 
 - Value changes must preserve formatting unless the operation intentionally changes it.
 - Do not persist toolbar visual state separately. UI state should derive from persisted cell data.
 - Stale Jira work for an old JQL definition must not repopulate a cell after its kind/query has changed.
+- A JQL save with `result` stores it with both timestamps set to now; any other content write (manual, formula, JQL without `result`, clear) sets all three cache columns to NULL.
+- Refresh saves each ok JQL result (`saveResults`) only where the cell still holds the same stored query text it ran. `jql_last_synced_at` moves on every save, `jql_changed_at` only when the number differs, and `updated_at` stays put. A failed cell keeps its last saved result, and a failed save fails the refresh.
 - Persist supported scalar type information consistently through `value_type`.
 
 ### 6.2 Multi-step writes and reconciliation
@@ -532,6 +535,69 @@ User-facing column/editability rules belong in `WORKBOOK_BEHAVIOUR.md`.
 ### 6.7 CSV import persistence and export boundary
 
 **Import scope:** `.csv` only. XLSX import/export is outside the MVP.
+
+The backend import path is implemented as `invoke("importCsv", { fileName, cells })`.
+The frontend remains unchanged. A caller must parse the CSV first and send zero-based
+ordinary cell inputs; `fileName` must end in `.csv` (case insensitive). The backend
+does not read file bytes or validate a CSV dialect from the supplied name.
+
+```ts
+const response = await invoke("importCsv", {
+  fileName: "report.csv",
+  cells: [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "00123" },
+    { rowIdx: 0, colIdx: 1, kind: "manual", value: "123", valueType: "number" },
+  ],
+});
+```
+
+Successful responses contain `{ sheet, importedCells }`. All parsed inputs are
+validated with the existing cell/format validators before a sheet number is
+allocated. Limits are 200 rows × 26 columns, 5,200 unique input positions, 32,767
+characters per value, and 400 KiB for the UTF-8 JSON payload. Oversized or invalid
+input rejects the call instead of truncating. Empty input can create an empty sheet;
+unformatted empty cells are skipped and do not count in `importedCells`.
+
+Manual strings default to `valueType: "text"`; explicit numeric text can use
+`valueType: "number"`. The backend stores the marker in the existing `value_type`
+column and returns it as optional `valueType` metadata through `getSheet`. Leading
+zeros are never inferred away. A manual string beginning with `=` stays literal;
+an explicitly marked `formula` cell stores the expression for frontend calculation.
+Supported formatting can accompany any imported cell, but CSV itself does not
+provide spreadsheet styles. Imported cells cannot contain JQL or Jira sync state.
+Style-only edits preserve scalar metadata; content edits replace it consistently.
+
+The repository writes validated cells in 500-cell statements before inserting the
+sheet row. The existing app-generated name and append-position retry rules are
+reused. This publication order prevents a failed cell batch from exposing a
+half-populated sheet in `listSheets`. No transaction, dependency or migration is
+required. Import cleanup handles both unpublished cells and an uncertain sheet
+publication, scoped to the generated ID and trusted project. It retries transient
+cleanup errors. Persistence failures return `error.code: "IMPORT_FAILED"`; exhausted
+cleanup returns `"IMPORT_CLEANUP_INCOMPLETE"` with the generated ID for administrator
+recovery. Neither is a successful import.
+
+A process termination can leave unpublished orphan cells if cleanup cannot run;
+they are not a visible worksheet and require administrative cleanup. A transport
+failure can also lose a successful acknowledgement; callers should reconcile the
+worksheet list before retrying, since this single-request API has no idempotency
+key. Larger imports and resumable/background ingestion remain outside this slice.
+
+Implementation: `src/services/importCsv.ts`, `src/resolvers/importCsv.ts`,
+`src/repositories/importCsv.ts`, and the existing cell repository. Tests cover
+import/reload/edit, preserved text and numeric types, formulas/styles, project
+isolation, invalid inputs, payload limits, bulk chunks, later-batch failures,
+publication conflicts, and cleanup retries. Hosted Forge SQL verification remains
+required before release.
+
+Changed files for this backend slice:
+- Runtime: `src/services/importCsv.ts`, `src/resolvers/importCsv.ts`,
+  `src/repositories/importCsv.ts`, `src/repositories/cells.ts`,
+  `src/services/sheet.ts`, `src/index.ts`.
+- Contracts/status: `shared/api.ts`, `openapi.yaml`, `BACKEND.md`,
+  `WORKBOOK_BEHAVIOUR.md`.
+- Tests: `test/helpers/importCsv.ts`, `test/services/importCsv.test.ts`,
+  `test/repositories/importCsv.test.ts`, `test/resolvers/importCsv.test.ts`.
 
 Ownership:
 - Frontend selects and parses the CSV file.

@@ -16,8 +16,8 @@ const repo: SheetRepo = { ...sheets, ...cells };
 /**
  * Reruns every jql cell in one tab.
  * frontend calls: invoke("refreshSheet", { sheetId })
- * each cell uses its own metric. values are per user,
- * jira only counts what the viewer can see
+ * each cell uses its own metric. jira counts what the viewer can see,
+ * and the ok results are saved as everyone's
  *
  * @param req the request forge passes in
  * @returns { results } one per jql cell, e.g. { cell: "A1", ok: true, count: 7 }

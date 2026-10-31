@@ -1,20 +1,40 @@
 import { sql } from "@forge/sql";
 import type { CellFormat } from "../../shared/api";
-import type { CellPosition, CellRow, CellWrite } from "../services/sheet";
+import type {
+  CellPosition,
+  CellRow,
+  CellWrite,
+  ResultSave,
+} from "../services/sheet";
+import type { ImportedCellWrite } from "../services/importCsv";
 
 // keeps each statement's parameter list a sensible size
 const CHUNK_SIZE = 500;
 
 type CellDbRow = Omit<
   CellRow,
-  "isBold" | "isItalic" | "isStrikethrough" | "borders" | "updatedAt"
+  | "isBold"
+  | "isItalic"
+  | "isStrikethrough"
+  | "borders"
+  | "syncedAt"
+  | "updatedAt"
 > & {
   isBold: number | boolean;
   isItalic: number | boolean;
   isStrikethrough: number | boolean;
   borders: string | null;
+  syncedAt: string | Date | null;
   updatedAt: string | Date;
 };
+
+// forge sql can hand back dates as strings or Date objects
+const toTimestamp = (value: string | Date) =>
+  value instanceof Date ? value.toISOString() : String(value);
+
+// a saved jql result is stale once a cell is cleared
+const CLEAR_RESULT =
+  "cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL";
 
 const chunks = <T>(items: T[]): T[][] => {
   const out: T[][] = [];
@@ -33,11 +53,13 @@ const chunks = <T>(items: T[]): T[][] => {
 export const listCells = async (sheetId: string): Promise<CellRow[]> => {
   const { rows } = await sql
     .prepare<CellDbRow>(
-      `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value,
+      `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value, value_type AS valueType,
               is_bold AS isBold, is_italic AS isItalic,
               font_size AS fontSize, font_color AS fontColor,
               is_strikethrough AS isStrikethrough, fill_color AS fillColor,
               h_align AS hAlign, font_family AS fontFamily, borders,
+              cached_result AS cachedResult,
+              jql_last_synced_at AS syncedAt,
               updated_by AS updatedBy, updated_at AS updatedAt
        FROM cells WHERE sheet_id = ?
        ORDER BY row_idx, col_idx`,
@@ -52,10 +74,8 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
     isItalic: Boolean(row.isItalic),
     isStrikethrough: Boolean(row.isStrikethrough),
     borders: row.borders === null ? null : JSON.parse(row.borders),
-    updatedAt:
-      row.updatedAt instanceof Date
-        ? row.updatedAt.toISOString()
-        : String(row.updatedAt),
+    syncedAt: row.syncedAt === null ? null : toTimestamp(row.syncedAt),
+    updatedAt: toTimestamp(row.updatedAt),
   }));
 };
 
@@ -72,9 +92,13 @@ const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
   borders: "borders",
 };
 
+// stamped now when the cell comes with a jql result, null otherwise
+const STAMP = "IF(? = 1, CURRENT_TIMESTAMP(3), NULL)";
+
 /**
  * Saves cells, adding new ones and overwriting existing ones.
- * formatting is left alone
+ * formatting is left alone. a jql cell sent with its result saves it,
+ * any other write clears the old one
  *
  * @param sheetId the sheet's uuid
  * @param cells the cells to save
@@ -86,23 +110,38 @@ export const upsertCells = async (
   accountId: string | null,
 ): Promise<void> => {
   for (const chunk of chunks(cells)) {
-    const placeholders = chunk.map(() => "(?, ?, ?, ?, ?, ?)").join(", ");
-    const params = chunk.flatMap((cell) => [
-      sheetId,
-      cell.rowIdx,
-      cell.colIdx,
-      cell.kind,
-      cell.value,
-      accountId,
-    ]);
+    const placeholders = chunk
+      .map(() => `(?, ?, ?, ?, ?, ?, ?, ${STAMP}, ${STAMP})`)
+      .join(", ");
+    const params = chunk.flatMap((cell) => {
+      const stamped = cell.result === undefined ? 0 : 1;
+      return [
+        sheetId,
+        cell.rowIdx,
+        cell.colIdx,
+        cell.kind,
+        cell.value,
+        accountId,
+        cell.result === undefined ? null : String(cell.result),
+        stamped,
+        stamped,
+      ];
+    });
 
+    // an edit drops any imported value type, so new text isn't kept as a number
     await sql
       .prepare(
-        `INSERT INTO cells (sheet_id, row_idx, col_idx, kind, value, updated_by)
+        `INSERT INTO cells
+           (sheet_id, row_idx, col_idx, kind, value, updated_by,
+            cached_result, jql_last_synced_at, jql_changed_at)
          VALUES ${placeholders}
          ON DUPLICATE KEY UPDATE
            kind = VALUES(kind),
            value = VALUES(value),
+           value_type = NULL,
+           cached_result = VALUES(cached_result),
+           jql_last_synced_at = VALUES(jql_last_synced_at),
+           jql_changed_at = VALUES(jql_changed_at),
            updated_by = VALUES(updated_by)`,
       )
       .bindParams(...params)
@@ -132,7 +171,8 @@ export const clearCells = async (
 
     await sql
       .prepare(
-        `UPDATE cells SET kind = 'empty', value = NULL, updated_by = ?
+        `UPDATE cells SET kind = 'empty', value = NULL, ${CLEAR_RESULT},
+           updated_by = ?, value_type = NULL
          WHERE sheet_id = ? AND (${conditions})`,
       )
       .bindParams(accountId, sheetId, ...params)
@@ -194,6 +234,41 @@ export const deleteColumns = async (
 };
 
 /**
+ * Saves refreshed jql results, one cell at a time.
+ * a cell whose query changed since the refresh started is skipped,
+ * and updated_at stays put since a refresh isn't an edit
+ *
+ * @param sheetId the sheet's uuid
+ * @param saves the ok results, each with the query text it ran
+ */
+export const saveResults = async (
+  sheetId: string,
+  saves: ResultSave[],
+): Promise<void> => {
+  for (const save of saves) {
+    await sql
+      .prepare(
+        `UPDATE cells
+         SET cached_result = ?,
+             jql_last_synced_at = CURRENT_TIMESTAMP(3),
+             jql_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jql_changed_at),
+             updated_at = updated_at
+         WHERE sheet_id = ? AND row_idx = ? AND col_idx = ?
+           AND kind = 'jql' AND value = ?`,
+      )
+      .bindParams(
+        String(save.result),
+        save.changed ? 1 : 0,
+        sheetId,
+        save.rowIdx,
+        save.colIdx,
+        save.value,
+      )
+      .execute();
+  }
+};
+
+/**
  * Sets the same formatting on some cells, leaving their content alone.
  * a position with no row yet gets an empty one holding just the style
  *
@@ -243,6 +318,52 @@ export const formatCells = async (
             ${columns.join(", ")})
          VALUES ${placeholders}
          ON DUPLICATE KEY UPDATE ${updates}`,
+      )
+      .bindParams(...params)
+      .execute();
+  }
+};
+
+/** Bulk insert fully validated imported cells using the same cells/format columns. */
+export const insertImportedCells = async (
+  sheetId: string,
+  cells: ImportedCellWrite[],
+  accountId: string | null,
+): Promise<void> => {
+  for (const chunk of chunks(cells)) {
+    const placeholders = chunk
+      .map(() => `(${Array(18).fill("?").join(", ")})`)
+      .join(", ");
+    const params = chunk.flatMap((cell) => [
+      sheetId,
+      cell.rowIdx,
+      cell.colIdx,
+      cell.kind,
+      cell.value,
+      cell.valueType,
+      accountId,
+      cell.isBold ?? false,
+      cell.isItalic ?? false,
+      cell.fontSize ?? null,
+      cell.fontColor ?? null,
+      cell.isStrikethrough ?? false,
+      cell.fillColor ?? null,
+      cell.hAlign ?? null,
+      cell.fontFamily ?? null,
+      cell.borders == null ? null : JSON.stringify(cell.borders),
+      null,
+      null,
+    ]);
+
+    // A new import has neither cached Jira data nor Jira sync metadata. Plain
+    // INSERT also makes an unexpected duplicate fail instead of overwriting data.
+    await sql
+      .prepare(
+        `INSERT INTO cells
+         (sheet_id, row_idx, col_idx, kind, value, value_type, updated_by,
+          is_bold, is_italic, font_size, font_color, is_strikethrough, fill_color,
+          h_align, font_family, borders, jql_last_synced_at, jql_changed_at)
+         VALUES ${placeholders}`,
       )
       .bindParams(...params)
       .execute();
