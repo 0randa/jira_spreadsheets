@@ -5,7 +5,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { clearCells, deleteLines, formatCells } from "../../src/repositories/cells";
+import { clearCells, deleteLines, formatCells, listCells, saveResults, upsertCells } from "../../src/repositories/cells";
 
 // a query with its whitespace squashed, so tests can match on it
 const query = (call: number) => String(prepare.mock.calls[call][0]).replace(/\s+/g, " ");
@@ -21,12 +21,45 @@ test("clearing empties the cells, then deletes the ones with no formatting", asy
   await clearCells("s1", [{ rowIdx: 0, colIdx: 1 }, { rowIdx: 2, colIdx: 3 }], "abc");
 
   expect(prepare).toHaveBeenCalledTimes(2);
-  expect(query(0)).toContain("UPDATE cells SET kind = 'empty', value = NULL, updated_by = ?");
+  expect(query(0)).toContain("UPDATE cells SET kind = 'empty', value = NULL, cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL, updated_by = ?");
   expect(bindParams).toHaveBeenNthCalledWith(1, "abc", "s1", 0, 1, 2, 3);
   expect(query(1)).toContain("DELETE FROM cells");
   expect(query(1)).toContain("kind = 'empty' AND is_bold = FALSE AND is_italic = FALSE AND font_size IS NULL AND font_color IS NULL");
   expect(query(1)).toContain("AND is_strikethrough = FALSE AND fill_color IS NULL AND h_align IS NULL AND font_family IS NULL AND borders IS NULL");
   expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 0, 1, 2, 3);
+});
+
+test("saving content sets the jql result per row, clearing it when none is sent", async () => {
+  await upsertCells("s1", [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "5" },
+    { rowIdx: 0, colIdx: 1, kind: "jql", value: "{}", result: 7 },
+  ], "abc");
+
+  expect(query(0)).toContain("(sheet_id, row_idx, col_idx, kind, value, updated_by, cached_result, jql_last_synced_at, jql_changed_at)");
+  expect(query(0)).toContain("(?, ?, ?, ?, ?, ?, ?, IF(? = 1, CURRENT_TIMESTAMP(3), NULL), IF(? = 1, CURRENT_TIMESTAMP(3), NULL))");
+  expect(query(0)).toContain("value = VALUES(value), value_type = NULL, cached_result = VALUES(cached_result), jql_last_synced_at = VALUES(jql_last_synced_at), jql_changed_at = VALUES(jql_changed_at), updated_by = VALUES(updated_by)");
+  expect(bindParams).toHaveBeenCalledWith(
+    "s1", 0, 0, "manual", "5", "abc", null, 0, 0,
+    "s1", 0, 1, "jql", "{}", "abc", "7", 1, 1,
+  );
+});
+
+test("listing reads the saved result and turns dates into iso strings", async () => {
+  execute.mockResolvedValueOnce({
+    rows: [{
+      rowIdx: 0, colIdx: 0, kind: "jql", value: "{}", isBold: 0, isItalic: 0,
+      fontSize: null, fontColor: null, isStrikethrough: 0, fillColor: null,
+      hAlign: null, fontFamily: null, borders: null, cachedResult: "53",
+      syncedAt: new Date("2026-10-30T04:12:00.000Z"), updatedBy: null,
+      updatedAt: "2026-10-30 04:12:00.000",
+    }],
+  });
+
+  const [row] = await listCells("s1");
+
+  expect(query(0)).toContain("cached_result AS cachedResult, jql_last_synced_at AS syncedAt");
+  expect(row.cachedResult).toBe("53");
+  expect(row.syncedAt).toBe("2026-10-30T04:12:00.000Z");
 });
 
 test("formatting names only the sent columns and binds their values", async () => {
@@ -93,4 +126,31 @@ test("deleting rows runs the same statements on row_idx", async () => {
   expect(bindParams).toHaveBeenNthCalledWith(3, 2, "s1", 12);
   expect(query(3)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
   expect(query(0)).not.toContain("col_idx");
+});
+
+test("saving results updates only the cells still holding the query that ran", async () => {
+  await saveResults("s1", [
+    { rowIdx: 0, colIdx: 1, value: '{"jql":"a"}', result: 7, changed: true },
+    { rowIdx: 2, colIdx: 3, value: '{"jql":"b"}', result: 1.5, changed: false },
+  ]);
+
+  expect(prepare).toHaveBeenCalledTimes(2);
+  expect(query(0)).toContain("SET cached_result = ?, jql_last_synced_at = CURRENT_TIMESTAMP(3), jql_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jql_changed_at), updated_at = updated_at");
+  expect(query(0)).toContain("WHERE sheet_id = ? AND row_idx = ? AND col_idx = ? AND kind = 'jql' AND value = ?");
+  expect(bindParams).toHaveBeenNthCalledWith(1, "7", 1, "s1", 0, 1, '{"jql":"a"}');
+  expect(bindParams).toHaveBeenNthCalledWith(2, "1.5", 0, "s1", 2, 3, '{"jql":"b"}');
+});
+
+test("saving no results sends nothing", async () => {
+  await saveResults("s1", []);
+
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+test("deleting columns only moves col_idx, so a moved jql cell keeps its result", async () => {
+  await deleteLines("s1", "col_idx", 0, 1);
+
+  for (let call = 0; call < prepare.mock.calls.length; call++) {
+    expect(query(call)).not.toMatch(/cached_result|jql_last_synced_at|jql_changed_at/);
+  }
 });

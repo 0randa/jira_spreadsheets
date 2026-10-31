@@ -43,7 +43,7 @@ test('cellsToGrid puts each value at its row and column', () => {
 test('cellsToGrid keeps jql queries in the map, not the text', () => {
   const value = { jql: 'status = Done', metric: 'count' as const }
   const { data, jql } = cellsToGrid([
-    { ...base, rowIdx: 2, colIdx: 3, kind: 'jql', value },
+    { ...base, rowIdx: 2, colIdx: 3, kind: 'jql', value, result: null, syncedAt: null },
   ])
   expect(data[2][3]).toBe('JQL: status = Done')
   expect(jql.get('2:3')).toEqual(value)

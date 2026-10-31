@@ -10,6 +10,7 @@ import {
   deleteSheetRows,
   listProjectSheets,
   loadSheet,
+  parseCellInput,
   rowToCell,
   saveSheetCells,
   type CellRow,
@@ -32,6 +33,8 @@ const blankRow = (rowIdx: number, colIdx: number): CellRow => ({
   hAlign: null,
   fontFamily: null,
   borders: null,
+  cachedResult: null,
+  syncedAt: null,
   updatedBy: null,
   updatedAt: "2026-10-12T00:00:00.000Z",
 });
@@ -88,10 +91,14 @@ const fakeRepo = () => {
       for (const write of writes) {
         const key = `${write.rowIdx}:${write.colIdx}`;
         // like the real upsert, formatting on an existing row is kept
+        // like the real upsert, a result is saved only when one is sent
+        const saved = write.result !== undefined;
         sheetCells.set(key, {
           ...(sheetCells.get(key) ?? blankRow(write.rowIdx, write.colIdx)),
           kind: write.kind,
           value: write.value,
+          cachedResult: saved ? String(write.result) : null,
+          syncedAt: saved ? "2026-10-30T00:00:00.000Z" : null,
           updatedBy: accountId,
         });
       }
@@ -125,6 +132,7 @@ const fakeRepo = () => {
       }
       cells.set(sheetId, moved);
     },
+    saveResults: async () => {},
     formatCells: async (sheetId, positions, format, accountId) => {
       calls.formats++;
       const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
@@ -507,6 +515,8 @@ test("rowToCell parses booleans and jql json from the database", () => {
     hAlign: null,
     fontFamily: null,
     borders: null,
+    cachedResult: null,
+    syncedAt: null,
     updatedBy: null,
     updatedAt: "2026-10-12T00:00:00.000Z",
   });
@@ -519,6 +529,32 @@ test("rowToCell parses booleans and jql json from the database", () => {
     editorMode: "basic",
   });
   assert.equal(cell.sheetId, "s1");
+  // nothing saved yet
+  if (cell.kind !== "jql") return;
+  assert.equal(cell.result, null);
+  assert.equal(cell.syncedAt, null);
+});
+
+test("rowToCell turns a saved jql result back into a number", () => {
+  const cell = rowToCell("s1", {
+    ...blankRow(0, 0),
+    kind: "jql",
+    value: '{"jql":"status = Done","metric":"timeSpent"}',
+    cachedResult: "12.5",
+    syncedAt: "2026-10-30T04:12:00.000Z",
+  });
+
+  assert.equal(cell.kind, "jql");
+  if (cell.kind !== "jql") return;
+  assert.equal(cell.result, 12.5);
+  assert.equal(cell.syncedAt, "2026-10-30T04:12:00.000Z");
+});
+
+test("rowToCell leaves the result off non-jql cells", () => {
+  const cell = rowToCell("s1", { ...blankRow(0, 0), kind: "manual", value: "5" });
+
+  assert.equal("result" in cell, false);
+  assert.equal("syncedAt" in cell, false);
 });
 
 test("a formula saves and reloads as the same expression", async () => {
@@ -1319,4 +1355,57 @@ test("deleting rows on another project's sheet isn't found", async () => {
   await expect(
     deleteSheetRows("10000", "abc", sheetId, { startRow: 0, count: 1 }, repo),
   ).rejects.toThrow("Sheet not found.");
+});
+
+const jqlInput = (extra: Record<string, unknown> = {}) => ({
+  rowIdx: 0,
+  colIdx: 0,
+  kind: "jql",
+  value: { jql: "status = Done", metric: "count" },
+  ...extra,
+});
+
+test("a jql cell can come with a finite result, negative included", () => {
+  for (const result of [7, -2]) {
+    const parsed = parseCellInput(jqlInput({ result }));
+    assert.equal(parsed.ok && parsed.cell.kind === "jql" && parsed.cell.result, result);
+  }
+
+  const missing = parseCellInput(jqlInput());
+  assert.equal(missing.ok && missing.cell.kind === "jql" && missing.cell.result, undefined);
+});
+
+test("a jql result that isn't a finite number is rejected", () => {
+  for (const result of ["7", NaN, Infinity]) {
+    assert.deepStrictEqual(parseCellInput(jqlInput({ result })), {
+      ok: false,
+      error: "Jira result must be a number.",
+    });
+  }
+});
+
+test("a jql cell saved with its result reloads with it", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await saveSheetCells("10000", null, sheetId, [jqlInput({ result: 53 })], repo);
+  const [cell] = (await loadSheet("10000", repo, sheetId)).cells;
+
+  assert.equal(cell.kind, "jql");
+  if (cell.kind !== "jql") return;
+  assert.equal(cell.result, 53);
+  assert.equal(cell.syncedAt, "2026-10-30T00:00:00.000Z");
+});
+
+test("a later jql save without a result doesn't keep an earlier one", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await saveSheetCells("10000", null, sheetId, [
+    jqlInput({ result: 53 }),
+    jqlInput({ value: { jql: "status != Done", metric: "count" } }),
+  ], repo);
+  const [cell] = (await loadSheet("10000", repo, sheetId)).cells;
+
+  assert.equal(cell.kind === "jql" && cell.result, null);
 });

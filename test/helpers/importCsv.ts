@@ -20,6 +20,8 @@ const emptyCell = (rowIdx: number, colIdx: number): CellRow => ({
   hAlign: null,
   fontFamily: null,
   borders: null,
+  cachedResult: null,
+  syncedAt: null,
   updatedBy: null,
   updatedAt: "2026-10-30T00:00:00.000Z",
 });
@@ -117,6 +119,15 @@ export const importFixture = () => {
       cells.set(sheetId, stored);
     },
     deleteLines: async () => {},
+    // like the real one, only cells still holding the query that ran
+    saveResults: async (sheetId, saves) => {
+      const stored = cells.get(sheetId);
+      for (const save of saves) {
+        const row = stored?.get(positionKey(save));
+        if (row?.kind !== "jql" || row.value !== save.value) continue;
+        row.cachedResult = String(save.result);
+      }
+    },
     insertImportedCells: async (sheetId, writes, accountId) => {
       events.push("cells");
       stage(sheetId, writes, accountId);

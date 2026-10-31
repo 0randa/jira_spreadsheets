@@ -111,6 +111,9 @@ test("ordinary edits clear imported value type", async () => {
     "manual",
     "5",
     "viewer",
+    null,
+    0,
+    0,
   );
 });
 

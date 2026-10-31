@@ -5,7 +5,7 @@ import type {
   RefreshSheetResponse,
 } from "../../shared/api";
 import { runMetricQuery, type MetricJira } from "./query";
-import { loadSheet, type SheetRepo } from "./sheet";
+import { rowToCell, type ResultSave, type SheetRepo } from "./sheet";
 import { rebuildJiraRows, type CapacityRepo } from "./capacity";
 import type { CapacityIssue } from "./sprint";
 
@@ -96,7 +96,9 @@ export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
 
 /**
  * Reruns every jql cell in one tab, each with its own metric.
- * each query gets locked to the project the same way runQuery does it
+ * each query gets locked to the project the same way runQuery does it.
+ * ok results are saved for everyone before returning,
+ * failed cells keep the result they had
  *
  * @param projectId the project from forge's context
  * @param sheetId the tab to refresh
@@ -104,7 +106,8 @@ export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
  * @param jira the jira calls to use, as the viewing user
  * @param rethrow errors that should fail the whole refresh, e.g. consent
  * @returns one result per jql cell, ok or with an error message
- * @throws whatever rethrow says yes to, or if the sheet isn't this project's
+ * @throws whatever rethrow says yes to, if saving fails,
+ *   or if the sheet isn't this project's
  */
 export const refreshProjectSheet = async (
   projectId: string,
@@ -138,7 +141,10 @@ export const refreshProjectSheet = async (
     return { results: [], template };
   }
 
-  const { cells } = await loadSheet(projectId, repo, sheetId);
+  // raw rows keep each query's stored text for the stale-write check
+  const rows = (await repo.listCells(sheetId)).filter(
+    (row) => row.kind === "jql",
+  );
 
   // look up the story points field at most once per refresh,
   // and not at all if no cell needs it
@@ -149,10 +155,34 @@ export const refreshProjectSheet = async (
   };
 
   // async so a bad filter fails just that cell instead of the whole refresh
-  return refreshCells(
-    toRefreshCells(cells),
+  const response = await refreshCells(
+    toRefreshCells(rows.map((row) => rowToCell(sheetId, row))),
     async (jql, metric) =>
       (await runMetricQuery(projectId, metric, jql, sharedJira)).value,
     rethrow,
   );
+
+  // save the ok results for everyone, failed cells keep their old one
+  const byRef = new Map(
+    rows.map((row) => [cellRef(row.rowIdx, row.colIdx), row]),
+  );
+  const saves = response.results.flatMap((result): ResultSave[] => {
+    const row = byRef.get(result.cell);
+    if (!result.ok || !row) return [];
+
+    // the first result counts as a change too
+    const changed =
+      row.cachedResult === null || Number(row.cachedResult) !== result.count;
+    const save = {
+      rowIdx: row.rowIdx,
+      colIdx: row.colIdx,
+      value: row.value ?? "",
+      result: result.count,
+      changed,
+    };
+    return [save];
+  });
+  if (saves.length > 0) await repo.saveResults(sheetId, saves);
+
+  return response;
 };
