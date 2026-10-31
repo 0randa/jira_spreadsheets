@@ -10,7 +10,7 @@ import {
 import { loadSheet, saveSheetCells } from "../../src/services/sheet";
 import { refreshProjectSheet } from "../../src/services/refresh";
 import { capacityFixture } from "../helpers/capacity";
-import type { CapacityIssue } from "../../src/services/sprint";
+import type { CapacityIssue, CapacityRow } from "../../src/services/sprint";
 
 const issue = (
   id: string,
@@ -31,7 +31,7 @@ const input = (rowKey = "assignee:alice", value: number | null = 24) => ({
   value,
 });
 
-const populate = async (repo: ReturnType<typeof capacityFixture>["repo"]) =>
+const populate = async (repo: ReturnType<typeof capacityFixture<CapacityRow>>["repo"]) =>
   rebuildJiraRows("10000", "s1", repo, async () => [
     issue("1", "alice", 3600),
     issue("2", "bob", 7200),
@@ -319,7 +319,7 @@ test("all mutations reject another project or sheet type; overlapping operations
   sheet.type = "blank";
   await expect(
     addProjectCustomColumn("10000", "s1", "Notes", repo),
-  ).rejects.toThrow("Sprint Capacity");
+  ).rejects.toThrow("Jira-backed");
 });
 
 const creatable = () => {

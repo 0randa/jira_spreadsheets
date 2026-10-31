@@ -8,7 +8,7 @@ import {
   type IssuePage,
   type JiraSearchBody,
 } from "./jiraResponse";
-import type { SprintOption } from "../../shared/api";
+import type { FromJiraRow, SprintOption } from "../../shared/api";
 import type { CapacityIssue } from "../services/sprint";
 import { isObject } from "../utils/helper";
 export type JiraBoard = { id: number };
@@ -310,6 +310,60 @@ export const searchCapacityIssues = async (jql: string): Promise<CapacityIssue[]
       return [...issues.values()];
     }
 
+    const token = page.nextPageToken;
+    if (typeof token !== "string" || !token || tokens.has(token)) {
+      throw new Error("Jira issue-search pagination did not advance.");
+    }
+    tokens.add(token);
+    nextPageToken = token;
+  }
+};
+
+/** Fetch every page before allowing a From Jira reconciliation to write. */
+export const searchFromJiraIssues = async (
+  jql: string,
+): Promise<FromJiraRow["jiraValues"][]> => {
+  const issues = new Map<string, FromJiraRow["jiraValues"]>();
+  const tokens = new Set<string>();
+  let nextPageToken: string | undefined;
+  while (true) {
+    const page = await requestJson(route`/rest/api/3/search/jql`, {
+      jql,
+      fields: ["summary", "status", "assignee", "issuetype", "priority"],
+      maxResults: 100,
+      ...(nextPageToken === undefined ? {} : { nextPageToken }),
+    });
+    if (!isObject(page) || !Array.isArray(page.issues) || typeof page.isLast !== "boolean") {
+      throw new Error("Jira returned an invalid issue-search page.");
+    }
+    const name = (value: unknown): string => {
+      if (!isObject(value) || typeof value.name !== "string") {
+        throw new Error("Jira returned an invalid issue field.");
+      }
+      return value.name;
+    };
+    for (const raw of page.issues) {
+      if (!isObject(raw) || typeof raw.id !== "string" || !/^\d+$/.test(raw.id) ||
+          typeof raw.key !== "string" || !isObject(raw.fields) ||
+          typeof raw.fields.summary !== "string") {
+        throw new Error("Jira returned an invalid issue.");
+      }
+      const fields = raw.fields;
+      if (fields.assignee != null &&
+          (!isObject(fields.assignee) || typeof fields.assignee.displayName !== "string")) {
+        throw new Error("Jira returned an invalid assignee.");
+      }
+      issues.set(raw.id, {
+        issueId: raw.id,
+        key: raw.key,
+        summary: fields.summary as string,
+        status: name(fields.status),
+        assignee: isObject(fields.assignee) ? fields.assignee.displayName as string : null,
+        issueType: name(fields.issuetype),
+        priority: fields.priority == null ? null : name(fields.priority),
+      });
+    }
+    if (page.isLast) return [...issues.values()];
     const token = page.nextPageToken;
     if (typeof token !== "string" || !token || tokens.has(token)) {
       throw new Error("Jira issue-search pagination did not advance.");

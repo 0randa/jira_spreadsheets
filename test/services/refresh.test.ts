@@ -179,10 +179,10 @@ test('refreshProjectSheet counts the saved jql cells, locked to the project', as
     ]);
 });
 
-test('From Jira sheets refresh their saved jql cells', async () => {
+test('From Jira sheets require row refresh dependencies instead of querying cells', async () => {
     const repo = repoWith([jqlRow(0, 0, 'status = Done')], 'from_jira');
-    const { results } = await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 4));
-    assert.deepStrictEqual(results, [{ cell: 'A1', ok: true, count: 4 }]);
+    await expect(refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 4)))
+      .rejects.toThrow('From Jira refresh dependencies');
 });
 
 test('refreshProjectSheet only refreshes this project\'s sheets', async () => {

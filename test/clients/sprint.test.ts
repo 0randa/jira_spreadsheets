@@ -17,6 +17,7 @@ import {
   listProjectBoards,
   listBoardSprints,
   searchCapacityIssues,
+  searchFromJiraIssues,
 } from "../../src/clients/jira";
 import { parseCapacityIssue } from "../../src/clients/jiraResponse";
 
@@ -163,4 +164,19 @@ test("Forge authentication errors reach the caller unchanged", async () => {
   const error = new Error("Consent needed");
   requestJira.mockRejectedValueOnce(error);
   await expect(listProjectBoards("10000")).rejects.toBe(error);
+});
+
+test("From Jira search reads every page, deduplicates IDs and maps display fields", async () => {
+  const raw = (id: string) => ({ id, key: `TEST-${id}`, fields: {
+    summary: "Task", status: { name: "Open" }, assignee: null,
+    issuetype: { name: "Task" }, priority: { name: "Medium" },
+  } });
+  requestJira.mockResolvedValueOnce(reply({
+    isLast: false, nextPageToken: "next", issues: [raw("1")],
+  })).mockResolvedValueOnce(reply({ isLast: true, issues: [raw("1"), raw("2")] }));
+  const issues = await searchFromJiraIssues("project = 10000");
+  expect(issues).toHaveLength(2);
+  expect(issues[0]).toEqual({ issueId: "1", key: "TEST-1", summary: "Task",
+    status: "Open", assignee: null, issueType: "Task", priority: "Medium" });
+  expect(JSON.parse(requestJira.mock.calls[1][1].body).nextPageToken).toBe("next");
 });

@@ -1,4 +1,6 @@
 import type {
+  FromJiraConfig,
+  FromJiraRow,
   CreateSheetResponse,
   CustomColumn,
   CustomColumnsResponse,
@@ -20,8 +22,10 @@ import {
 import { isObject } from "../utils/helper";
 import { isCustomColumnKey, parseColumnName } from "./capacityConfig";
 
-export type CapacityReadRepo = {
-  listJiraRows: (sheetId: string) => Promise<CapacityRow[]>;
+export type JiraRow = CapacityRow | Omit<FromJiraRow, "inputs">;
+
+export type CapacityReadRepo<R extends JiraRow = CapacityRow> = {
+  listJiraRows: (sheetId: string) => Promise<R[]>;
   listRowInputs: (sheetId: string) => Promise<RowInput[]>;
 };
 
@@ -31,13 +35,13 @@ export type CapacityLease = {
   token: string;
 };
 
-export type CapacityRepo = CapacityReadRepo & {
+export type CapacityRepo<R extends JiraRow = CapacityRow> = CapacityReadRepo<R> & {
   findSheet: (sheetId: string) => Promise<SheetRow | null>;
   acquireCapacityLease: (lease: CapacityLease) => Promise<boolean>;
   releaseCapacityLease: (lease: CapacityLease) => Promise<void>;
   assertCapacityLease: (lease: CapacityLease) => Promise<void>;
   markCapacityPending: (lease: CapacityLease) => Promise<void>;
-  upsertJiraRows: (lease: CapacityLease, rows: CapacityRow[]) => Promise<void>;
+  upsertJiraRows: (lease: CapacityLease, rows: R[]) => Promise<void>;
   deleteStaleJiraRows: (
     lease: CapacityLease,
     keepKeys: string[],
@@ -59,25 +63,25 @@ export type CapacityRepo = CapacityReadRepo & {
 };
 
 /**
- * Runs one capacity write while holding the sheet's lease.
- * this stands in for a transaction, Forge SQL has none across statements
+ * Runs one Jira-backed template write while holding the sheet's lease.
+ * serializes writers; Forge SQL still has no transaction across statements
  * the sheet is reloaded after the lease so the work sees the latest columns
  *
  * @param projectId the project from Forge context
- * @param sheetId the capacity sheet
+ * @param sheetId the Jira-backed sheet
  * @param repo where the sheet and rows live
  * @param work the writes to run, given the sheet, its config and the lease
  * @returns whatever the work returns
- * @throws if it isn't this project's capacity sheet, it's busy,
+ * @throws if it isn't this project's Jira-backed sheet, it's busy,
  * the lease expired, or the work fails
  */
-const mutateCapacity = async <T>(
+export const mutateTemplate = async <T, R extends JiraRow>(
   projectId: string,
   sheetId: string,
-  repo: CapacityRepo,
+  repo: CapacityRepo<R>,
   work: (
     sheet: SheetRow,
-    config: SprintCapacityConfig,
+    config: SprintCapacityConfig | FromJiraConfig,
     lease: CapacityLease,
   ) => Promise<T>,
 ): Promise<T> => {
@@ -85,8 +89,8 @@ const mutateCapacity = async <T>(
   if (!sheet || sheet.projectId !== projectId) {
     throw new Error("Sheet not found.");
   }
-  if (sheet.type !== "sprint_capacity") {
-    throw new Error("This operation requires a Sprint Capacity sheet.");
+  if (sheet.type !== "sprint_capacity" && sheet.type !== "from_jira") {
+    throw new Error("This operation requires a Jira-backed sheet.");
   }
   const lease = {
     projectId,
@@ -102,12 +106,12 @@ const mutateCapacity = async <T>(
     if (
       !current ||
       current.projectId !== projectId ||
-      current.type !== "sprint_capacity"
+      (current.type !== "sprint_capacity" && current.type !== "from_jira")
     ) {
       throw new Error("Sheet not found.");
     }
-    if (!current.config || !("sprintId" in current.config)) {
-      throw new Error("Missing sprint configuration.");
+    if (!current.config) {
+      throw new Error("Missing template configuration.");
     }
     const result = await work(current, current.config, lease);
     await repo.assertCapacityLease(lease);
@@ -179,7 +183,7 @@ const writeJiraRows = async (
  * @param repo where the sheet and rows live
  * @param searchIssues runs the sprint JQL in Jira
  * @returns how many rows there are and whether any changed
- * @throws if it isn't this project's capacity sheet, it's busy,
+ * @throws if it isn't this project's Jira-backed sheet, it's busy,
  * or Jira or SQL fails
  */
 export const rebuildJiraRows = async (
@@ -188,11 +192,14 @@ export const rebuildJiraRows = async (
   repo: CapacityRepo,
   searchIssues: (jql: string) => Promise<CapacityIssue[]>,
 ): Promise<RebuildResult> => {
-  return mutateCapacity(
+  return mutateTemplate(
     projectId,
     sheetId,
     repo,
     async (_sheet, config, lease) => {
+      if (!("sprintId" in config)) {
+        throw new Error("This operation requires a Sprint Capacity sheet.");
+      }
       // every Jira page succeeds before the first write
       const rows = await fetchSprintCapacityRows(
         projectId,
@@ -233,7 +240,7 @@ export const addCapacitySheet = async (
   );
   const created = await addSheet(projectId, "sprint_capacity", repo, config);
   const sheetId = created.sheet.id;
-  await mutateCapacity(projectId, sheetId, repo, (_sheet, _config, lease) =>
+  await mutateTemplate(projectId, sheetId, repo, (_sheet, _config, lease) =>
     writeJiraRows(sheetId, rows, lease, repo),
   );
   return created;
@@ -253,14 +260,14 @@ export const addCapacitySheet = async (
  * @throws if an input names an unknown row or column, has a bad value,
  * or the sheet is busy
  */
-export const saveProjectRowInputs = async (
+export const saveProjectRowInputs = async <R extends JiraRow>(
   projectId: string,
   accountId: string | null,
   sheetId: string,
   input: unknown,
-  repo: CapacityRepo,
+  repo: CapacityRepo<R>,
 ): Promise<SaveRowInputsResponse> => {
-  return mutateCapacity(
+  return mutateTemplate(
     projectId,
     sheetId,
     repo,
@@ -272,7 +279,7 @@ export const saveProjectRowInputs = async (
         (await repo.listJiraRows(sheetId)).map((row) => row.rowKey),
       );
       const columns = new Set([
-        "available_hours",
+        ...("sprintId" in config ? ["available_hours"] : []),
         ...(config.customColumns ?? []).map((column) => column.id),
       ]);
       const changes = new Map<string, RowInput>();
@@ -301,7 +308,7 @@ export const saveProjectRowInputs = async (
           throw new Error("Invalid input value.");
         }
         if (
-          columnKey === "available_hours" &&
+          "sprintId" in config && columnKey === "available_hours" &&
           value !== null &&
           (typeof value !== "number" || value < 0)
         ) {
@@ -333,13 +340,13 @@ export const saveProjectRowInputs = async (
  * @throws if the name is invalid, there are already 100 columns,
  * or the sheet is busy
  */
-export const addProjectCustomColumn = async (
+export const addProjectCustomColumn = async <R extends JiraRow>(
   projectId: string,
   sheetId: string,
   name: unknown,
-  repo: CapacityRepo,
+  repo: CapacityRepo<R>,
 ): Promise<CustomColumnsResponse> => {
-  return mutateCapacity(
+  return mutateTemplate(
     projectId,
     sheetId,
     repo,
@@ -373,14 +380,14 @@ export const addProjectCustomColumn = async (
  * @throws if the column doesn't exist, the name is invalid,
  * or the sheet is busy
  */
-export const renameProjectCustomColumn = async (
+export const renameProjectCustomColumn = async <R extends JiraRow>(
   projectId: string,
   sheetId: string,
   key: unknown,
   name: unknown,
-  repo: CapacityRepo,
+  repo: CapacityRepo<R>,
 ): Promise<CustomColumnsResponse> => {
-  return mutateCapacity(
+  return mutateTemplate(
     projectId,
     sheetId,
     repo,
@@ -415,13 +422,13 @@ export const renameProjectCustomColumn = async (
  * @returns every custom column after the delete
  * @throws if the id is malformed or the sheet is busy
  */
-export const deleteProjectCustomColumn = async (
+export const deleteProjectCustomColumn = async <R extends JiraRow>(
   projectId: string,
   sheetId: string,
   key: unknown,
-  repo: CapacityRepo,
+  repo: CapacityRepo<R>,
 ): Promise<CustomColumnsResponse> => {
-  return mutateCapacity(
+  return mutateTemplate(
     projectId,
     sheetId,
     repo,

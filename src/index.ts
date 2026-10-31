@@ -10,9 +10,10 @@ import * as refresh from "./resolvers/refresh";
 import * as filter from "./resolvers/filter";
 import * as sprint from "./resolvers/sprint";
 import * as capacity from "./resolvers/capacity";
+import * as fromJira from "./resolvers/fromJira";
 
 // todo: when u create a new file, add it here like how I did with host
-const resolverModules = [host, query, sheet, refresh, filter, sprint, capacity];
+const resolverModules = [host, query, sheet, refresh, filter, sprint, capacity, fromJira];
 
 // creates an empty directory using the Forge Resolver class
 const resolver = new Resolver();

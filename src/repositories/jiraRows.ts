@@ -1,11 +1,11 @@
 import { sql, type UpdateQueryResponse } from "@forge/sql";
-import type { CustomColumn, RowInput } from "../../shared/api";
-import type { CapacityLease } from "../services/capacity";
+import type { FromJiraConfig, CustomColumn, RowInput } from "../../shared/api";
+import type { JiraRow, CapacityLease } from "../services/capacity";
 import type { CapacityRow } from "../services/sprint";
 // Every write is fenced by a short-lived token. Expired invocations cannot write
 // over a newer refresh or recreate inputs after another operation removed a row.
 
-const ACTIVE = `id = ? AND project_id = ? AND sheet_type = 'sprint_capacity'
+const ACTIVE = `id = ? AND project_id = ? AND sheet_type IN ('sprint_capacity', 'from_jira')
   AND capacity_token = ? AND capacity_expires_at > CURRENT_TIMESTAMP(3)`;
 
 const params = (lease: CapacityLease): [string, string, string] => [
@@ -17,7 +17,7 @@ const params = (lease: CapacityLease): [string, string, string] => [
 const EXISTS = `EXISTS (SELECT 1 FROM sheets WHERE ${ACTIVE})`;
 
 /**
- * Claims the sheet's 5 minute capacity lease.
+ * Claims the sheet's shared 5 minute template lease.
  * only works if nobody holds it or the last one expired
  *
  * @param lease the sheet, project and new token
@@ -30,7 +30,7 @@ export const acquireCapacityLease = async (
     .prepare<UpdateQueryResponse>(
       `UPDATE sheets SET capacity_token = ?,
     capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 5 MINUTE)
-    WHERE id = ? AND project_id = ? AND sheet_type = 'sprint_capacity'
+    WHERE id = ? AND project_id = ? AND sheet_type IN ('sprint_capacity', 'from_jira')
     AND (capacity_token IS NULL OR capacity_expires_at <= CURRENT_TIMESTAMP(3))`,
     )
     .bindParams(lease.token, lease.sheetId, lease.projectId)
@@ -85,7 +85,7 @@ export const assertCapacityLease = async (
  * @param sheetId the capacity sheet
  * @returns the rows with their Jira values
  */
-export const listJiraRows = async (sheetId: string): Promise<CapacityRow[]> => {
+export const listJiraRows = async <R extends JiraRow = CapacityRow>(sheetId: string): Promise<R[]> => {
   const { rows } = await sql
     .prepare<{
       rowKey: string;
@@ -99,7 +99,7 @@ export const listJiraRows = async (sheetId: string): Promise<CapacityRow[]> => {
   return rows.map((row) => ({
     rowKey: row.rowKey,
     jiraValues: JSON.parse(row.valuesJson),
-  }));
+  }) as R);
 };
 
 /**
@@ -165,7 +165,7 @@ export const markCapacityPending = async (
  */
 export const upsertJiraRows = async (
   lease: CapacityLease,
-  rows: CapacityRow[],
+  rows: JiraRow[],
 ): Promise<void> => {
   for (const [order, row] of rows.entries()) {
     await sql
@@ -185,7 +185,7 @@ export const upsertJiraRows = async (
 };
 
 /**
- * Removes rows for assignees no longer in the sprint.
+ * Removes rows no longer matching the template query.
  * inputs go first so values never outlive their row
  *
  * @param lease the lease the deletes are fenced by
@@ -294,7 +294,7 @@ export const writeRowInputs = async (
 
 /**
  * Replaces the custom column list in the sheet config.
- * JSON_SET keeps the sprintId and anything else in the config
+ * JSON_SET keeps the sprintId or JQL and anything else in the config
  *
  * @param lease the lease the write is fenced by
  * @param columns the full list of custom columns
@@ -330,4 +330,16 @@ export const deleteColumnInputs = async (
     )
     .bindParams(lease.sheetId, columnKey, ...params(lease))
     .execute();
+};
+
+/** Save a validated sheet filter while holding the shared template lease. */
+export const writeFromJiraFilter = async (
+  lease: CapacityLease,
+  config: FromJiraConfig,
+): Promise<void> => {
+  await sql
+    .prepare(`UPDATE sheets SET config_json = ? WHERE ${ACTIVE} AND sheet_type = 'from_jira'`)
+    .bindParams(JSON.stringify(config), ...params(lease))
+    .execute();
+  await assertCapacityLease(lease);
 };

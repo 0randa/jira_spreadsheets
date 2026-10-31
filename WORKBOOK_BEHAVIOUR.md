@@ -439,10 +439,14 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No sheet-filter or update workflow.
+  - Status: ✅ Implemented in the backend; hosted verification pending.
   - How:
+    - `setFromJiraFilter` validates and searches the project-scoped JQL before writing. Save Basic/raw mode with the filter.
+    - Changing JQL when custom values exist requires `confirmed: true`; failure to confirm changes nothing.
+    - Valid replacement clears all custom row values, including overlapping issues, and preserves column definitions. Saving the same JQL preserves values.
+    - Jira failures leave saved data unchanged. SQL reconciliation is non-atomic and retryable.
   - Justification:
+    - Validate the result before clearing user values; keep filter replacement separate from ordinary refresh.
 
 #### 2.3.2 From Jira worksheet
 
@@ -459,10 +463,13 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No From Jira creation workflow; creation currently accepts only Blank Grid.
+  - Status: ✅ Implemented in the backend; frontend integration and hosted verification pending.
   - How:
+    - Creation fetches all visible project issues; `getSheet` reloads stored Jira rows and custom inputs without a Jira request.
+    - Jira fields are read-only. Custom column operations and `saveRowInputs` use stable column IDs and `issue:<id>` row keys.
+    - Refresh updates Jira values/display order, preserves continuing inputs, removes departed issues and their inputs, and adds new issues with blank inputs.
   - Justification:
+    - Stable issue IDs prevent sorting or refresh from attaching custom values to another issue.
 
 ### 2.4 Sprint Capacity Planning
 

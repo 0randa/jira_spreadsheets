@@ -7,6 +7,7 @@ import type {
 import { runMetricQuery, type MetricJira } from "./query";
 import { loadSheet, type SheetRepo } from "./sheet";
 import { rebuildJiraRows, type CapacityRepo } from "./capacity";
+import { rebuildFromJiraRows, type FromJiraRepo, type SearchFromJira } from "./fromJira";
 import type { CapacityIssue } from "./sprint";
 
 // no metric means count
@@ -116,11 +117,18 @@ export const refreshProjectSheet = async (
     repo: CapacityRepo;
     searchIssues: (jql: string) => Promise<CapacityIssue[]>;
   },
+  fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
 ): Promise<RefreshSheetResponse> => {
   const sheet = await repo.findSheet(sheetId);
 
   if (!sheet || sheet.projectId !== projectId) {
     throw new Error("Sheet not found.");
+  }
+
+  if (sheet.type === "from_jira") {
+    if (!fromJira) throw new Error("From Jira refresh dependencies are required.");
+    const template = await rebuildFromJiraRows(projectId, sheetId, fromJira.repo, fromJira.searchIssues);
+    return { results: [], template };
   }
 
   if (sheet.type === "sprint_capacity") {
