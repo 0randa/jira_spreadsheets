@@ -14,7 +14,17 @@ import * as fromJira from "./resolvers/fromJira";
 import * as csvImport from "./resolvers/importCsv";
 
 // todo: when u create a new file, add it here like how I did with host
-const resolverModules = [host, query, sheet, refresh, filter, sprint, capacity];
+const resolverModules = [
+  host,
+  query,
+  sheet,
+  refresh,
+  filter,
+  sprint,
+  capacity,
+  fromJira,
+  csvImport,
+];
 
 // creates an empty directory using the Forge Resolver class
 const resolver = new Resolver();
