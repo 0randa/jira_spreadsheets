@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import {
+  addCapacitySheet,
   addProjectCustomColumn,
   deleteProjectCustomColumn,
   rebuildJiraRows,
@@ -319,4 +320,59 @@ test("all mutations reject another project or sheet type; overlapping operations
   await expect(
     addProjectCustomColumn("10000", "s1", "Notes", repo),
   ).rejects.toThrow("Sprint Capacity");
+});
+
+const creatable = () => {
+  const fixture = capacityFixture();
+  const insertSheet = vi.fn(async (row: typeof fixture.sheet) => {
+    Object.assign(fixture.sheet, row);
+    return true;
+  });
+  fixture.repo.insertSheet = insertSheet;
+  return { ...fixture, insertSheet };
+};
+
+test("creating a capacity sheet fills its rows from Jira", async () => {
+  const { repo, rows, sheet, insertSheet } = creatable();
+  const created = await addCapacitySheet(
+    "10000",
+    { sprintId: 42 },
+    repo,
+    async () => [issue("1", "alice", 3600), issue("2", "bob", 7200)],
+  );
+  expect(insertSheet).toHaveBeenCalledOnce();
+  expect(created.sheet.id).toBe(sheet.id);
+  expect([...rows.keys()]).toEqual(["assignee:alice", "assignee:bob"]);
+  expect(sheet.lastSyncedAt).not.toBeNull();
+});
+
+test("a failed Jira search or bad config creates no capacity sheet", async () => {
+  const { repo, insertSheet } = creatable();
+  await expect(
+    addCapacitySheet("10000", { sprintId: 42 }, repo, async () => {
+      throw new Error("Jira is down");
+    }),
+  ).rejects.toThrow("Jira is down");
+  const search = vi.fn(async () => []);
+  await expect(
+    addCapacitySheet("10000", { sprintId: -1 }, repo, search),
+  ).rejects.toThrow("Sprint ID");
+  expect(search).not.toHaveBeenCalled();
+  expect(insertSheet).not.toHaveBeenCalled();
+});
+
+test("SQL failing after create keeps the sheet and Refresh fills it", async () => {
+  const { repo, rows, sheet } = creatable();
+  const upsert = repo.upsertJiraRows;
+  repo.upsertJiraRows = async () => {
+    throw new Error("SQL down");
+  };
+  const search = async () => [issue("1", "alice", 3600)];
+  await expect(
+    addCapacitySheet("10000", { sprintId: 42 }, repo, search),
+  ).rejects.toThrow("SQL down");
+  expect(rows.size).toBe(0);
+  repo.upsertJiraRows = upsert;
+  await rebuildJiraRows("10000", sheet.id, repo, search);
+  expect([...rows.keys()]).toEqual(["assignee:alice"]);
 });

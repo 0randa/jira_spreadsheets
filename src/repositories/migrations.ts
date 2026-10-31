@@ -185,12 +185,6 @@ migrationRunner
     `CREATE UNIQUE INDEX IF NOT EXISTS uq_sheets_project_order
      ON sheets (project_id, sheet_order)`,
   )
-  // BE2's reserved range. Leases fence concurrent template writes; pending keeps
-  // change notification correct when a multi-statement refresh needs a retry.
-  .enqueue("v3_015_capacity_operations", `ALTER TABLE sheets
-    ADD COLUMN capacity_token VARCHAR(36) NULL,
-    ADD COLUMN capacity_expires_at TIMESTAMP(3) NULL,
-    ADD COLUMN capacity_pending BOOLEAN NOT NULL DEFAULT FALSE`)
   // the new toolbar's styles, one column per step. old rows get the defaults
   .enqueue(
     "v3_009_cells_strikethrough",
@@ -213,7 +207,13 @@ migrationRunner
   .enqueue(
     "v3_013_cells_borders",
     "ALTER TABLE cells ADD COLUMN borders VARCHAR(256) NULL",
-  );
+  )
+  // BE2's reserved range. Leases fence concurrent template writes; pending keeps
+  // change notification correct when a multi-statement refresh needs a retry.
+  .enqueue("v3_015_capacity_operations", `ALTER TABLE sheets
+    ADD COLUMN capacity_token VARCHAR(36) NULL,
+    ADD COLUMN capacity_expires_at TIMESTAMP(3) NULL,
+    ADD COLUMN capacity_pending BOOLEAN NOT NULL DEFAULT FALSE`);
 
 let migrated: Promise<string[]> | null = null;
 

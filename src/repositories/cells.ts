@@ -156,6 +156,46 @@ export const clearCells = async (
   }
 };
 
+// unparks cells: -1 back to column 0, -2 to column 1, ...
+const UNPARK =
+  "UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0";
+
+/**
+ * Deletes some columns and moves the cells to their right left.
+ * moved cells are parked at negative columns first, so no two rows
+ * ever share a position whatever order the database updates them in.
+ * not atomic, but the first unpark finishes a delete that failed half way
+ *
+ * @param sheetId the sheet's uuid
+ * @param startCol the first column to delete, 0-based
+ * @param count how many columns to delete
+ */
+export const deleteColumns = async (
+  sheetId: string,
+  startCol: number,
+  count: number,
+): Promise<void> => {
+  const endCol = startCol + count;
+
+  await sql.prepare(UNPARK).bindParams(sheetId).execute();
+  await sql
+    .prepare(
+      `DELETE FROM cells
+       WHERE sheet_id = ? AND col_idx >= ? AND col_idx < ?`,
+    )
+    .bindParams(sheetId, startCol, endCol)
+    .execute();
+  // park each cell at -(its new column) - 1
+  await sql
+    .prepare(
+      `UPDATE cells SET col_idx = -(col_idx - ?) - 1
+       WHERE sheet_id = ? AND col_idx >= ?`,
+    )
+    .bindParams(count, sheetId, endCol)
+    .execute();
+  await sql.prepare(UNPARK).bindParams(sheetId).execute();
+};
+
 /**
  * Sets the same formatting on some cells, leaving their content alone.
  * a position with no row yet gets an empty one holding just the style

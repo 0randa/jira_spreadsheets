@@ -8,6 +8,7 @@ import type {
   CellInput,
   CellValueType,
   CreateSheetResponse,
+  DeleteColumnsResponse,
   GetSheetResponse,
   HAlign,
   ListSheetsResponse,
@@ -19,6 +20,7 @@ import type {
   FromJiraConfig,
 } from "../../shared/api";
 import type { CapacityReadRepo } from "./capacity";
+import { shiftFormulaColumns } from "./formulaRefs";
 import { isMetric } from "./query";
 import { parseCustomColumns } from "./capacityConfig";
 export const ROW_COUNT = 200;
@@ -109,6 +111,11 @@ export type SheetRepo = {
     cells: CellPosition[],
     format: CellFormat,
     accountId: string | null,
+  ) => Promise<void>;
+  deleteColumns: (
+    sheetId: string,
+    startCol: number,
+    count: number,
   ) => Promise<void>;
 };
 
@@ -621,14 +628,6 @@ export const loadSheet = async (
     };
   }
 
-  if (sheet.type === "from_jira") {
-    return {
-      sheet: toSummary(sheet),
-      config: sheet.config,
-      cells: [],
-    };
-  }
-
   const rows = await repo.listCells(sheet.id);
 
   return {
@@ -660,7 +659,7 @@ export const saveSheetCells = async (
   repo: SheetRepo,
 ): Promise<SaveCellsResponse> => {
   const sheet = await findProjectSheet(projectId, sheetId, repo);
-  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
+  if (sheet.type === "sprint_capacity") {
     throw new Error("Template sheets must be edited through row inputs.");
   }
 
@@ -743,6 +742,67 @@ export const saveSheetCells = async (
   }
 
   return { results };
+};
+
+/**
+ * Deletes some columns, moves the cells right of them left
+ * and fixes formulas that pointed at the moved or deleted cells.
+ * not atomic: the frontend reloads on an error and never retries,
+ * since a retry would delete another column
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user deleting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param input { startCol, count } from the payload, e.g. { 2, 1 } is C
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the delete, like getSheet
+ * @throws if the sheet isn't this project's, is a template, or the range is bad
+ */
+export const deleteSheetColumns = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  input: unknown,
+  repo: SheetRepo,
+): Promise<DeleteColumnsResponse> => {
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
+  // template sheets keep their rows in jira_rows, not cells
+  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
+    throw new Error("Columns can only be deleted on Blank and Import CSV sheets.");
+  }
+
+  const { startCol, count } = (input ?? {}) as Record<string, unknown>;
+  if (
+    !Number.isInteger(startCol) ||
+    !Number.isInteger(count) ||
+    (startCol as number) < 0 ||
+    (count as number) < 1 ||
+    (startCol as number) + (count as number) > COL_COUNT
+  ) {
+    throw new Error("Choose columns inside the grid.");
+  }
+  const start = startCol as number;
+  const deleted = count as number;
+
+  // work out the new formulas before the cells move
+  const rewrites: CellWrite[] = [];
+  for (const row of await repo.listCells(sheetId)) {
+    if (row.kind !== "formula" || row.value === null) continue;
+    if (row.colIdx >= start && row.colIdx < start + deleted) continue;
+
+    const value = shiftFormulaColumns(row.value, start, deleted);
+    if (value === row.value) continue;
+    const colIdx = row.colIdx < start ? row.colIdx : row.colIdx - deleted;
+    rewrites.push({ rowIdx: row.rowIdx, colIdx, kind: "formula", value });
+  }
+
+  await repo.deleteColumns(sheetId, start, deleted);
+  if (rewrites.length > 0) {
+    await repo.upsertCells(sheetId, rewrites, accountId);
+  }
+  await repo.touchSheet(sheetId);
+
+  return loadSheet(projectId, repo, sheetId);
 };
 
 /** Case-insensitive UI semantics, with database uniqueness as a second guard. */

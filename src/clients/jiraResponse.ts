@@ -108,6 +108,14 @@ export const bodyFromResponse = (status: number, body: unknown): unknown => {
 //     "timeoriginalestimate": 7200
 //   }
 // }
+/**
+ * Checks one issue from a capacity search.
+ * a null assignee means unassigned, a missing estimate becomes null
+ *
+ * @param value an issue from /search/jql
+ * @returns the issue id, assignee and estimate in seconds
+ * @throws if the issue, assignee or estimate is malformed
+ */
 export const parseCapacityIssue = (value: unknown): CapacityIssue => {
   if (
     !isObject(value) ||

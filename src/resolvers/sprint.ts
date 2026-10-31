@@ -7,7 +7,15 @@ import {
 import { listProjectSprints } from "../services/sprint";
 import { getProjectContext } from "../utils/context";
 
-/** Lists selectable sprints for the project supplied by Forge context. */
+/**
+ * Lists the sprints a capacity sheet can be made from.
+ * frontend calls: invoke("listSprints")
+ * the project comes from Forge context, never the payload
+ *
+ * @param req the request forge passes in
+ * @returns { sprints: [{ id, name, state }] }
+ * @throws if there's no project or Jira fails
+ */
 export const listSprints = async (
   req: Request,
 ): Promise<ListSprintsResponse> => {

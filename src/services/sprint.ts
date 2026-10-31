@@ -20,6 +20,15 @@ export type CapacityRow = {
   };
 };
 
+/**
+ * Lists every sprint on the project's Scrum boards.
+ * a sprint shared by two boards only shows once
+ *
+ * @param projectId the project from Forge context
+ * @param tools the Jira calls for boards and sprints
+ * @returns the sprints the user can pick from
+ * @throws if a Jira call fails
+ */
 export const listProjectSprints = async (
   projectId: string,
   tools: {
@@ -38,8 +47,14 @@ export const listProjectSprints = async (
   return [...results.values()];
 };
 
-/** One row per account; a missing estimate flags an incomplete known total. */
-
+/**
+ * Turns sprint issues into one row per assignee.
+ * a missing estimate flags the row instead of counting as zero
+ * rows are sorted by account so refreshes keep the same order
+ *
+ * @param issues the sprint's issues, duplicates allowed
+ * @returns the rows, allocated time in hours
+ */
 export const aggregateCapacityByAssignee = (
   issues: CapacityIssue[],
 ): CapacityRow[] => {
@@ -48,6 +63,7 @@ export const aggregateCapacityByAssignee = (
   const uniqueIssues = new Map(issues.map((issue) => [issue.id, issue]));
 
   for (const issue of uniqueIssues.values()) {
+    // rows are per assignee (WORKBOOK_BEHAVIOUR 2.4.2), so unassigned work is skipped
     if (!issue.assignee) {
       continue;
     }
@@ -79,8 +95,15 @@ export const aggregateCapacityByAssignee = (
     }));
 };
 
-/** Restrict the sprint search to the project obtained from Forge context. */
-
+/**
+ * Searches one sprint in this project and builds its rows.
+ *
+ * @param projectId the project from Forge context, added to the JQL
+ * @param sprintId the sprint from the sheet config
+ * @param searchIssues runs the JQL in Jira
+ * @returns one row per assignee
+ * @throws if the sprint id is invalid or Jira fails
+ */
 export const fetchSprintCapacityRows = async (
   projectId: string,
   sprintId: number,

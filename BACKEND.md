@@ -107,6 +107,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
+| `deleteColumns` | `{ sheetId, startCol, count }` | Delete Blank/Import CSV columns, move later cells left and rewrite formula references; returns the sheet like `getSheet` |
 | `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
@@ -413,6 +414,8 @@ Shared strategy:
 8. Never delete all old state first when a safer reconcile/upsert approach is available.
 
 This applies to deletion, future Jira-row reconciliation, background sync and other multi-statement workflows.
+
+Column deletes move cells by parking them at negative `col_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. A failed delete must not be retried as-is, because retrying deletes another column.
 
 ### 6.3 Stale asynchronous work
 

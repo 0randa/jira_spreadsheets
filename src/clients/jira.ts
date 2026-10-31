@@ -136,12 +136,14 @@ export const filterLookups = {
     }),
 };
 
-
 /**
+ * Reads every page of a Jira Agile list.
+ * fails rather than returning part of the list
  *
- * @param fetchPage - function to fetch page from Jira
- * @param parseItem - validates each returned board or sprint
- * @returns A promise
+ * @param fetchPage fetches the page starting at startAt
+ * @param parseItem checks each board or sprint on a page
+ * @returns every item across all pages
+ * @throws if a page is malformed or paging doesn't move forward
  */
 const collectPages = async <T>(
   fetchPage: (startAt: number) => Promise<unknown>,
@@ -182,6 +184,13 @@ const collectPages = async <T>(
   }
 };
 
+/**
+ * Checks one board from Jira.
+ *
+ * @param value a board from the Agile API
+ * @returns just the board id
+ * @throws if the board is malformed
+ */
 const parseBoard = (value: unknown): JiraBoard => {
   if (
     !isObject(value) ||
@@ -196,6 +205,13 @@ const parseBoard = (value: unknown): JiraBoard => {
   return { id: value.id };
 };
 
+/**
+ * Checks one sprint from Jira.
+ *
+ * @param value a sprint from the Agile API
+ * @returns the sprint's id, name and state
+ * @throws if the sprint is malformed
+ */
 const parseSprint = (value: unknown): SprintOption => {
   if (
     !isObject(value) ||
@@ -215,11 +231,17 @@ const parseSprint = (value: unknown): SprintOption => {
   return {
     id: value.id,
     name: value.name,
-    state: value.state
+    state: value.state,
   };
 };
 
-/** Lists all Scrum boards associated with the current project. */
+/**
+ * Lists the project's Scrum boards.
+ *
+ * @param projectId the project from Forge context
+ * @returns every board the user can see
+ * @throws if Jira fails or returns a bad page
+ */
 export const listProjectBoards = async (
   projectId: string,
 ): Promise<JiraBoard[]> => {
@@ -232,7 +254,13 @@ export const listProjectBoards = async (
   );
 };
 
-/** Lists every sprint visible to the user on one Scrum board. */
+/**
+ * Lists every sprint on one Scrum board.
+ *
+ * @param boardId the board to read
+ * @returns the sprints the user can see
+ * @throws if Jira fails or returns a bad page
+ */
 export const listBoardSprints = async (
   boardId: number,
 ): Promise<SprintOption[]> => {
@@ -245,7 +273,15 @@ export const listBoardSprints = async (
   );
 };
 
-/** Fetch every search page before returning; token loops and partial results fail. */
+/**
+ * Gets every issue a capacity JQL matches.
+ * only fetches assignee and original estimate
+ * fails on a repeated page token instead of returning part of the list
+ *
+ * @param jql the project-scoped sprint JQL
+ * @returns the issues, one per id
+ * @throws if Jira fails or paging doesn't move forward
+ */
 export const searchCapacityIssues = async (jql: string): Promise<CapacityIssue[]> => {
   const issues = new Map<string, CapacityIssue>();
   const tokens = new Set<string>();

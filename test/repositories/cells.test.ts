@@ -5,7 +5,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { clearCells, formatCells } from "../../src/repositories/cells";
+import { clearCells, deleteColumns, formatCells } from "../../src/repositories/cells";
 
 // a query with its whitespace squashed, so tests can match on it
 const query = (call: number) => String(prepare.mock.calls[call][0]).replace(/\s+/g, " ");
@@ -66,4 +66,18 @@ test("formatting with no fields sent does nothing", async () => {
   await formatCells("s1", [{ rowIdx: 0, colIdx: 0 }], {}, "abc");
 
   expect(prepare).not.toHaveBeenCalled();
+});
+
+test("deleting columns drops them, then parks and unparks the rest", async () => {
+  await deleteColumns("s1", 2, 3);
+
+  expect(prepare).toHaveBeenCalledTimes(4);
+  expect(query(0)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
+  expect(bindParams).toHaveBeenNthCalledWith(1, "s1");
+  expect(query(1)).toContain("DELETE FROM cells WHERE sheet_id = ? AND col_idx >= ? AND col_idx < ?");
+  expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 2, 5);
+  expect(query(2)).toContain("UPDATE cells SET col_idx = -(col_idx - ?) - 1 WHERE sheet_id = ? AND col_idx >= ?");
+  expect(bindParams).toHaveBeenNthCalledWith(3, 3, "s1", 5);
+  expect(query(3)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
+  expect(bindParams).toHaveBeenNthCalledWith(4, "s1");
 });
