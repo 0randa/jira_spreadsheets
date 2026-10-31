@@ -85,7 +85,9 @@ Everything else remains ordinary TypeScript. Resolvers pass real repository/clie
 | `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Validate payloads, read trusted context, call services |
 | `services/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Application logic and orchestration |
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL access and migrations |
-| `clients/` | `jira.ts`, `jiraResponse.ts` | Jira REST access and Jira-response handling |
+| `clients/` | `jira.ts`, `jiraResponse.ts`, `queue.ts` | Jira REST access, Jira-response handling, and the Forge async queue (`@forge/events`) |
+| `triggers/` | `jiraEvents.ts` | Forge trigger for Jira events; queues project refreshes. Own manifest function, not `index.ts` |
+| `consumers/` | `projectRefresh.ts` | Forge queue consumer; refreshes a project as the app. Own manifest function |
 | `utils/` | `context.ts`, `payload.ts` | Shared trusted-context and payload helpers |
 | `shared/api.ts` | | Shared request/reply types; types only |
 
@@ -104,10 +106,11 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `listSheets` | none | Return worksheet metadata for the current project |
 | `createSheet` | `{ type, config? }` | Create worksheet metadata with validated settings |
 | `getSheet` | `{ sheetId }` | Load one project-owned worksheet and its stored cells |
-| `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs |
+| `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs; a JQL input may carry its `result` |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
 | `deleteColumns` | `{ sheetId, startCol, count }` | Delete Blank/Import CSV columns, move later cells left and rewrite formula references; returns the sheet like `getSheet` |
+| `deleteRows` | `{ sheetId, startRow, count }` | Delete Blank/Import CSV rows, move later cells up and rewrite formula references; returns the sheet like `getSheet` |
 | `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
@@ -168,7 +171,8 @@ When these operations are implemented, add their exact request/reply types to `s
 - Worksheet positions are unique within a project through the `v3_008` `(project_id, sheet_order)` index.
 - `projects.next_sheet_number` is the project-local counter used when allocating default `Sheet N` names.
 - Relationships between the six tables are logical. The schema does not rely on foreign keys or cascade deletion.
-- Several fields are reserved for future functionality, including formatting, cached Jira results, sync timestamps and worksheet configuration.
+- Several fields are reserved for future functionality, including the `jira_rows` sync timestamps and `sheet_user_state`.
+- A JQL cell's saved result lives in `cells.cached_result`, with `jql_last_synced_at` returned as `syncedAt`. Content writes replace or clear it (rules in §6.1), so a result never outlives the query that produced it.
 
 Feature rules that depend on these constraints, including creation concurrency and deletion recovery, belong in `WORKBOOK_BEHAVIOUR.md`.
 
@@ -275,7 +279,7 @@ A trigger is **not required** for migrations in the current architecture. A futu
 3. Missing and cross-project worksheet IDs use the same not-found behaviour so callers cannot probe another project's sheet IDs.
 4. Every resolver validates its payload before passing values into services.
 5. SQL uses bound `?` parameters / `bindParams`, never interpolated user text.
-6. Jira calls use `api.asUser()` where the backend is acting for the current viewer.
+6. Jira calls use `api.asUser()` where the backend is acting for the current viewer. The only exception is the background Jira-event path (#6), which has no viewer and asks Jira as the app (§5.1).
 7. Backend security checks must not be moved solely into the frontend.
 8. Realtime subscriptions, if introduced, must be authorised for the relevant project/worksheet.
 
@@ -334,7 +338,8 @@ project = DEMO AND (status = "To Do" OR assignee = currentUser())
 Only `clients/` should import `@forge/api`.
 
 Current Jira integration rules:
-- Use `api.asUser()` for viewer-scoped Jira reads.
+- Use `api.asUser()` for viewer-scoped Jira reads. That covers everything a user does: queries, Refresh, sheet creation and lookups.
+- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. Nothing calls them until the trigger lands.
 - Project scoping is enforced in backend logic, not trusted to frontend JQL.
 - Count queries use Jira's approximate-count API and return `approximate: true`.
 - Jira validation errors may propagate to the caller.
@@ -398,6 +403,8 @@ Backend cell updates are replacements of one stored cell state, not independent 
 - Value changes must preserve formatting unless the operation intentionally changes it.
 - Do not persist toolbar visual state separately. UI state should derive from persisted cell data.
 - Stale Jira work for an old JQL definition must not repopulate a cell after its kind/query has changed.
+- A JQL save with `result` stores it with both timestamps set to now; any other content write (manual, formula, JQL without `result`, clear) sets all three cache columns to NULL.
+- Refresh saves each ok JQL result (`saveResults`) only where the cell still holds the same stored query text it ran. `jql_last_synced_at` moves on every save, `jql_changed_at` only when the number differs, and `updated_at` stays put. A failed cell keeps its last saved result, and a failed save fails the refresh.
 - Persist supported scalar type information consistently through `value_type`.
 
 ### 6.2 Multi-step writes and reconciliation
@@ -416,7 +423,7 @@ Shared strategy:
 
 This applies to deletion, future Jira-row reconciliation, background sync and other multi-statement workflows.
 
-Column deletes move cells by parking them at negative `col_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. A failed delete must not be retried as-is, because retrying deletes another column.
+Column and row deletes move cells by parking them at a negative `col_idx` or `row_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. A failed delete must not be retried as-is, because retrying deletes another column or row.
 
 ### 6.3 Stale asynchronous work
 
@@ -759,20 +766,13 @@ Target backend/frontend pieces:
 | Frontend subscription | Receive invalidation and request authoritative state |
 | Manual Refresh resolver | Call the same reconciliation logic on demand |
 
-Illustrative trigger shape:
+What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 
-```yaml
-modules:
-  trigger:
-    - key: jira-issue-change-trigger
-      function: on-jira-issue-change
-      events:
-        - avi:jira:created:issue
-        - avi:jira:updated:issue
-        - avi:jira:deleted:issue
-```
-
-This example is illustrative. Keep the project's existing manifest modules and declare the required Jira/Forge scopes rather than replacing the manifest wholesale.
+- **Trigger** (`jira-changes` in `manifest.yml`, `src/triggers/jiraEvents.ts`): issue created/updated/deleted, worklog created/updated/deleted, and sprint updated/closed/deleted. `projectsForEvent` (`src/services/refresh.ts`) reads the project from issue and worklog events; sprint events use `findSprintSheetProjects`. Assigning an issue also sends `updated:issue`, so `assigned:issue` isn't needed.
+- **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
+- **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
+- Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
+- Not built yet: Realtime publishing, sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security
 

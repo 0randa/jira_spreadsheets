@@ -10,6 +10,7 @@ import type {
   ColumnWidths,
   CreateSheetResponse,
   DeleteColumnsResponse,
+  DeleteRowsResponse,
   GetSheetResponse,
   HAlign,
   ListSheetsResponse,
@@ -22,7 +23,7 @@ import type {
   FromJiraConfig,
 } from "../../shared/api";
 import type { CapacityReadRepo } from "./capacity";
-import { shiftFormulaColumns } from "./formulaRefs";
+import { shiftFormulaRefs } from "./formulaRefs";
 import { isMetric } from "./query";
 import { parseCustomColumns } from "./capacityConfig";
 export const ROW_COUNT = 200;
@@ -77,6 +78,8 @@ export type CellRow = {
   hAlign: HAlign | null;
   fontFamily: string | null;
   borders: CellBorders | null;
+  cachedResult: string | null;
+  syncedAt: string | null;
   updatedBy: string | null;
   updatedAt: string;
   valueType?: CellValueType | null;
@@ -87,9 +90,21 @@ export type CellWrite = {
   colIdx: number;
   kind: "manual" | "formula" | "jql";
   value: string;
+  // jql only, the result the frontend already got
+  result?: number;
 };
 
 export type CellPosition = { rowIdx: number; colIdx: number };
+
+// one refreshed jql result to save. value is the query text it ran,
+// so a query changed since then doesn't get the old result
+export type ResultSave = {
+  rowIdx: number;
+  colIdx: number;
+  value: string;
+  result: number;
+  changed: boolean;
+};
 
 export type SheetRepo = {
   findSheet: (sheetId: string) => Promise<SheetRow | null>;
@@ -117,15 +132,17 @@ export type SheetRepo = {
     format: CellFormat,
     accountId: string | null,
   ) => Promise<void>;
-  deleteColumns: (
+  deleteLines: (
     sheetId: string,
-    startCol: number,
+    column: "col_idx" | "row_idx",
+    start: number,
     count: number,
   ) => Promise<void>;
   saveColumnWidths: (
     sheetId: string,
     patch: Record<string, number | null>,
   ) => Promise<void>;
+  saveResults: (sheetId: string, saves: ResultSave[]) => Promise<void>;
 };
 
 const CREATE_RETRIES = 5;
@@ -178,6 +195,9 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
         ...base,
         kind: "jql",
         value: { ...query, editorMode: query.editorMode ?? "basic" },
+        // stored as text, e.g. "53"
+        result: row.cachedResult === null ? null : Number(row.cachedResult),
+        syncedAt: row.syncedAt,
       };
     }
     case "empty":
@@ -352,7 +372,10 @@ export const parseCellInput = (
     return { ok: false, error: "Cell must be an object." };
   }
 
-  const { rowIdx, colIdx, kind, value } = input as Record<string, unknown>;
+  const { rowIdx, colIdx, kind, value, result } = input as Record<
+    string,
+    unknown
+  >;
 
   if (
     !Number.isInteger(rowIdx) ||
@@ -420,12 +443,18 @@ export const parseCellInput = (
       if (editorMode !== "basic" && editorMode !== "raw") {
         return { ok: false, error: 'Editor mode must be "basic" or "raw".' };
       }
+      // negative is fine, story points can be
+      if (result !== undefined && !Number.isFinite(result)) {
+        return { ok: false, error: "Jira result must be a number." };
+      }
       return {
         ok: true,
         cell: {
           ...position,
           kind,
           value: { jql: query.jql, metric: query.metric, editorMode },
+          // always set, so a later save without one doesn't keep an older one
+          result: result as number | undefined,
         },
       };
     }
@@ -833,6 +862,7 @@ export const saveSheetCells = async (
         colIdx,
         kind: "jql",
         value: JSON.stringify(cell.value),
+        result: cell.result,
       });
     }
   }
@@ -851,10 +881,98 @@ export const saveSheetCells = async (
 };
 
 /**
- * Deletes some columns, moves the cells right of them left
+ * Deletes some columns or rows, moves the cells after them back
  * and fixes formulas that pointed at the moved or deleted cells.
  * not atomic: the frontend reloads on an error and never retries,
- * since a retry would delete another column
+ * since a retry would delete another column or row
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user deleting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param axis "col" to delete columns, "row" to delete rows
+ * @param startInput the first one to delete from the payload, 0-based
+ * @param countInput how many to delete from the payload
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the delete, like getSheet
+ * @throws if the sheet isn't this project's, is a template, or the range is bad
+ */
+const deleteSheetLines = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  axis: "col" | "row",
+  startInput: unknown,
+  countInput: unknown,
+  repo: SheetRepo,
+): Promise<GetSheetResponse> => {
+  const lines = axis === "col" ? "columns" : "rows";
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
+  // template sheets keep their rows in jira_rows, not cells
+  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
+    throw new Error(
+      `${axis === "col" ? "Columns" : "Rows"} can only be deleted on ` +
+        "Blank and Import CSV sheets.",
+    );
+  }
+
+  const size = axis === "col" ? COL_COUNT : ROW_COUNT;
+  if (
+    !Number.isInteger(startInput) ||
+    !Number.isInteger(countInput) ||
+    (startInput as number) < 0 ||
+    (countInput as number) < 1 ||
+    (startInput as number) + (countInput as number) > size
+  ) {
+    throw new Error(`Choose ${lines} inside the grid.`);
+  }
+  const start = startInput as number;
+  const deleted = countInput as number;
+  const field = axis === "col" ? "colIdx" : "rowIdx";
+
+  // work out the new formulas before the cells move
+  const rewrites: CellWrite[] = [];
+  for (const row of await repo.listCells(sheetId)) {
+    if (row.kind !== "formula" || row.value === null) continue;
+    const index = row[field];
+    if (index >= start && index < start + deleted) continue;
+
+    const value = shiftFormulaRefs(row.value, axis, start, deleted);
+    if (value === row.value) continue;
+    rewrites.push({
+      rowIdx: row.rowIdx,
+      colIdx: row.colIdx,
+      [field]: index < start ? index : index - deleted,
+      kind: "formula",
+      value,
+    });
+  }
+
+  await repo.deleteLines(
+    sheetId,
+    axis === "col" ? "col_idx" : "row_idx",
+    start,
+    deleted,
+  );
+  if (rewrites.length > 0) {
+    await repo.upsertCells(sheetId, rewrites, accountId);
+  }
+
+  // widths move left with their cells, the freed columns at the end reset
+  const widths = sheet.columnWidths ?? {};
+  if (axis === "col" && Object.keys(widths).length > 0) {
+    const patch: Record<string, number | null> = {};
+    for (let col = start; col < COL_COUNT; col++) {
+      patch[col] = widths[col + deleted] ?? null;
+    }
+    await repo.saveColumnWidths(sheetId, patch);
+  }
+  await repo.touchSheet(sheetId);
+
+  return loadSheet(projectId, repo, sheetId);
+};
+
+/**
+ * Deletes some columns and moves the cells right of them left.
  *
  * @param projectId the project from forge's context
  * @param accountId the user deleting, from forge's context
@@ -871,54 +989,34 @@ export const deleteSheetColumns = async (
   input: unknown,
   repo: SheetRepo,
 ): Promise<DeleteColumnsResponse> => {
-  const sheet = await findProjectSheet(projectId, sheetId, repo);
-  // template sheets keep their rows in jira_rows, not cells
-  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
-    throw new Error("Columns can only be deleted on Blank and Import CSV sheets.");
-  }
-
   const { startCol, count } = (input ?? {}) as Record<string, unknown>;
-  if (
-    !Number.isInteger(startCol) ||
-    !Number.isInteger(count) ||
-    (startCol as number) < 0 ||
-    (count as number) < 1 ||
-    (startCol as number) + (count as number) > COL_COUNT
-  ) {
-    throw new Error("Choose columns inside the grid.");
-  }
-  const start = startCol as number;
-  const deleted = count as number;
+  return deleteSheetLines(
+    projectId, accountId, sheetId, "col", startCol, count, repo,
+  );
+};
 
-  // work out the new formulas before the cells move
-  const rewrites: CellWrite[] = [];
-  for (const row of await repo.listCells(sheetId)) {
-    if (row.kind !== "formula" || row.value === null) continue;
-    if (row.colIdx >= start && row.colIdx < start + deleted) continue;
-
-    const value = shiftFormulaColumns(row.value, start, deleted);
-    if (value === row.value) continue;
-    const colIdx = row.colIdx < start ? row.colIdx : row.colIdx - deleted;
-    rewrites.push({ rowIdx: row.rowIdx, colIdx, kind: "formula", value });
-  }
-
-  await repo.deleteColumns(sheetId, start, deleted);
-  if (rewrites.length > 0) {
-    await repo.upsertCells(sheetId, rewrites, accountId);
-  }
-
-  // widths move left with their cells, the freed columns at the end reset
-  const widths = sheet.columnWidths ?? {};
-  if (Object.keys(widths).length > 0) {
-    const patch: Record<string, number | null> = {};
-    for (let col = start; col < COL_COUNT; col++) {
-      patch[col] = widths[col + deleted] ?? null;
-    }
-    await repo.saveColumnWidths(sheetId, patch);
-  }
-  await repo.touchSheet(sheetId);
-
-  return loadSheet(projectId, repo, sheetId);
+/**
+ * Deletes some rows and moves the cells below them up.
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user deleting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param input { startRow, count } from the payload, e.g. { 2, 1 } is row 3
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the delete, like getSheet
+ * @throws if the sheet isn't this project's, is a template, or the range is bad
+ */
+export const deleteSheetRows = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  input: unknown,
+  repo: SheetRepo,
+): Promise<DeleteRowsResponse> => {
+  const { startRow, count } = (input ?? {}) as Record<string, unknown>;
+  return deleteSheetLines(
+    projectId, accountId, sheetId, "row", startRow, count, repo,
+  );
 };
 
 /** Case-insensitive UI semantics, with database uniqueness as a second guard. */

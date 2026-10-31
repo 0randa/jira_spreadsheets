@@ -19,24 +19,34 @@ const toLetters = (index: number, lower: boolean): string => {
 };
 
 /**
- * Fixes a formula's cell references after some columns are deleted.
- * refs right of the deleted columns move left, refs into them become #REF!
+ * Fixes a formula's cell references after some columns or rows are deleted.
+ * refs after the deleted lines move back, refs into them become #REF!
  * and a range across them shrinks, like sheets and excel do
  *
  * @param expr the saved formula, e.g. "=SUM(B1:E1)"
- * @param startCol the first deleted column, 0-based
- * @param count how many columns were deleted
+ * @param axis "col" for deleted columns, "row" for deleted rows
+ * @param start the first deleted column or row, 0-based
+ * @param count how many were deleted
  * @returns the formula with its refs moved, unchanged if none needed it
  */
-export const shiftFormulaColumns = (
+export const shiftFormulaRefs = (
   expr: string,
-  startCol: number,
+  axis: "col" | "row",
+  start: number,
   count: number,
 ): string => {
-  const endCol = startCol + count;
-  // where a column ends up, inside means it was deleted
-  const shift = (col: number, inside: number | null) =>
-    col < startCol ? col : col >= endCol ? col - count : inside;
+  const end = start + count;
+  // where a line ends up, inside means it was deleted
+  const shift = (index: number, inside: number | null) =>
+    index < start ? index : index >= end ? index - count : inside;
+  // the 0-based column or row a ref is on, a1 rows start at 1
+  const lineOf = (col: string, row: string) =>
+    axis === "col" ? toIndex(col) : Number(row) - 1;
+  // writes a ref back with its column or row moved to index
+  const write = (d1: string, col: string, d2: string, row: string, index: number) =>
+    axis === "col"
+      ? `${d1}${toLetters(index, col !== col.toUpperCase())}${d2}${row}`
+      : `${d1}${col}${d2}${index + 1}`;
 
   return expr.replace(
     REFERENCE,
@@ -44,16 +54,15 @@ export const shiftFormulaColumns = (
       if (c1 === undefined) return match; // a quoted string
 
       if (c2 === undefined) {
-        const col = shift(toIndex(c1), null);
-        if (col === null) return "#REF!";
-        return `${d1}${toLetters(col, c1 !== c1.toUpperCase())}${d2}${r1}`;
+        const index = shift(lineOf(c1, r1), null);
+        if (index === null) return "#REF!";
+        return write(d1, c1, d2, r1, index);
       }
 
-      const start = shift(toIndex(c1), startCol) as number;
-      const end = shift(toIndex(c2), startCol - 1) as number;
-      if (end < start) return "#REF!";
-      return `${d1}${toLetters(start, c1 !== c1.toUpperCase())}${d2}${r1}:` +
-        `${d3}${toLetters(end, c2 !== c2.toUpperCase())}${d4}${r2}`;
+      const first = shift(lineOf(c1, r1), start) as number;
+      const last = shift(lineOf(c2, r2), start - 1) as number;
+      if (last < first) return "#REF!";
+      return `${write(d1, c1, d2, r1, first)}:${write(d3, c2, d4, r2, last)}`;
     },
   );
 };

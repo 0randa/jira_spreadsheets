@@ -199,6 +199,7 @@ test('a query completing under the chooser still writes and saves to the origina
 test('refresh completes under the chooser without reloading the sheet', async () => {
   vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
     sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: '', metric: 'count' },
+    result: null, syncedAt: null,
     isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
     isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
   }] })
