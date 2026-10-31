@@ -6,6 +6,7 @@ import type {
   CellWrite,
   ResultSave,
 } from "../services/sheet";
+import type { ImportedCellWrite } from "../services/importCsv";
 
 // keeps each statement's parameter list a sensible size
 const CHUNK_SIZE = 500;
@@ -52,7 +53,7 @@ const chunks = <T>(items: T[]): T[][] => {
 export const listCells = async (sheetId: string): Promise<CellRow[]> => {
   const { rows } = await sql
     .prepare<CellDbRow>(
-      `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value,
+      `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value, value_type AS valueType,
               is_bold AS isBold, is_italic AS isItalic,
               font_size AS fontSize, font_color AS fontColor,
               is_strikethrough AS isStrikethrough, fill_color AS fillColor,
@@ -127,6 +128,7 @@ export const upsertCells = async (
       ];
     });
 
+    // an edit drops any imported value type, so new text isn't kept as a number
     await sql
       .prepare(
         `INSERT INTO cells
@@ -136,6 +138,7 @@ export const upsertCells = async (
          ON DUPLICATE KEY UPDATE
            kind = VALUES(kind),
            value = VALUES(value),
+           value_type = NULL,
            cached_result = VALUES(cached_result),
            jql_last_synced_at = VALUES(jql_last_synced_at),
            jql_changed_at = VALUES(jql_changed_at),
@@ -169,7 +172,7 @@ export const clearCells = async (
     await sql
       .prepare(
         `UPDATE cells SET kind = 'empty', value = NULL, ${CLEAR_RESULT},
-           updated_by = ?
+           updated_by = ?, value_type = NULL
          WHERE sheet_id = ? AND (${conditions})`,
       )
       .bindParams(accountId, sheetId, ...params)
@@ -315,6 +318,52 @@ export const formatCells = async (
             ${columns.join(", ")})
          VALUES ${placeholders}
          ON DUPLICATE KEY UPDATE ${updates}`,
+      )
+      .bindParams(...params)
+      .execute();
+  }
+};
+
+/** Bulk insert fully validated imported cells using the same cells/format columns. */
+export const insertImportedCells = async (
+  sheetId: string,
+  cells: ImportedCellWrite[],
+  accountId: string | null,
+): Promise<void> => {
+  for (const chunk of chunks(cells)) {
+    const placeholders = chunk
+      .map(() => `(${Array(18).fill("?").join(", ")})`)
+      .join(", ");
+    const params = chunk.flatMap((cell) => [
+      sheetId,
+      cell.rowIdx,
+      cell.colIdx,
+      cell.kind,
+      cell.value,
+      cell.valueType,
+      accountId,
+      cell.isBold ?? false,
+      cell.isItalic ?? false,
+      cell.fontSize ?? null,
+      cell.fontColor ?? null,
+      cell.isStrikethrough ?? false,
+      cell.fillColor ?? null,
+      cell.hAlign ?? null,
+      cell.fontFamily ?? null,
+      cell.borders == null ? null : JSON.stringify(cell.borders),
+      null,
+      null,
+    ]);
+
+    // A new import has neither cached Jira data nor Jira sync metadata. Plain
+    // INSERT also makes an unexpected duplicate fail instead of overwriting data.
+    await sql
+      .prepare(
+        `INSERT INTO cells
+         (sheet_id, row_idx, col_idx, kind, value, value_type, updated_by,
+          is_bold, is_italic, font_size, font_color, is_strikethrough, fill_color,
+          h_align, font_family, borders, jql_last_synced_at, jql_changed_at)
+         VALUES ${placeholders}`,
       )
       .bindParams(...params)
       .execute();

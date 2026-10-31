@@ -50,7 +50,10 @@ export type CellBase = {
   borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
+  valueType?: CellValueType | null;
 };
+
+export type CellValueType = "text" | "number";
 
 // null alignment means the grid default, text left and numbers right
 export type HAlign = "left" | "center" | "right";
@@ -200,6 +203,30 @@ export type CreateSheetRequest =
   | { type: "from_jira"; config?: never };
 
 export type CreateSheetResponse = { sheet: SheetSummary };
+
+// CSV parsing belongs to the caller. Explicit kinds keep CSV text starting with
+// '=' literal unless the caller deliberately supplies a formula cell.
+export type ImportCellInput = { rowIdx: number; colIdx: number } & CellFormat & (
+  | { kind: "manual"; value: string; valueType?: CellValueType }
+  | { kind: "formula"; value: string; valueType?: never }
+  | { kind: "empty"; value: null; valueType?: never }
+  | { kind?: undefined; value?: undefined; valueType?: never }
+);
+
+export type ImportCsvRequest = {
+  fileName: string;
+  cells: ImportCellInput[];
+};
+
+export type ImportCsvResponse =
+  | { sheet: SheetSummary; importedCells: number }
+  | {
+      error: {
+        code: "IMPORT_FAILED" | "IMPORT_CLEANUP_INCOMPLETE";
+        message: string;
+        sheetId?: string;
+      };
+    };
 
 // Expected worksheet mutation failures are data, not parsed Forge error messages.
 export type SheetMutationError = {

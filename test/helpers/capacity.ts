@@ -49,7 +49,7 @@ export const capacityFixture = () => {
       throw new Error("Template must not format cells");
     },
     deleteColumns: async () => {
-      throw new Error("Template must not delete cell columns");
+      throw new Error("Template must not delete columns");
     },
     saveResults: async () => {
       throw new Error("Template must not save results");
