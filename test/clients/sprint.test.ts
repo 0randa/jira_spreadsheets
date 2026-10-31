@@ -180,3 +180,24 @@ test("From Jira search reads every page, deduplicates IDs and maps display field
     status: "Open", assignee: null, issueType: "Task", priority: "Medium" });
   expect(JSON.parse(requestJira.mock.calls[1][1].body).nextPageToken).toBe("next");
 });
+
+test("a search past the issue cap rejects instead of paging forever", async () => {
+  const raw = (id: string) => ({ id, key: `TEST-${id}`, fields: {
+    summary: "Task", status: { name: "Open" }, assignee: null,
+    issuetype: { name: "Task" }, priority: null,
+  } });
+  const issues = Array.from({ length: 100 }, (_, i) => raw(String(i)));
+  let page = 0;
+  requestJira.mockImplementation(async () => {
+    const offset = 100 * page++;
+    return reply({
+      isLast: false,
+      nextPageToken: `page-${page}`,
+      issues: issues.map(issue => raw(String(Number(issue.id) + offset))),
+    });
+  });
+  await expect(searchFromJiraIssues("project = 10000")).rejects.toThrow(
+    "more than 5000 issues",
+  );
+  expect(requestJira).toHaveBeenCalledTimes(50);
+});

@@ -1,3 +1,4 @@
+import type { FromJiraRow } from "../../shared/api";
 import type { CapacityIssue } from "../services/sprint";
 import { isObject } from "../utils/helper";
 
@@ -167,5 +168,53 @@ export const parseCapacityIssue = (value: unknown): CapacityIssue => {
     id: value.id,
     assignee: parsedAssignee,
     originalEstimateSeconds: timeoriginalestimate ?? null,
+  };
+};
+
+// a named jira field, e.g. { "name": "In Progress", "id": "3", ... }
+const nameOf = (value: unknown): string => {
+  if (!isObject(value) || typeof value.name !== "string") {
+    throw new Error("Jira returned an invalid issue field.");
+  }
+  return value.name;
+};
+
+/**
+ * Checks one issue from a From Jira search.
+ * a null assignee means unassigned, priority can be missing
+ *
+ * @param value an issue from /search/jql
+ * @returns the id plus the display values the sheet shows
+ * @throws if the issue or a field is malformed
+ */
+export const parseFromJiraIssue = (
+  value: unknown,
+): FromJiraRow["jiraValues"] & { id: string } => {
+  if (
+    !isObject(value) ||
+    typeof value.id !== "string" ||
+    !/^\d+$/.test(value.id) ||
+    typeof value.key !== "string" ||
+    !isObject(value.fields) ||
+    typeof value.fields.summary !== "string"
+  ) {
+    throw new Error("Jira returned an invalid issue.");
+  }
+  const { assignee, status, issuetype, priority } = value.fields;
+  if (
+    assignee != null &&
+    (!isObject(assignee) || typeof assignee.displayName !== "string")
+  ) {
+    throw new Error("Jira returned an invalid assignee.");
+  }
+  return {
+    id: value.id,
+    issueId: value.id,
+    key: value.key,
+    summary: value.fields.summary,
+    status: nameOf(status),
+    assignee: isObject(assignee) ? (assignee.displayName as string) : null,
+    issueType: nameOf(issuetype),
+    priority: priority == null ? null : nameOf(priority),
   };
 };

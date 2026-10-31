@@ -4,6 +4,7 @@ import {
   bodyFromResponse,
   countFromResponse,
   parseCapacityIssue,
+  parseFromJiraIssue,
   pageFromResponse,
   type IssuePage,
   type JiraSearchBody,
@@ -273,24 +274,34 @@ export const listBoardSprints = async (
   );
 };
 
+// without a cap a filter matching a huge project could page on until
+// forge's 25s limit kills the call with no message
+const MAX_TEMPLATE_ISSUES = 5000;
+
 /**
- * Gets every issue a capacity JQL matches.
- * only fetches assignee and original estimate
+ * Gets every issue a template JQL matches, one per id.
  * fails on a repeated page token instead of returning part of the list
  *
- * @param jql the project-scoped sprint JQL
- * @returns the issues, one per id
- * @throws if Jira fails or paging doesn't move forward
+ * @param jql the project-scoped JQL
+ * @param fields the issue fields to fetch
+ * @param parse checks one raw issue and returns it with its id
+ * @returns the parsed issues, deduplicated by id
+ * @throws if Jira fails, paging doesn't move forward,
+ * or there are more than MAX_TEMPLATE_ISSUES issues
  */
-export const searchCapacityIssues = async (jql: string): Promise<CapacityIssue[]> => {
-  const issues = new Map<string, CapacityIssue>();
+const searchIssues = async <T extends { id: string }>(
+  jql: string,
+  fields: string[],
+  parse: (raw: unknown) => T,
+): Promise<T[]> => {
+  const issues = new Map<string, T>();
   const tokens = new Set<string>();
   let nextPageToken: string | undefined;
 
   while (true) {
     const page = await requestJson(route`/rest/api/3/search/jql`, {
       jql,
-      fields: ["assignee", "timeoriginalestimate"],
+      fields,
       maxResults: 100,
       ...(nextPageToken === undefined ? {} : { nextPageToken }),
     });
@@ -303,11 +314,17 @@ export const searchCapacityIssues = async (jql: string): Promise<CapacityIssue[]
     }
 
     for (const raw of page.issues) {
-      const issue = parseCapacityIssue(raw);
+      const issue = parse(raw);
       issues.set(issue.id, issue);
     }
     if (page.isLast) {
       return [...issues.values()];
+    }
+    if (issues.size >= MAX_TEMPLATE_ISSUES) {
+      throw new Error(
+        `The filter matches more than ${MAX_TEMPLATE_ISSUES} issues. ` +
+          "Narrow it down and try again.",
+      );
     }
 
     const token = page.nextPageToken;
@@ -319,56 +336,32 @@ export const searchCapacityIssues = async (jql: string): Promise<CapacityIssue[]
   }
 };
 
-/** Fetch every page before allowing a From Jira reconciliation to write. */
+/**
+ * Gets every issue a capacity JQL matches.
+ * only fetches assignee and original estimate
+ *
+ * @param jql the project-scoped sprint JQL
+ * @returns the issues, one per id
+ * @throws see searchIssues
+ */
+export const searchCapacityIssues = (jql: string): Promise<CapacityIssue[]> =>
+  searchIssues(jql, ["assignee", "timeoriginalestimate"], parseCapacityIssue);
+
+/**
+ * Gets every issue a From Jira filter matches.
+ * every page succeeds before the caller writes anything
+ *
+ * @param jql the project-scoped sheet filter
+ * @returns the display values, one per issue
+ * @throws see searchIssues
+ */
 export const searchFromJiraIssues = async (
   jql: string,
 ): Promise<FromJiraRow["jiraValues"][]> => {
-  const issues = new Map<string, FromJiraRow["jiraValues"]>();
-  const tokens = new Set<string>();
-  let nextPageToken: string | undefined;
-  while (true) {
-    const page = await requestJson(route`/rest/api/3/search/jql`, {
-      jql,
-      fields: ["summary", "status", "assignee", "issuetype", "priority"],
-      maxResults: 100,
-      ...(nextPageToken === undefined ? {} : { nextPageToken }),
-    });
-    if (!isObject(page) || !Array.isArray(page.issues) || typeof page.isLast !== "boolean") {
-      throw new Error("Jira returned an invalid issue-search page.");
-    }
-    const name = (value: unknown): string => {
-      if (!isObject(value) || typeof value.name !== "string") {
-        throw new Error("Jira returned an invalid issue field.");
-      }
-      return value.name;
-    };
-    for (const raw of page.issues) {
-      if (!isObject(raw) || typeof raw.id !== "string" || !/^\d+$/.test(raw.id) ||
-          typeof raw.key !== "string" || !isObject(raw.fields) ||
-          typeof raw.fields.summary !== "string") {
-        throw new Error("Jira returned an invalid issue.");
-      }
-      const fields = raw.fields;
-      if (fields.assignee != null &&
-          (!isObject(fields.assignee) || typeof fields.assignee.displayName !== "string")) {
-        throw new Error("Jira returned an invalid assignee.");
-      }
-      issues.set(raw.id, {
-        issueId: raw.id,
-        key: raw.key,
-        summary: fields.summary as string,
-        status: name(fields.status),
-        assignee: isObject(fields.assignee) ? fields.assignee.displayName as string : null,
-        issueType: name(fields.issuetype),
-        priority: fields.priority == null ? null : name(fields.priority),
-      });
-    }
-    if (page.isLast) return [...issues.values()];
-    const token = page.nextPageToken;
-    if (typeof token !== "string" || !token || tokens.has(token)) {
-      throw new Error("Jira issue-search pagination did not advance.");
-    }
-    tokens.add(token);
-    nextPageToken = token;
-  }
+  const issues = await searchIssues(
+    jql,
+    ["summary", "status", "assignee", "issuetype", "priority"],
+    parseFromJiraIssue,
+  );
+  return issues.map(({ id: _id, ...values }) => values);
 };
