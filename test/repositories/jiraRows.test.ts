@@ -21,6 +21,7 @@ vi.mock("@forge/sql", () => ({
 import {
   acquireCapacityLease,
   assertCapacityLease,
+  clearRowInputs,
   deleteColumnInputs,
   deleteStaleJiraRows,
   listJiraRows,
@@ -168,4 +169,17 @@ test("concurrent and expired writers cannot claim success", async () => {
   expect(await acquireCapacityLease(lease)).toBe(false);
   execute.mockResolvedValueOnce({ rows: [] });
   await expect(assertCapacityLease(lease)).rejects.toThrow("expired");
+});
+
+test("clearing inputs is one fenced delete for the whole sheet", async () => {
+  execute
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [{ id: "s1" }] });
+  await clearRowInputs(lease);
+  expect(prepare).toHaveBeenCalledTimes(2);
+  const [query] = prepare.mock.calls[0];
+  expect(query).toContain("DELETE FROM jira_row_inputs WHERE sheet_id = ?");
+  expect(query).not.toContain("row_key");
+  expect(query).toContain("capacity_token = ?");
+  expect(bindParams.mock.calls[0]).toEqual(["s1", "s1", "10000", "token"]);
 });

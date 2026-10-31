@@ -1,11 +1,17 @@
 import type { Request } from "@forge/resolver";
 import type { RefreshSheetResponse } from "../../shared/api";
-import { metricJira, needsConsent, searchCapacityIssues } from "../clients/jira";
+import {
+  metricJira,
+  needsConsent,
+  searchCapacityIssues,
+  searchFromJiraIssues,
+} from "../clients/jira";
 import * as jiraRows from "../repositories/jiraRows";
 import * as cells from "../repositories/cells";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
 import { refreshProjectSheet } from "../services/refresh";
+import type { IssueRow } from "../services/fromJira";
 import type { SheetRepo } from "../services/sheet";
 import { getProjectContext } from "../utils/context";
 import { readSheetId } from "../utils/payload";
@@ -15,8 +21,8 @@ const repo: SheetRepo = { ...sheets, ...cells };
 /**
  * Reruns every jql cell in one tab.
  * frontend calls: invoke("refreshSheet", { sheetId })
- * each cell uses its own metric. values are per user,
- * jira only counts what the viewer can see
+ * each cell uses its own metric. jira counts what the viewer can see,
+ * and the ok results are saved as everyone's
  *
  * @param req the request forge passes in
  * @returns { results } one per jql cell, e.g. { cell: "A1", ok: true, count: 7 }
@@ -38,6 +44,14 @@ export const refreshSheet = async (
     {
       repo: { ...sheets, ...jiraRows },
       searchIssues: searchCapacityIssues,
+    },
+    {
+      repo: {
+        ...sheets,
+        ...jiraRows,
+        listJiraRows: jiraRows.listJiraRows<IssueRow>,
+      },
+      searchIssues: searchFromJiraIssues,
     },
   );
 };

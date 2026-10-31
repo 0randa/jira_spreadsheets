@@ -1,17 +1,19 @@
 import { sql, type UpdateQueryResponse } from "@forge/sql";
-import { parseSheetConfig, type SheetRow } from "../services/sheet";
+import { readStoredLayout, type SheetRow } from "../services/sheet";
 
 const SHEET_COLUMNS = `id, project_id AS projectId, name,
   sheet_type AS type, sheet_order AS \`order\`, config_json AS configJson,
   last_synced_at AS lastSyncedAt, jira_changed_at AS jiraChangedAt`;
 
-type StoredSheetRow = Omit<SheetRow, "config"> & { configJson: string | null };
+type StoredSheetRow = Omit<SheetRow, "config" | "columnWidths"> & {
+  configJson: string | null;
+};
 
 const rowToSheet = ({ configJson, ...sheet }: StoredSheetRow): SheetRow => ({
   ...sheet,
-  ...(configJson == null ? {} : {
-    config: parseSheetConfig(sheet.type, JSON.parse(configJson)),
-  }),
+  ...(configJson == null
+    ? {}
+    : readStoredLayout(sheet.type, JSON.parse(configJson))),
 });
 
 /**
@@ -71,6 +73,27 @@ export const findSheet = async (sheetId: string): Promise<SheetRow | null> => {
     .bindParams(sheetId)
     .execute();
   return rows[0] ? rowToSheet(rows[0]) : null;
+};
+
+/**
+ * Finds which projects have a Sprint Capacity sheet for a sprint.
+ * jira's sprint events don't say the project, so the trigger asks here
+ *
+ * @param sprintId the sprint from the jira event
+ * @returns each project id once, empty if no sheet uses the sprint
+ */
+export const findSprintSheetProjects = async (
+  sprintId: number,
+): Promise<string[]> => {
+  const { rows } = await sql
+    .prepare<{ projectId: string }>(
+      `SELECT DISTINCT project_id AS projectId FROM sheets
+       WHERE sheet_type = 'sprint_capacity'
+         AND JSON_EXTRACT(config_json, '$.sprintId') = ?`,
+    )
+    .bindParams(sprintId)
+    .execute();
+  return rows.map((row) => row.projectId);
 };
 
 /**
@@ -159,6 +182,29 @@ export const touchSheet = async (sheetId: string): Promise<void> => {
     .execute();
 };
 
+/**
+ * Merges some column widths into the sheet's config_json.
+ * one statement, so it's atomic and fine to retry
+ * other widths and settings are kept, a null width removes that column's
+ *
+ * @param sheetId the sheet's uuid
+ * @param patch the changed widths, e.g. { "2": 240, "3": null }
+ */
+export const saveColumnWidths = async (
+  sheetId: string,
+  patch: Record<string, number | null>,
+): Promise<void> => {
+  await sql
+    .prepare(
+      `UPDATE sheets
+       SET config_json = JSON_MERGE_PATCH(COALESCE(config_json, '{}'), ?),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+    )
+    .bindParams(JSON.stringify({ columnWidths: patch }), sheetId)
+    .execute();
+};
+
 /** Rename only metadata. The unique index arbitrates competing writes. */
 export const updateSheetName = async (
   projectId: string,
@@ -188,7 +234,7 @@ export const removeSheetData = async (
     .prepare(
       `UPDATE sheets SET capacity_token = 'deleting',
        capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 5 MINUTE)
-       WHERE id = ? AND project_id = ? AND sheet_type = 'sprint_capacity'`,
+       WHERE id = ? AND project_id = ? AND sheet_type IN ('sprint_capacity', 'from_jira')`,
     )
     .bindParams(sheetId, projectId)
     .execute();

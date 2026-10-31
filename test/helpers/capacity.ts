@@ -1,11 +1,11 @@
 import type { RowInput } from "../../shared/api";
-import type { CapacityLease, CapacityRepo } from "../../src/services/capacity";
+import type { JiraRow, CapacityLease, CapacityRepo } from "../../src/services/capacity";
 import type { CapacityRow } from "../../src/services/sprint";
 import type { SheetRepo, SheetRow } from "../../src/services/sheet";
 
 /** Small stateful repository fake: inputs and Jira rows have independent lifetimes. */
 
-export const capacityFixture = () => {
+export const capacityFixture = <R extends JiraRow = CapacityRow>() => {
   const sheet: SheetRow = {
     id: "s1",
     projectId: "10000",
@@ -16,7 +16,7 @@ export const capacityFixture = () => {
     lastSyncedAt: null,
     jiraChangedAt: null,
   };
-  const rows = new Map<string, CapacityRow>();
+  const rows = new Map<string, R>();
   const inputs = new Map<string, RowInput>();
   let token: string | null = null;
   let pending = false;
@@ -27,7 +27,7 @@ export const capacityFixture = () => {
       throw new Error("Lease expired");
     }
   };
-  const repo: CapacityRepo & SheetRepo = {
+  const repo: CapacityRepo<R> & SheetRepo = {
     findSheet: async (id) => (id === sheet.id ? structuredClone(sheet) : null),
     listSheets: async () => [structuredClone(sheet)],
     readSheetNumber: async () => 1,
@@ -48,9 +48,13 @@ export const capacityFixture = () => {
     formatCells: async () => {
       throw new Error("Template must not format cells");
     },
-    deleteColumns: async () => {
-      throw new Error("Template must not delete columns");
+    deleteLines: async () => {
+      throw new Error("Template must not delete columns or rows");
     },
+    saveResults: async () => {
+      throw new Error("Template must not save results");
+    },
+    saveColumnWidths: async () => {},
     acquireCapacityLease: async (lease) => {
       if (token) {
         return false;
@@ -72,7 +76,10 @@ export const capacityFixture = () => {
     },
     upsertJiraRows: async (lease, values) => {
       check(lease);
-      values.forEach((row) => rows.set(row.rowKey, structuredClone(row)));
+      values.forEach((row) => {
+        rows.delete(row.rowKey);
+        rows.set(row.rowKey, structuredClone(row));
+      });
     },
     deleteStaleJiraRows: async (lease, keys) => {
       check(lease);
@@ -96,6 +103,10 @@ export const capacityFixture = () => {
       }
       pending = false;
     },
+    clearRowInputs: async (lease) => {
+      check(lease);
+      inputs.clear();
+    },
     writeRowInputs: async (lease, values) => {
       check(lease);
       for (const input of values) {
@@ -108,7 +119,7 @@ export const capacityFixture = () => {
     },
     writeCustomColumns: async (lease, columns) => {
       check(lease);
-      if (!sheet.config || !("sprintId" in sheet.config)) {
+      if (!sheet.config) {
         throw new Error("Missing config");
       }
       sheet.config.customColumns = structuredClone(columns);

@@ -4,15 +4,18 @@ import type {
   DeleteSheetResponse,
   CreateSheetResponse,
   DeleteColumnsResponse,
+  DeleteRowsResponse,
   GetSheetResponse,
   ListSheetsResponse,
   SaveCellsResponse,
+  SaveSheetLayoutResponse,
 } from "../../shared/api";
-import { searchCapacityIssues } from "../clients/jira";
+import { searchCapacityIssues, searchFromJiraIssues } from "../clients/jira";
 import * as cells from "../repositories/cells";
 import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
+import { addFromJiraSheet, type IssueRow } from "../services/fromJira";
 import { addCapacitySheet } from "../services/capacity";
 import {
   renameProjectSheet,
@@ -21,9 +24,11 @@ import {
   ROW_COUNT,
   addSheet,
   deleteSheetColumns,
+  deleteSheetRows,
   listProjectSheets,
   loadSheet,
   saveSheetCells,
+  saveSheetLayout as saveProjectSheetLayout,
   type SheetRepo,
 } from "../services/sheet";
 import { getProjectContext } from "../utils/context";
@@ -90,6 +95,14 @@ export const createSheet = async (
       searchCapacityIssues,
     );
   }
+  if (type === "from_jira") {
+    // addSheet rejects a config for this type
+    return addFromJiraSheet(
+      projectId,
+      { ...repo, ...jiraRows, listJiraRows: jiraRows.listJiraRows<IssueRow> },
+      searchFromJiraIssues,
+    );
+  }
   return addSheet(projectId, type, repo, config);
 };
 
@@ -154,6 +167,54 @@ export const deleteColumns = async (
     accountId,
     sheetId,
     { startCol, count },
+    repo,
+  );
+};
+
+/**
+ * Saves the column widths the user dragged.
+ * frontend calls: invoke("saveSheetLayout", { sheetId, columnWidths })
+ * only send the changed columns, null puts one back to the default
+ *
+ * @param req the request forge passes in
+ * @returns { columnWidths } every saved width on the sheet
+ * @throws if sheetId or columnWidths is missing, a width is bad or the sheet isn't this project's
+ */
+export const saveSheetLayout = async (
+  req: Request,
+): Promise<SaveSheetLayoutResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { columnWidths } = req.payload as Record<string, unknown>;
+  if (columnWidths === undefined) {
+    throw new Error("saveSheetLayout requires columnWidths.");
+  }
+
+  const { projectId } = getProjectContext(req);
+  await ensureMigrated();
+  return saveProjectSheetLayout(projectId, sheetId, columnWidths, repo);
+};
+
+/**
+ * Deletes some rows and moves the cells below them up.
+ * frontend calls: invoke("deleteRows", { sheetId, startRow, count })
+ * on an error, reload the sheet and don't retry
+ *
+ * @param req the request forge passes in
+ * @returns { sheet, cells } the whole sheet after the delete
+ * @throws if sheetId is missing, the range is bad or the sheet isn't this project's
+ */
+export const deleteRows = async (
+  req: Request,
+): Promise<DeleteRowsResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { startRow, count } = req.payload as Record<string, unknown>;
+  const { projectId, accountId } = getProjectContext(req);
+  await ensureMigrated();
+  return deleteSheetRows(
+    projectId,
+    accountId,
+    sheetId,
+    { startRow, count },
     repo,
   );
 };

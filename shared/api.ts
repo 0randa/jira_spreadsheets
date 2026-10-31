@@ -81,7 +81,16 @@ export type Cell =
   | (CellBase & { kind: "empty"; value: null })
   | (CellBase & { kind: "manual"; value: string })
   | (CellBase & { kind: "formula"; value: string })
-  | (CellBase & { kind: "jql"; value: JqlCellValue });
+  | (CellBase & {
+      kind: "jql";
+      // the query the user saved, only changes when they edit it
+      value: JqlCellValue;
+      // jira's answer to that query, e.g. 53. one shared result for everyone,
+      // null until the first one is saved or after the query changes
+      result: number | null;
+      // when result was last fetched from jira, null when result is
+      syncedAt: string | null;
+    });
 
 // formatting a save can change, a field left out means "don't change it"
 export type CellFormat = {
@@ -104,7 +113,8 @@ type CellInputBase = { rowIdx: number; colIdx: number } & CellFormat;
 export type CellInput =
   | (CellInputBase & { kind: "manual"; value: string })
   | (CellInputBase & { kind: "formula"; value: string })
-  | (CellInputBase & { kind: "jql"; value: JqlCellValue })
+  // result is the runQuery value, saved for everyone. left out means none yet
+  | (CellInputBase & { kind: "jql"; value: JqlCellValue; result?: number })
   | (CellInputBase & { kind: "empty"; value: null })
   | (CellInputBase & { kind?: undefined; value?: undefined });
 
@@ -172,7 +182,30 @@ export type CustomColumnsResponse = {
 export type FromJiraConfig = {
   jql: string;
   editorMode?: EditorMode;
+  customColumns?: CustomColumn[];
 };
+
+export type FromJiraRow = {
+  rowKey: string;
+  jiraValues: {
+    issueId: string;
+    key: string;
+    summary: string;
+    status: string;
+    assignee: string | null;
+    issueType: string;
+    priority: string | null;
+  };
+  inputs: Record<string, RowInputValue>;
+};
+
+export type SetFromJiraFilterRequest = {
+  sheetId: string;
+  jql: string;
+  editorMode: EditorMode;
+  confirmed?: boolean;
+};
+export type SetFromJiraFilterResponse = { rowCount: number; changed: boolean };
 
 // one tab in the footer, order is its position (0 = first)
 export type SheetSummary = {
@@ -233,11 +266,15 @@ export type DeleteSheetResponse = { deletedSheetId: string } | SheetMutationErro
 // invoke("getSheet", payload)
 export type GetSheetRequest = { sheetId: string };
 
+// column index ("0" = A) to width in pixels, unlisted columns use the default
+export type ColumnWidths = Record<string, number>;
+
 export type GetSheetResponse = {
   sheet: SheetSummary;
   config?: SprintCapacityConfig | FromJiraConfig;
+  columnWidths: ColumnWidths; // {} when none are saved
   cells: Cell[];
-  rows?: SprintCapacityRow[];
+  rows?: (SprintCapacityRow | FromJiraRow)[];
   lastSyncedAt?: string | null;
   jiraChangedAt?: string | null;
 };
@@ -266,6 +303,24 @@ export type DeleteColumnsRequest = {
 // the whole sheet after the delete. its own name, like every call here,
 // so it can change later without touching getSheet
 export type DeleteColumnsResponse = GetSheetResponse;
+
+// invoke("saveSheetLayout", payload), only the changed columns, null resets one
+export type SaveSheetLayoutRequest = {
+  sheetId: string;
+  columnWidths: Record<string, number | null>;
+};
+
+export type SaveSheetLayoutResponse = { columnWidths: ColumnWidths };
+
+// invoke("deleteRows", payload)
+export type DeleteRowsRequest = {
+  sheetId: string;
+  startRow: number; // 0-based, first row to delete
+  count: number; // how many rows, at least 1
+};
+
+// the whole sheet after the delete, named like DeleteColumnsResponse
+export type DeleteRowsResponse = GetSheetResponse;
 
 // ---- jira counts (src/resolvers/query.ts) ----
 
