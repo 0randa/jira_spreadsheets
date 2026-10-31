@@ -125,6 +125,7 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 - `createSheet` accepts `blank`, `import_csv`, `sprint_capacity` and `from_jira`.
 - Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer). From Jira omits `config`; the backend saves `{ jql: "", editorMode: "basic" }`, where `""` means the whole project (Schema §Q.2).
 - Settings are validated before sheet number allocation, serialized to `sheets.config_json`, and decoded on repository reads. `getSheet` returns optional top-level `config`; tab summaries stay unchanged. Invalid stored JSON/settings fail explicitly; SQL NULL remains readable for existing sheets.
+- `config_json` also holds `columnWidths` on any sheet type. `saveSheetLayout` merges them in with one `JSON_MERGE_PATCH` statement, so settings and other columns are kept; `getSheet` always returns `columnWidths` (`{}` when none). `deleteColumns` shifts saved widths left with the cells.
 - Creation stores metadata/settings only. Sprint listing, Jira row generation and CSV import processing remain separate features. From Jira JQL validation here checks shape, not Jira syntax or project scoping.
 - `runQuery({ metric, jql })` is a selected-cell aggregate operation used by Blank Grid. `metric` is `count`, `storyPoints` or `timeSpent`.
 

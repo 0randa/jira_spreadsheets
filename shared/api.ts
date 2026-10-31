@@ -233,9 +233,13 @@ export type DeleteSheetResponse = { deletedSheetId: string } | SheetMutationErro
 // invoke("getSheet", payload)
 export type GetSheetRequest = { sheetId: string };
 
+// column index ("0" = A) to width in pixels, unlisted columns use the default
+export type ColumnWidths = Record<string, number>;
+
 export type GetSheetResponse = {
   sheet: SheetSummary;
   config?: SprintCapacityConfig | FromJiraConfig;
+  columnWidths: ColumnWidths; // {} when none are saved
   cells: Cell[];
   rows?: SprintCapacityRow[];
   lastSyncedAt?: string | null;
@@ -266,6 +270,14 @@ export type DeleteColumnsRequest = {
 // the whole sheet after the delete. its own name, like every call here,
 // so it can change later without touching getSheet
 export type DeleteColumnsResponse = GetSheetResponse;
+
+// invoke("saveSheetLayout", payload), only the changed columns, null resets one
+export type SaveSheetLayoutRequest = {
+  sheetId: string;
+  columnWidths: Record<string, number | null>;
+};
+
+export type SaveSheetLayoutResponse = { columnWidths: ColumnWidths };
 
 // ---- jira counts (src/resolvers/query.ts) ----
 

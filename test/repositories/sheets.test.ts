@@ -6,7 +6,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { insertSheet, findSheet, listSheets, updateSheetName, removeSheetData } from "../../src/repositories/sheets";
+import { insertSheet, findSheet, listSheets, updateSheetName, removeSheetData, saveColumnWidths } from "../../src/repositories/sheets";
 
 const sheet: SheetRow = {
   id: "s1", projectId: "10000", name: "Sheet 1", type: "blank", order: 0,
@@ -132,4 +132,41 @@ test("missing sheets and existing sheets with null configuration remain readable
 test.each(['{broken', '{"sprintId":0}'])("invalid stored configuration fails explicitly: %s", async configJson => {
   execute.mockResolvedValueOnce({ rows: [{ ...sheet, type: "sprint_capacity", configJson }] });
   await expect(findSheet(sheet.id)).rejects.toThrow();
+});
+
+test("column widths merge into config_json in one bound statement", async () => {
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  await saveColumnWidths("s1", { "2": 240, "3": null });
+
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(prepare.mock.calls[0][0]).toContain(
+    "JSON_MERGE_PATCH(COALESCE(config_json, '{}'), ?)",
+  );
+  expect(bindParams).toHaveBeenCalledWith(
+    '{"columnWidths":{"2":240,"3":null}}',
+    "s1",
+  );
+});
+
+test("a blank sheet with only widths loads them and no config", async () => {
+  const configJson = '{"columnWidths":{"0":240}}';
+  execute.mockResolvedValueOnce({ rows: [{ ...sheet, configJson }] });
+
+  const found = await findSheet(sheet.id);
+
+  expect(found?.columnWidths).toEqual({ "0": 240 });
+  expect(found).not.toHaveProperty("config");
+});
+
+test("a sprint sheet with widths loads both", async () => {
+  const configJson = '{"sprintId":42,"columnWidths":{"1":80}}';
+  execute.mockResolvedValueOnce({
+    rows: [{ ...sheet, type: "sprint_capacity", configJson }],
+  });
+
+  const found = await findSheet(sheet.id);
+
+  expect(found?.config).toEqual({ sprintId: 42 });
+  expect(found?.columnWidths).toEqual({ "1": 80 });
 });

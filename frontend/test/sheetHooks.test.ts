@@ -82,7 +82,7 @@ function cellState(grid: ReturnType<typeof gridHandle>, enqueue = vi.fn(), refre
 }
 
 const count = (value: number): RunQueryResponse => ({ metric: 'count', value, approximate: true })
-const emptySheet: GetSheetResponse = { sheet: { id: 's1', name: 'Sheet 1', type: 'blank', order: 0 }, cells: [] }
+const emptySheet: GetSheetResponse = { sheet: { id: 's1', name: 'Sheet 1', type: 'blank', order: 0 }, columnWidths: {}, cells: [] }
 const doneFilter: FilterState = {
   ...EMPTY_FILTER, metric: 'count', selected: { status: [{ label: 'Done', value: 'Done' }] },
 }

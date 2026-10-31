@@ -6,18 +6,21 @@ const {
   addCapacitySheet,
   deleteSheetColumns,
   ensureMigrated,
+  saveSheetLayout,
   searchCapacityIssues,
 } = vi.hoisted(() => ({
   addSheet: vi.fn(),
   addCapacitySheet: vi.fn(),
   deleteSheetColumns: vi.fn(),
   ensureMigrated: vi.fn(),
+  saveSheetLayout: vi.fn(),
   searchCapacityIssues: vi.fn(),
 }));
 vi.mock("../../src/services/sheet", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/services/sheet")>(),
   addSheet,
   deleteSheetColumns,
+  saveSheetLayout,
 }));
 vi.mock("../../src/services/capacity", () => ({ addCapacitySheet }));
 vi.mock("../../src/clients/jira", () => ({ searchCapacityIssues }));
@@ -26,7 +29,11 @@ vi.mock("../../src/repositories/sheets", () => ({}));
 vi.mock("../../src/repositories/cells", () => ({}));
 vi.mock("../../src/repositories/jiraRows", () => ({}));
 
-import { createSheet, deleteColumns } from "../../src/resolvers/sheet";
+import {
+  createSheet,
+  deleteColumns,
+  saveSheetLayout as saveLayout,
+} from "../../src/resolvers/sheet";
 
 const request = (payload: unknown): Request => ({
   payload,
@@ -86,4 +93,24 @@ test("deleting columns needs a sheetId", async () => {
   await expect(deleteColumns(request({ startCol: 2, count: 1 })))
     .rejects.toThrow("sheetId is required.");
   expect(deleteSheetColumns).not.toHaveBeenCalled();
+});
+
+test("saving widths forwards them with the trusted project", async () => {
+  saveSheetLayout.mockResolvedValueOnce({ columnWidths: { "2": 240 } });
+
+  expect(await saveLayout(request({
+    sheetId: "s1", columnWidths: { "2": 240 }, projectId: "other",
+  }))).toEqual({ columnWidths: { "2": 240 } });
+  expect(ensureMigrated).toHaveBeenCalledOnce();
+  expect(saveSheetLayout).toHaveBeenCalledWith(
+    "10000", "s1", { "2": 240 }, expect.any(Object),
+  );
+});
+
+test("saving widths needs a sheetId and columnWidths", async () => {
+  await expect(saveLayout(request({ columnWidths: { "2": 240 } })))
+    .rejects.toThrow("sheetId is required.");
+  await expect(saveLayout(request({ sheetId: "s1" })))
+    .rejects.toThrow("saveSheetLayout requires columnWidths.");
+  expect(saveSheetLayout).not.toHaveBeenCalled();
 });

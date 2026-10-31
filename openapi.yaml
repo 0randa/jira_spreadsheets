@@ -470,6 +470,7 @@ paths:
 
         Fails with `Sheet not found.`, `Columns can only be deleted on Blank
         and Import CSV sheets.` or `Choose columns inside the grid.`.
+        Saved column widths move left the same way.
         The writes aren't atomic, so on a failure reload with `getSheet` and
         **don't retry**: a retry would delete another column.
       requestBody:
@@ -489,6 +490,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GetSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /saveSheetLayout:
+    post:
+      tags: [Sheet]
+      operationId: saveSheetLayout
+      summary: Save column widths
+      description: |
+        `invoke("saveSheetLayout", { sheetId, columnWidths })`.
+
+        Send only the columns that changed. The widths are merged into the
+        sheet, so other columns' widths and the sheet's settings are kept.
+        `null` puts a column back to the default width. Works on every
+        sheet type. On the same column the last save wins.
+
+        Fails with `Sheet not found.`, `Choose columns inside the grid.` or
+        `Column widths must be whole numbers from 24 to 1000.`, and nothing
+        is saved.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveSheetLayoutRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              columnWidths: { "2": 240, "3": null }
+      responses:
+        "200":
+          description: Every saved width on the sheet, other people's too
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaveSheetLayoutResponse"
         default:
           $ref: "#/components/responses/Failed"
 
@@ -1042,6 +1078,41 @@ components:
           maximum: 26
           description: How many columns, with startCol + count at most 26
 
+    ColumnWidths:
+      type: object
+      description: |
+        Column index ("0" = A, up to "25") to width in pixels. Unlisted
+        columns use the default width.
+      additionalProperties:
+        type: integer
+        minimum: 24
+        maximum: 1000
+      example: { "0": 240, "2": 80 }
+
+    SaveSheetLayoutRequest:
+      type: object
+      required: [sheetId, columnWidths]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        columnWidths:
+          type: object
+          minProperties: 1
+          description: Only the changed columns. `null` resets one to the default.
+          additionalProperties:
+            type: integer
+            minimum: 24
+            maximum: 1000
+            nullable: true
+
+    SaveSheetLayoutResponse:
+      type: object
+      required: [columnWidths]
+      properties:
+        columnWidths:
+          $ref: "#/components/schemas/ColumnWidths"
+
     SheetSummary:
       type: object
       required: [id, name, type, order]
@@ -1090,7 +1161,7 @@ components:
 
     GetSheetResponse:
       type: object
-      required: [sheet, cells]
+      required: [sheet, columnWidths, cells]
       properties:
         sheet:
           $ref: "#/components/schemas/SheetSummary"
@@ -1099,6 +1170,8 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SprintCapacityConfig"
             - $ref: "#/components/schemas/FromJiraConfig"
+        columnWidths:
+          $ref: "#/components/schemas/ColumnWidths"
         cells:
           type: array
           items:
