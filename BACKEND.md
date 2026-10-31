@@ -85,7 +85,9 @@ Everything else remains ordinary TypeScript. Resolvers pass real repository/clie
 | `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Validate payloads, read trusted context, call services |
 | `services/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Application logic and orchestration |
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL access and migrations |
-| `clients/` | `jira.ts`, `jiraResponse.ts` | Jira REST access and Jira-response handling |
+| `clients/` | `jira.ts`, `jiraResponse.ts`, `queue.ts` | Jira REST access, Jira-response handling, and the Forge async queue (`@forge/events`) |
+| `triggers/` | `jiraEvents.ts` | Forge trigger for Jira events; queues project refreshes. Own manifest function, not `index.ts` |
+| `consumers/` | `projectRefresh.ts` | Forge queue consumer; refreshes a project as the app. Own manifest function |
 | `utils/` | `context.ts`, `payload.ts` | Shared trusted-context and payload helpers |
 | `shared/api.ts` | | Shared request/reply types; types only |
 
@@ -276,7 +278,7 @@ A trigger is **not required** for migrations in the current architecture. A futu
 3. Missing and cross-project worksheet IDs use the same not-found behaviour so callers cannot probe another project's sheet IDs.
 4. Every resolver validates its payload before passing values into services.
 5. SQL uses bound `?` parameters / `bindParams`, never interpolated user text.
-6. Jira calls use `api.asUser()` where the backend is acting for the current viewer.
+6. Jira calls use `api.asUser()` where the backend is acting for the current viewer. The only exception is the background Jira-event path (#6), which has no viewer and asks Jira as the app (§5.1).
 7. Backend security checks must not be moved solely into the frontend.
 8. Realtime subscriptions, if introduced, must be authorised for the relevant project/worksheet.
 
@@ -335,7 +337,8 @@ project = DEMO AND (status = "To Do" OR assignee = currentUser())
 Only `clients/` should import `@forge/api`.
 
 Current Jira integration rules:
-- Use `api.asUser()` for viewer-scoped Jira reads.
+- Use `api.asUser()` for viewer-scoped Jira reads. That covers everything a user does: queries, Refresh, sheet creation and lookups.
+- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. Nothing calls them until the trigger lands.
 - Project scoping is enforced in backend logic, not trusted to frontend JQL.
 - Count queries use Jira's approximate-count API and return `approximate: true`.
 - Jira validation errors may propagate to the caller.
@@ -762,20 +765,13 @@ Target backend/frontend pieces:
 | Frontend subscription | Receive invalidation and request authoritative state |
 | Manual Refresh resolver | Call the same reconciliation logic on demand |
 
-Illustrative trigger shape:
+What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 
-```yaml
-modules:
-  trigger:
-    - key: jira-issue-change-trigger
-      function: on-jira-issue-change
-      events:
-        - avi:jira:created:issue
-        - avi:jira:updated:issue
-        - avi:jira:deleted:issue
-```
-
-This example is illustrative. Keep the project's existing manifest modules and declare the required Jira/Forge scopes rather than replacing the manifest wholesale.
+- **Trigger** (`jira-changes` in `manifest.yml`, `src/triggers/jiraEvents.ts`): issue created/updated/deleted, worklog created/updated/deleted, and sprint updated/closed/deleted. `projectsForEvent` (`src/services/refresh.ts`) reads the project from issue and worklog events; sprint events use `findSprintSheetProjects`. Assigning an issue also sends `updated:issue`, so `assigned:issue` isn't needed.
+- **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
+- **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
+- Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
+- Not built yet: Realtime publishing, sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security
 

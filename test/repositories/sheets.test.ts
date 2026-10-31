@@ -6,7 +6,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { insertSheet, findSheet, listSheets, updateSheetName, removeSheetData } from "../../src/repositories/sheets";
+import { insertSheet, findSheet, findSprintSheetProjects, listSheets, updateSheetName, removeSheetData } from "../../src/repositories/sheets";
 
 const sheet: SheetRow = {
   id: "s1", projectId: "10000", name: "Sheet 1", type: "blank", order: 0,
@@ -132,4 +132,13 @@ test("missing sheets and existing sheets with null configuration remain readable
 test.each(['{broken', '{"sprintId":0}'])("invalid stored configuration fails explicitly: %s", async configJson => {
   execute.mockResolvedValueOnce({ rows: [{ ...sheet, type: "sprint_capacity", configJson }] });
   await expect(findSheet(sheet.id)).rejects.toThrow();
+});
+
+test("sprint sheets are found by the sprint id in their config", async () => {
+  execute.mockResolvedValueOnce({ rows: [{ projectId: "10000" }, { projectId: "10001" }] });
+
+  expect(await findSprintSheetProjects(42)).toEqual(["10000", "10001"]);
+  expect(prepare.mock.calls.at(-1)?.[0]).toContain("JSON_EXTRACT(config_json, '$.sprintId') = ?");
+  expect(prepare.mock.calls.at(-1)?.[0]).toContain("sheet_type = 'sprint_capacity'");
+  expect(bindParams).toHaveBeenLastCalledWith(42);
 });
