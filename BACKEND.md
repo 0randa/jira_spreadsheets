@@ -108,6 +108,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
 | `deleteColumns` | `{ sheetId, startCol, count }` | Delete Blank/Import CSV columns, move later cells left and rewrite formula references; returns the sheet like `getSheet` |
+| `deleteRows` | `{ sheetId, startRow, count }` | Delete Blank/Import CSV rows, move later cells up and rewrite formula references; returns the sheet like `getSheet` |
 | `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
@@ -415,7 +416,7 @@ Shared strategy:
 
 This applies to deletion, future Jira-row reconciliation, background sync and other multi-statement workflows.
 
-Column deletes move cells by parking them at negative `col_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. A failed delete must not be retried as-is, because retrying deletes another column.
+Column and row deletes move cells by parking them at a negative `col_idx` or `row_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. A failed delete must not be retried as-is, because retrying deletes another column or row.
 
 ### 6.3 Stale asynchronous work
 
