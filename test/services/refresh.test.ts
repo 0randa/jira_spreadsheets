@@ -109,7 +109,7 @@ const repoWith = (
     upsertCells: async () => {},
     clearCells: async () => {},
     formatCells: async () => {},
-    deleteColumns: async () => {},
+    deleteLines: async () => {},
     async saveResults(_sheetId, saves) { this.saves.push(...saves); },
 });
 

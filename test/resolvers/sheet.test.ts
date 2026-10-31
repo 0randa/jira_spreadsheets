@@ -5,12 +5,14 @@ const {
   addSheet,
   addCapacitySheet,
   deleteSheetColumns,
+  deleteSheetRows,
   ensureMigrated,
   searchCapacityIssues,
 } = vi.hoisted(() => ({
   addSheet: vi.fn(),
   addCapacitySheet: vi.fn(),
   deleteSheetColumns: vi.fn(),
+  deleteSheetRows: vi.fn(),
   ensureMigrated: vi.fn(),
   searchCapacityIssues: vi.fn(),
 }));
@@ -18,6 +20,7 @@ vi.mock("../../src/services/sheet", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/services/sheet")>(),
   addSheet,
   deleteSheetColumns,
+  deleteSheetRows,
 }));
 vi.mock("../../src/services/capacity", () => ({ addCapacitySheet }));
 vi.mock("../../src/clients/jira", () => ({ searchCapacityIssues }));
@@ -26,7 +29,11 @@ vi.mock("../../src/repositories/sheets", () => ({}));
 vi.mock("../../src/repositories/cells", () => ({}));
 vi.mock("../../src/repositories/jiraRows", () => ({}));
 
-import { createSheet, deleteColumns } from "../../src/resolvers/sheet";
+import {
+  createSheet,
+  deleteColumns,
+  deleteRows,
+} from "../../src/resolvers/sheet";
 
 const request = (payload: unknown): Request => ({
   payload,
@@ -86,4 +93,23 @@ test("deleting columns needs a sheetId", async () => {
   await expect(deleteColumns(request({ startCol: 2, count: 1 })))
     .rejects.toThrow("sheetId is required.");
   expect(deleteSheetColumns).not.toHaveBeenCalled();
+});
+
+test("deleting rows forwards the range with the trusted context", async () => {
+  const response = { sheet: { id: "s1" }, cells: [] };
+  deleteSheetRows.mockResolvedValueOnce(response);
+
+  expect(await deleteRows(request({
+    sheetId: "s1", startRow: 4, count: 2, projectId: "other",
+  }))).toEqual(response);
+  expect(ensureMigrated).toHaveBeenCalledOnce();
+  expect(deleteSheetRows).toHaveBeenCalledWith(
+    "10000", "abc", "s1", { startRow: 4, count: 2 }, expect.any(Object),
+  );
+});
+
+test("deleting rows needs a sheetId", async () => {
+  await expect(deleteRows(request({ startRow: 4, count: 2 })))
+    .rejects.toThrow("sheetId is required.");
+  expect(deleteSheetRows).not.toHaveBeenCalled();
 });

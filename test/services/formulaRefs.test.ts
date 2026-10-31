@@ -1,9 +1,9 @@
 import { test, assert } from "vitest";
 
-import { shiftFormulaColumns } from "../../src/services/formulaRefs";
+import { shiftFormulaRefs } from "../../src/services/formulaRefs";
 
 // delete column C (index 2) unless a test says otherwise
-const deleteC = (expr: string) => shiftFormulaColumns(expr, 2, 1);
+const deleteC = (expr: string) => shiftFormulaRefs(expr, "col", 2, 1);
 
 test("leaves references left of the deleted columns alone", () => {
   assert.equal(deleteC("=B1+A2"), "=B1+A2");
@@ -30,11 +30,11 @@ test("a range ending in the deleted column ends before it", () => {
 });
 
 test("a range inside the deleted columns becomes #REF!", () => {
-  assert.equal(shiftFormulaColumns("=SUM(C1:D3)", 2, 2), "=SUM(#REF!)");
+  assert.equal(shiftFormulaRefs("=SUM(C1:D3)", "col", 2, 2), "=SUM(#REF!)");
 });
 
 test("a range right of the deleted columns moves as a whole", () => {
-  assert.equal(shiftFormulaColumns("=SUM(F2:H5)", 1, 3), "=SUM(C2:E5)");
+  assert.equal(shiftFormulaRefs("=SUM(F2:H5)", "col", 1, 3), "=SUM(C2:E5)");
 });
 
 test("keeps $ markers and lower case", () => {
@@ -55,4 +55,35 @@ test("doesn't touch references to another sheet", () => {
 
 test("leaves a formula with no references unchanged", () => {
   assert.equal(deleteC("=1+2"), "=1+2");
+});
+
+// delete row 3 (index 2) unless a test says otherwise
+const deleteRow3 = (expr: string) => shiftFormulaRefs(expr, "row", 2, 1);
+
+test("leaves references above the deleted rows alone", () => {
+  assert.equal(deleteRow3("=A2+B1"), "=A2+B1");
+});
+
+test("moves references below the deleted rows up", () => {
+  assert.equal(deleteRow3("=A5*2"), "=A4*2");
+});
+
+test("a reference to a deleted row becomes #REF!", () => {
+  assert.equal(deleteRow3("=A3+1"), "=#REF!+1");
+});
+
+test("a range across the deleted row shrinks", () => {
+  assert.equal(deleteRow3("=SUM(A1:A5)"), "=SUM(A1:A4)");
+});
+
+test("a range inside the deleted rows becomes #REF!", () => {
+  assert.equal(deleteRow3("=SUM(A3:B3)"), "=SUM(#REF!)");
+});
+
+test("deleting rows keeps $ markers and leaves columns alone", () => {
+  assert.equal(deleteRow3("=$E$5+e4"), "=$E$4+e3");
+});
+
+test("deleting several rows moves references by that many", () => {
+  assert.equal(shiftFormulaRefs("=A10", "row", 0, 3), "=A7");
 });

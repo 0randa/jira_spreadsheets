@@ -492,6 +492,44 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /deleteRows:
+    post:
+      tags: [Sheet]
+      operationId: deleteRows
+      summary: Delete rows and move the cells below them up
+      description: |
+        `invoke("deleteRows", { sheetId, startRow, count })`.
+
+        Deletes rows `startRow` to `startRow + count - 1` (0-based) and
+        moves every cell below them up by `count`, keeping formatting.
+        Formula references move too: `=A5` becomes `=A4` after deleting
+        row 3, a range across the deleted rows shrinks, and a reference into
+        them becomes `#REF!`.
+
+        Fails with `Sheet not found.`, `Rows can only be deleted on Blank
+        and Import CSV sheets.` or `Choose rows inside the grid.`.
+        The writes aren't atomic, so on a failure reload with `getSheet` and
+        **don't retry**: a retry would delete another row.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteRowsRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              startRow: 2
+              count: 1
+      responses:
+        "200":
+          description: The whole sheet after the delete, the same as getSheet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
   /runQuery:
     post:
       tags: [Jira]
@@ -1054,6 +1092,24 @@ components:
           minimum: 1
           maximum: 26
           description: How many columns, with startCol + count at most 26
+
+    DeleteRowsRequest:
+      type: object
+      required: [sheetId, startRow, count]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        startRow:
+          type: integer
+          minimum: 0
+          maximum: 199
+          description: First row to delete, 0-based
+        count:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: How many rows, with startRow + count at most 200
 
     SheetSummary:
       type: object

@@ -418,7 +418,7 @@
     - Creation accepts only `type: "blank"`.
     - Store manual values and JQL definitions through the shared cell model.
     - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
-    - `deleteColumns` deletes a column range, moves later cells left with their formatting and rewrites formula references (`#REF!` for deleted ones). The frontend doesn't call it yet.
+    - `deleteColumns` and `deleteRows` delete a column or row range, move later cells back with their formatting and rewrite formula references (`#REF!` for deleted ones). The frontend doesn't call them yet.
   - Justification:
     - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
     - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.
