@@ -527,10 +527,10 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - Import creation/persistence is not implemented; target behaviour reuses shared saving and cell-level Jira-query operations.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (shared cell backend).
+    - Imported sheets use existing saving and cell-level Jira-query operations; frontend toolbar integration remains separate.
+  - How: Import persistence is now implemented through `importCsv`; frontend toolbar integration remains separate.
+  - Justification: The imported sheet uses the ordinary cell model and the existing Blank Grid editing/query path.
 
 #### 2.5.2 Imported worksheet
 
@@ -550,10 +550,11 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No Import CSV creation workflow exists; current creation accepts only Blank Grid.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (local tests; hosted Forge verification pending).
+    - `importCsv` accepts frontend-parsed CSV cells, validates before writing, persists values/scalar types/formulas/supported formatting, and publishes a new independent `import_csv` sheet only after all batches complete.
+    - Failed imports clean staged data; cleanup failures return an explicit error. CSV parsing and the chooser are not changed by this backend-only work.
+  - How: `services/importCsv.ts`, `resolvers/importCsv.ts`, `repositories/importCsv.ts`, and bulk insertion in `repositories/cells.ts`; API types in `shared/api.ts` and `openapi.yaml`.
+  - Justification: Existing cell validation, name allocation and editing paths are reused. Numeric meaning is stored in the existing `value_type` column, while identifiers such as `00123` remain text. No JQL or Jira sync metadata is introduced during import.
 
 ## 3. Worksheet tabs
 

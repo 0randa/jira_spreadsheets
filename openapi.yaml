@@ -39,6 +39,36 @@ tags:
     description: Re-run JQL cells, in `src/resolvers/refresh.ts`
 
 paths:
+  /importCsv:
+    post:
+      tags: [Sheet]
+      operationId: importCsv
+      summary: Persist a frontend-parsed CSV as a new independent worksheet
+      description: |
+        `invoke("importCsv", { fileName, cells })`. CSV only; file parsing belongs
+        to the caller. Validate the entire payload before creation. The parsed
+        JSON payload must be at most 400 KiB, with unique positions inside the
+        200 × 26 grid. Text is preserved verbatim; no automatic numeric or formula
+        detection is performed. Jira cells are rejected. All cell chunks must save
+        before the new import_csv sheet is published. On an ordinary persistence
+        failure, cleanup is attempted and an error response is returned. Validation
+        failures reject the invoke call. An uncertain transport response requires
+        reconciling listSheets before retrying creation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportCsvRequest'
+      responses:
+        "200":
+          description: Completed import or explicit persistence/cleanup failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportCsvResponse'
+        default:
+          $ref: '#/components/responses/Failed'
   /listSprints:
     post:
       tags: [Jira]
@@ -605,6 +635,88 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    ImportCsvRequest:
+      type: object
+      required: [fileName, cells]
+      properties:
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '\.[cC][sS][vV]$'
+          example: report.csv
+        cells:
+          type: array
+          maxItems: 5200
+          items:
+            $ref: '#/components/schemas/ImportCellInput'
+
+    ImportCellInput:
+      description: |
+        Ordinary validated cell content and supported formatting. Manual values
+        default to valueType text. Choose number explicitly for finite numeric
+        text; identifiers such as 00123 must remain text. Formula expressions
+        are stored only when explicitly marked formula. No JQL cells or Jira
+        metadata are accepted. Empty unformatted cells need not be sent.
+      oneOf:
+        - allOf:
+            - $ref: '#/components/schemas/ManualInput'
+            - type: object
+              properties:
+                valueType:
+                  type: string
+                  enum: [text, number]
+                  default: text
+        - allOf:
+            - $ref: '#/components/schemas/FormulaInput'
+            - type: object
+              properties:
+                valueType:
+                  not: {}
+        - allOf:
+            - $ref: '#/components/schemas/EmptyInput'
+            - type: object
+              properties:
+                valueType:
+                  not: {}
+        - allOf:
+            - $ref: '#/components/schemas/StyleOnlyInput'
+            - type: object
+              properties:
+                kind:
+                  not: {}
+                value:
+                  not: {}
+                valueType:
+                  not: {}
+
+    ImportCsvResponse:
+      oneOf:
+        - type: object
+          required: [sheet, importedCells]
+          properties:
+            sheet:
+              $ref: '#/components/schemas/SheetSummary'
+            importedCells:
+              type: integer
+              minimum: 0
+              maximum: 5200
+              description: Persisted nonempty or explicitly formatted cells
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [code, message]
+              properties:
+                code:
+                  type: string
+                  enum: [IMPORT_FAILED, IMPORT_CLEANUP_INCOMPLETE]
+                message:
+                  type: string
+                sheetId:
+                  type: string
+                  description: Server-generated ID for administrative cleanup when cleanup remains incomplete
     SprintOption:
       type: object
       required: [id, name, state]
@@ -733,6 +845,11 @@ components:
         - updatedBy
         - updatedAt
       properties:
+        valueType:
+          type: string
+          nullable: true
+          enum: [text, number, null]
+          description: Optional stored scalar metadata; content remains a string
         sheetId:
           type: string
           format: uuid
