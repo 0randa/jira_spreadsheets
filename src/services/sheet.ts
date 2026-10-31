@@ -6,6 +6,7 @@ import type {
   CellBorders,
   CellFormat,
   CellInput,
+  CellValueType,
   CreateSheetResponse,
   DeleteColumnsResponse,
   GetSheetResponse,
@@ -73,6 +74,7 @@ export type CellRow = {
   borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
+  valueType?: CellValueType | null;
 };
 
 export type CellWrite = {
@@ -152,6 +154,7 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     borders: row.borders,
     updatedBy: row.updatedBy,
     updatedAt: row.updatedAt,
+    ...(row.valueType == null ? {} : { valueType: row.valueType }),
   };
 
   switch (row.kind) {
