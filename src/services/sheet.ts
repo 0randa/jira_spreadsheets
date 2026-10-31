@@ -20,7 +20,7 @@ import type {
   FromJiraConfig,
 } from "../../shared/api";
 import type { CapacityReadRepo } from "./capacity";
-import { shiftFormulaColumns } from "./formulaRefs";
+import { shiftFormulaRefs } from "./formulaRefs";
 import { isMetric } from "./query";
 import { parseCustomColumns } from "./capacityConfig";
 export const ROW_COUNT = 200;
@@ -790,7 +790,7 @@ export const deleteSheetColumns = async (
     if (row.kind !== "formula" || row.value === null) continue;
     if (row.colIdx >= start && row.colIdx < start + deleted) continue;
 
-    const value = shiftFormulaColumns(row.value, start, deleted);
+    const value = shiftFormulaRefs(row.value, "col", start, deleted);
     if (value === row.value) continue;
     const colIdx = row.colIdx < start ? row.colIdx : row.colIdx - deleted;
     rewrites.push({ rowIdx: row.rowIdx, colIdx, kind: "formula", value });
