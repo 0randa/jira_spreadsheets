@@ -804,36 +804,71 @@ export const deleteSheetColumns = async (
 
 /** Case-insensitive UI semantics, with database uniqueness as a second guard. */
 export const renameProjectSheet = async (
-  projectId: string, sheetId: string, input: unknown, repo: SheetRepo,
+  projectId: string,
+  sheetId: string,
+  input: unknown,
+  repo: SheetRepo,
 ): Promise<RenameSheetResponse> => {
   const sheet = await repo.findSheet(sheetId);
   if (!sheet || sheet.projectId !== projectId) {
     return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
   }
+
   const name = typeof input === "string" ? input.trim() : "";
   if (!name || [...name].length > 255) {
-    return { error: { code: "INVALID_NAME", message: "Enter a worksheet name of 1–255 characters." } };
+    return {
+      error: {
+        code: "INVALID_NAME",
+        message: "Enter a worksheet name of 1–255 characters.",
+      },
+    };
   }
-  const conflict = () => ({ error: { code: "NAME_CONFLICT" as const,
-    message: `A sheet with the name ‘${name}’ already exists. Please enter another name.` } });
+
+  const conflict = (): RenameSheetResponse => ({
+    error: {
+      code: "NAME_CONFLICT",
+      message: `A sheet with the name ‘${name}’ already exists. Please enter another name.`,
+    },
+  });
   const others = await repo.listSheets(projectId);
-  if (others.some(other => other.id !== sheetId && other.name.toLowerCase() === name.toLowerCase())) return conflict();
-  if (name !== sheet.name && !await repo.updateSheetName(projectId, sheetId, name)) return conflict();
+  if (
+    others.some(
+      (other) => other.id !== sheetId && other.name.toLowerCase() === name.toLowerCase(),
+    )
+  ) {
+    return conflict();
+  }
+  if (name !== sheet.name && !(await repo.updateSheetName(projectId, sheetId, name))) {
+    return conflict();
+  }
+
   const updated = await repo.findSheet(sheetId);
-  if (!updated || updated.projectId !== projectId) return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
+  if (!updated || updated.projectId !== projectId) {
+    return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
+  }
   return { sheet: toSummary(updated) };
 };
 
 export const deleteProjectSheet = async (
-  projectId: string, sheetId: string, repo: SheetRepo,
+  projectId: string,
+  sheetId: string,
+  repo: SheetRepo,
 ): Promise<DeleteSheetResponse> => {
   const sheet = await repo.findSheet(sheetId);
-  if (!sheet || sheet.projectId !== projectId) return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
+  if (!sheet || sheet.projectId !== projectId) {
+    return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
+  }
+
   try {
     await repo.removeSheetData(projectId, sheetId);
   } catch {
     // Some children may already be gone. Never report rollback or success.
-    return { error: { code: "DELETE_INCOMPLETE", message: "Deletion could not be completed. Some data may already have been removed. Retry deletion." } };
+    return {
+      error: {
+        code: "DELETE_INCOMPLETE",
+        message: "Deletion could not be completed. Some data may already have been removed. Retry deletion.",
+      },
+    };
   }
   return { deletedSheetId: sheetId };
 };
