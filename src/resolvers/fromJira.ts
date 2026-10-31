@@ -9,7 +9,17 @@ import { getProjectContext } from "../utils/context";
 import { readSheetId } from "../utils/payload";
 import { isObject } from "../utils/helper";
 
-/** Replace the saved sheet filter after any required custom-value confirmation. */
+/**
+ * Saves a new sheet filter and rebuilds the rows.
+ * frontend calls:
+ * invoke("setFromJiraFilter", { sheetId, jql, editorMode, confirmed? })
+ * confirmed must be true when custom values exist, they all get cleared
+ *
+ * @param req the request forge passes in
+ * @returns { rowCount, changed } for the new filter
+ * @throws if the payload or filter is invalid, confirmation is missing,
+ * the sheet is busy, or Jira fails
+ */
 export const setFromJiraFilter = async (
   req: Request,
 ): Promise<SetFromJiraFilterResponse> => {

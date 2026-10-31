@@ -85,7 +85,9 @@ export const assertCapacityLease = async (
  * @param sheetId the capacity sheet
  * @returns the rows with their Jira values
  */
-export const listJiraRows = async <R extends JiraRow = CapacityRow>(sheetId: string): Promise<R[]> => {
+export const listJiraRows = async <R extends JiraRow = CapacityRow>(
+  sheetId: string,
+): Promise<R[]> => {
   const { rows } = await sql
     .prepare<{
       rowKey: string;
@@ -239,6 +241,22 @@ export const completeCapacityRefresh = async (
 };
 
 /**
+ * Clears every manual row input on the sheet in one statement.
+ * used when a From Jira filter is replaced, the columns themselves stay
+ *
+ * @param lease the lease the delete is fenced by
+ * @returns nothing
+ * @throws if the lease expired
+ */
+export const clearRowInputs = async (lease: CapacityLease): Promise<void> => {
+  await sql
+    .prepare(`DELETE FROM jira_row_inputs WHERE sheet_id = ? AND ${EXISTS}`)
+    .bindParams(lease.sheetId, ...params(lease))
+    .execute();
+  await assertCapacityLease(lease);
+};
+
+/**
  * Saves or clears manual row inputs.
  * null deletes the value, anything else is upserted
  * a value is only written if its row still exists
@@ -332,13 +350,24 @@ export const deleteColumnInputs = async (
     .execute();
 };
 
-/** Save a validated sheet filter while holding the shared template lease. */
+/**
+ * Saves a validated From Jira filter.
+ * the whole config is written, so pass the custom columns through too
+ *
+ * @param lease the lease the write is fenced by
+ * @param config the parsed filter and columns
+ * @returns nothing
+ * @throws if the lease expired
+ */
 export const writeFromJiraFilter = async (
   lease: CapacityLease,
   config: FromJiraConfig,
 ): Promise<void> => {
   await sql
-    .prepare(`UPDATE sheets SET config_json = ? WHERE ${ACTIVE} AND sheet_type = 'from_jira'`)
+    .prepare(
+      `UPDATE sheets SET config_json = ?
+       WHERE ${ACTIVE} AND sheet_type = 'from_jira'`,
+    )
     .bindParams(JSON.stringify(config), ...params(lease))
     .execute();
   await assertCapacityLease(lease);

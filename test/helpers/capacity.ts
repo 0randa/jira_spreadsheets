@@ -102,6 +102,10 @@ export const capacityFixture = <R extends JiraRow = CapacityRow>() => {
       }
       pending = false;
     },
+    clearRowInputs: async (lease) => {
+      check(lease);
+      inputs.clear();
+    },
     writeRowInputs: async (lease, values) => {
       check(lease);
       for (const input of values) {

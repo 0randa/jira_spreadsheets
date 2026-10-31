@@ -47,6 +47,7 @@ export type CapacityRepo<R extends JiraRow = CapacityRow> = CapacityReadRepo<R> 
     keepKeys: string[],
   ) => Promise<void>;
   completeCapacityRefresh: (lease: CapacityLease) => Promise<void>;
+  clearRowInputs: (lease: CapacityLease) => Promise<void>;
   writeRowInputs: (
     lease: CapacityLease,
     inputs: RowInput[],
@@ -127,35 +128,45 @@ export type RebuildResult = {
   changed: boolean;
 };
 
+// the three capacity values, nothing else is stored per row
+const sameCapacity = (
+  a: CapacityRow["jiraValues"],
+  b: CapacityRow["jiraValues"],
+): boolean =>
+  a.name === b.name &&
+  a.allocatedHours === b.allocatedHours &&
+  a.hasMissingEstimates === b.hasMissingEstimates;
+
 /**
  * Swaps the stored Jira rows for freshly fetched ones.
  * only writes when something changed,
  * the caller already holds the lease
  *
- * @param sheetId the capacity sheet
+ * @param sheetId the Jira-backed sheet
  * @param rows the rows from Jira, every page already fetched
  * @param lease the lease the writes are fenced by
  * @param repo where the rows live
+ * @param sameValues tells whether a stored row still matches a fetched one
  * @returns how many rows there are and whether any changed
  * @throws if the lease expired or a write fails
  */
-const writeJiraRows = async (
+export const writeJiraRows = async <R extends JiraRow>(
   sheetId: string,
-  rows: CapacityRow[],
+  rows: R[],
   lease: CapacityLease,
-  repo: CapacityRepo,
+  repo: CapacityRepo<R>,
+  sameValues: (a: R["jiraValues"], b: R["jiraValues"]) => boolean,
 ): Promise<RebuildResult> => {
   const previous = await repo.listJiraRows(sheetId);
   const before = new Map(previous.map((row) => [row.rowKey, row.jiraValues]));
   const changed =
     previous.length !== rows.length ||
-    rows.some((row) => {
+    rows.some((row, index) => {
       const old = before.get(row.rowKey);
       return (
         !old ||
-        old.name !== row.jiraValues.name ||
-        old.allocatedHours !== row.jiraValues.allocatedHours ||
-        old.hasMissingEstimates !== row.jiraValues.hasMissingEstimates
+        previous[index].rowKey !== row.rowKey ||
+        !sameValues(old, row.jiraValues)
       );
     });
   // the pending flag keeps the change notice if SQL fails part way through
@@ -206,7 +217,7 @@ export const rebuildJiraRows = async (
         config.sprintId,
         searchIssues,
       );
-      return writeJiraRows(sheetId, rows, lease, repo);
+      return writeJiraRows(sheetId, rows, lease, repo, sameCapacity);
     },
   );
 };
@@ -241,7 +252,7 @@ export const addCapacitySheet = async (
   const created = await addSheet(projectId, "sprint_capacity", repo, config);
   const sheetId = created.sheet.id;
   await mutateTemplate(projectId, sheetId, repo, (_sheet, _config, lease) =>
-    writeJiraRows(sheetId, rows, lease, repo),
+    writeJiraRows(sheetId, rows, lease, repo, sameCapacity),
   );
   return created;
 };

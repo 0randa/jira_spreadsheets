@@ -501,10 +501,10 @@ Implemented backend rules:
   - invalid JQL/API failure keeps the old saved filter, rows and custom inputs;
   - on valid confirmed replacement, rebuild the Jira result set and clear **all existing custom row input values**, including overlapping issues;
   - preserve custom column definitions in `sheets.config_json`.
-- `searchFromJiraIssues` fetches every enhanced-search page as the viewing user before any destructive write. `ORDER BY` remains outside the project-scoped filter parentheses.
+- `searchFromJiraIssues` fetches every enhanced-search page as the viewing user before any destructive write, sharing one pager with Sprint Capacity. A filter matching more than 5000 issues is rejected with a message asking the user to narrow it. `ORDER BY` remains outside the project-scoped filter parentheses.
 - `getSheet` returns `rows` with read-only `jiraValues` (issue ID/key, summary, status, assignee, issue type and priority) and editable `inputs`; `cells` is empty. `saveCells` rejects template writes.
 - Both template types reuse the existing `capacity_token`, expiry and pending fields; no new migration is required. The lease serializes refresh, filter replacement, custom column mutations and row-input saves, and fences expired writers. The filter is reloaded after acquiring the lease and held through search and reconciliation.
-- Replacement writes rows, clears old custom inputs, removes departed rows, then saves the new filter and completes sync metadata. These SQL steps are non-atomic: a SQL failure may leave partial changes; retry replacement or Refresh to reconcile. Jira validation/API failures happen before these writes.
+- Replacement marks the sheet pending, clears all custom inputs in one statement, reconciles rows through the shared `writeJiraRows`, then saves the new filter and completes sync metadata. These SQL steps are non-atomic: a SQL failure may leave partial changes; retry replacement or Refresh to reconcile. Jira validation/API failures happen before these writes.
 - Normal refresh upserts Jira values/order without touching continuing custom inputs. Custom definitions live in `config_json.customColumns` and survive refresh and filter replacement.
 
 The confirmation wording and user-visible behaviour belong in `WORKBOOK_BEHAVIOUR.md`.

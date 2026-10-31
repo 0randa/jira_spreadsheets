@@ -92,10 +92,12 @@ export const createSheet = async (
     );
   }
   if (type === "from_jira") {
-    if (config !== undefined) throw new Error("From Jira sheets start without settings.");
-    return addFromJiraSheet(projectId, {
-      ...repo, ...jiraRows, listJiraRows: jiraRows.listJiraRows<IssueRow>,
-    }, searchFromJiraIssues);
+    // addSheet rejects a config for this type
+    return addFromJiraSheet(
+      projectId,
+      { ...repo, ...jiraRows, listJiraRows: jiraRows.listJiraRows<IssueRow> },
+      searchFromJiraIssues,
+    );
   }
   return addSheet(projectId, type, repo, config);
 };

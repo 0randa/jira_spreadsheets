@@ -7,7 +7,11 @@ import type {
 import { runMetricQuery, type MetricJira } from "./query";
 import { rowToCell, type ResultSave, type SheetRepo } from "./sheet";
 import { rebuildJiraRows, type CapacityRepo } from "./capacity";
-import { rebuildFromJiraRows, type FromJiraRepo, type SearchFromJira } from "./fromJira";
+import {
+  rebuildFromJiraRows,
+  type FromJiraRepo,
+  type SearchFromJira,
+} from "./fromJira";
 import type { CapacityIssue } from "./sprint";
 
 // no metric means count
@@ -130,7 +134,12 @@ export const refreshProjectSheet = async (
 
   if (sheet.type === "from_jira") {
     if (!fromJira) throw new Error("From Jira refresh dependencies are required.");
-    const template = await rebuildFromJiraRows(projectId, sheetId, fromJira.repo, fromJira.searchIssues);
+    const template = await rebuildFromJiraRows(
+      projectId,
+      sheetId,
+      fromJira.repo,
+      fromJira.searchIssues,
+    );
     return { results: [], template };
   }
 
