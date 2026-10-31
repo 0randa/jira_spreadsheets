@@ -104,7 +104,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `listSheets` | none | Return worksheet metadata for the current project |
 | `createSheet` | `{ type, config? }` | Create worksheet metadata with validated settings |
 | `getSheet` | `{ sheetId }` | Load one project-owned worksheet and its stored cells |
-| `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs |
+| `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs; a JQL input may carry its `result` |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
 | `deleteColumns` | `{ sheetId, startCol, count }` | Delete Blank/Import CSV columns, move later cells left and rewrite formula references; returns the sheet like `getSheet` |
@@ -167,7 +167,8 @@ When these operations are implemented, add their exact request/reply types to `s
 - Worksheet positions are unique within a project through the `v3_008` `(project_id, sheet_order)` index.
 - `projects.next_sheet_number` is the project-local counter used when allocating default `Sheet N` names.
 - Relationships between the six tables are logical. The schema does not rely on foreign keys or cascade deletion.
-- Several fields are reserved for future functionality, including formatting, cached Jira results, sync timestamps and worksheet configuration.
+- Several fields are reserved for future functionality, including the `jira_rows` sync timestamps and `sheet_user_state`.
+- A JQL cell's saved result lives in `cells.cached_result`, with `jql_last_synced_at` returned as `syncedAt`. Content writes replace or clear it (rules in §6.1), so a result never outlives the query that produced it.
 
 Feature rules that depend on these constraints, including creation concurrency and deletion recovery, belong in `WORKBOOK_BEHAVIOUR.md`.
 
@@ -397,6 +398,8 @@ Backend cell updates are replacements of one stored cell state, not independent 
 - Value changes must preserve formatting unless the operation intentionally changes it.
 - Do not persist toolbar visual state separately. UI state should derive from persisted cell data.
 - Stale Jira work for an old JQL definition must not repopulate a cell after its kind/query has changed.
+- A JQL save with `result` stores it with both timestamps set to now; any other content write (manual, formula, JQL without `result`, clear) sets all three cache columns to NULL.
+- Refresh saves each ok JQL result (`saveResults`) only where the cell still holds the same stored query text it ran. `jql_last_synced_at` moves on every save, `jql_changed_at` only when the number differs, and `updated_at` stays put. A failed cell keeps its last saved result, and a failed save fails the refresh.
 - Persist supported scalar type information consistently through `value_type`.
 
 ### 6.2 Multi-step writes and reconciliation
