@@ -156,3 +156,47 @@ export const refreshProjectSheet = async (
     rethrow,
   );
 };
+
+/**
+ * Refreshes every sheet in a project, one after another.
+ * the #6 trigger calls this as the app, with nobody watching.
+ * every type goes through refreshProjectSheet, so imported sheets'
+ * jql cells update too. a cell with bad jql only fails that cell.
+ * a sheet that throws doesn't stop the rest, but the run still fails
+ * at the end so the queue tries again (refreshing twice is safe)
+ *
+ * @param projectId the project from the jira event
+ * @param repo where sheets and cells are stored
+ * @param jira the jira calls to use, as the app
+ * @param capacity the sprint capacity repo and search, as the app
+ * @throws the first sheet's error, once every sheet has been tried
+ */
+export const refreshProject = async (
+  projectId: string,
+  repo: SheetRepo,
+  jira: MetricJira,
+  capacity: {
+    repo: CapacityRepo;
+    searchIssues: (jql: string) => Promise<CapacityIssue[]>;
+  },
+): Promise<void> => {
+  const errors: unknown[] = [];
+
+  // one at a time, so a big project doesn't flood jira
+  for (const sheet of await repo.listSheets(projectId)) {
+    try {
+      await refreshProjectSheet(
+        projectId,
+        sheet.id,
+        repo,
+        jira,
+        undefined,
+        capacity,
+      );
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+
+  if (errors.length > 0) throw errors[0];
+};

@@ -1,9 +1,10 @@
 import { test, assert, expect } from 'vitest';
 import type { Request } from '@forge/resolver';
 
-import { refreshCells, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
+import { refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
 import { readSheetId } from '../../src/utils/payload';
-import type { CellRow, SheetRepo } from '../../src/services/sheet';
+import type { CellRow, SheetRepo, SheetRow } from '../../src/services/sheet';
+import { capacityFixture } from '../helpers/capacity';
 import type { Cell, Metric, SheetType } from '../../shared/api';
 import type { MetricJira } from '../../src/services/query';
 import { refreshSheet } from '../../src/resolvers/refresh';
@@ -290,4 +291,61 @@ test('no story points field only fails the story points cells', async () => {
         { cell: 'A1', ok: false, error: 'This Jira site has no Story Points field.' },
         { cell: 'A2', ok: true, count: 2 },
     ]);
+});
+
+// a project with a capacity sheet (s1), a blank sheet (s2) and an imported one (s3)
+const projectRepo = () => {
+    const { repo, sheet } = capacityFixture();
+    const blank: SheetRow = { id: 's2', projectId: '10000', name: 'Sheet 2', type: 'blank', order: 1 };
+    const imported: SheetRow = { ...blank, id: 's3', name: 'Import', type: 'import_csv', order: 2 };
+    const listed: string[] = [];
+    const project: typeof repo = {
+        ...repo,
+        listSheets: async (projectId) => {
+            listed.push(projectId);
+            return [sheet, blank, imported];
+        },
+        findSheet: async (id) => (id === 's1' ? repo.findSheet(id) : [blank, imported].find((s) => s.id === id) ?? null),
+        listCells: async (id) => repoWith([jqlRow(0, 0, `id = ${id}`)]).listCells(id),
+    };
+    return { project, listed };
+};
+
+test('refreshProject refreshes every sheet in the project, imported ones too', async () => {
+    const { project, listed } = projectRepo();
+    const queries: string[] = [];
+    let searches = 0;
+
+    await refreshProject('10000', project, fakeJira(async (jql) => {
+        queries.push(jql);
+        return 1;
+    }), { repo: project, searchIssues: async () => { searches++; return []; } });
+
+    assert.deepStrictEqual(listed, ['10000']);
+    assert.equal(searches, 1);
+    assert.equal(queries.length, 2);
+    assert.ok(queries[0].includes('id = s2'));
+    assert.ok(queries[1].includes('id = s3'));
+});
+
+test('refreshProject tries every sheet, then fails with the first error', async () => {
+    const { project } = projectRepo();
+    const queries: string[] = [];
+
+    await expect(refreshProject('10000', project, fakeJira(async (jql) => {
+        queries.push(jql);
+        return 1;
+    }), { repo: project, searchIssues: async () => { throw new Error('Jira is down'); } }))
+        .rejects.toThrow('Jira is down');
+
+    // the capacity sheet failed first, the cell sheets still ran
+    assert.equal(queries.length, 2);
+});
+
+test('refreshProject passes when only a cell fails', async () => {
+    const { project } = projectRepo();
+
+    await refreshProject('10000', project, fakeJira(async () => {
+        throw new Error('bad jql');
+    }), { repo: project, searchIssues: async () => [] });
 });

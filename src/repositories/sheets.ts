@@ -74,6 +74,27 @@ export const findSheet = async (sheetId: string): Promise<SheetRow | null> => {
 };
 
 /**
+ * Finds which projects have a Sprint Capacity sheet for a sprint.
+ * jira's sprint events don't say the project, so the trigger asks here
+ *
+ * @param sprintId the sprint from the jira event
+ * @returns each project id once, empty if no sheet uses the sprint
+ */
+export const findSprintSheetProjects = async (
+  sprintId: number,
+): Promise<string[]> => {
+  const { rows } = await sql
+    .prepare<{ projectId: string }>(
+      `SELECT DISTINCT project_id AS projectId FROM sheets
+       WHERE sheet_type = 'sprint_capacity'
+         AND JSON_EXTRACT(config_json, '$.sprintId') = ?`,
+    )
+    .bindParams(sprintId)
+    .execute();
+  return rows.map((row) => row.projectId);
+};
+
+/**
  * Reads the number the project's next "Sheet N" should use.
  * makes the projects row first if this is the project's first sheet
  *
