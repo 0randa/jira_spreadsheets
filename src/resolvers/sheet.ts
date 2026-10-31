@@ -3,19 +3,24 @@ import type {
   RenameSheetResponse,
   DeleteSheetResponse,
   CreateSheetResponse,
+  DeleteColumnsResponse,
   GetSheetResponse,
   ListSheetsResponse,
   SaveCellsResponse,
 } from "../../shared/api";
+import { searchCapacityIssues } from "../clients/jira";
 import * as cells from "../repositories/cells";
+import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
+import { addCapacitySheet } from "../services/capacity";
 import {
   renameProjectSheet,
   deleteProjectSheet,
   COL_COUNT,
   ROW_COUNT,
   addSheet,
+  deleteSheetColumns,
   listProjectSheets,
   loadSheet,
   saveSheetCells,
@@ -37,7 +42,7 @@ const repo: SheetRepo = { ...sheets, ...cells };
 export const getSheet = async (req: Request): Promise<GetSheetResponse> => {
   const { projectId } = getProjectContext(req);
   await ensureMigrated();
-  return loadSheet(projectId, repo, readSheetId(req.payload));
+  return loadSheet(projectId, repo, readSheetId(req.payload), jiraRows);
 };
 
 /**
@@ -55,12 +60,14 @@ export const listSheets = async (req: Request): Promise<ListSheetsResponse> => {
 };
 
 /**
- * Adds a new empty tab at the end.
+ * Adds a new tab at the end.
  * frontend calls: invoke("createSheet", { type: "blank" })
+ * a sprint capacity tab fetches its sprint from Jira first
  *
  * @param req the request forge passes in
  * @returns { sheet: { id, name, type, order } } the new tab
- * @throws if the payload, sheet type or configuration is invalid
+ * @throws if the payload, sheet type or configuration is invalid,
+ * or Jira fails for a sprint capacity tab
  */
 export const createSheet = async (
   req: Request,
@@ -74,6 +81,15 @@ export const createSheet = async (
 
   const { type, config } = payload as Record<string, unknown>;
   await ensureMigrated();
+  // capacity sheets start with their Jira rows filled in
+  if (type === "sprint_capacity") {
+    return addCapacitySheet(
+      projectId,
+      config,
+      { ...repo, ...jiraRows },
+      searchCapacityIssues,
+    );
+  }
   return addSheet(projectId, type, repo, config);
 };
 
@@ -113,6 +129,31 @@ export const saveCells = async (
     accountId,
     payload.sheetId,
     payload.cells,
+    repo,
+  );
+};
+
+/**
+ * Deletes some columns and moves the cells right of them left.
+ * frontend calls: invoke("deleteColumns", { sheetId, startCol, count })
+ * on an error, reload the sheet and don't retry
+ *
+ * @param req the request forge passes in
+ * @returns { sheet, cells } the whole sheet after the delete
+ * @throws if sheetId is missing, the range is bad or the sheet isn't this project's
+ */
+export const deleteColumns = async (
+  req: Request,
+): Promise<DeleteColumnsResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { startCol, count } = req.payload as Record<string, unknown>;
+  const { projectId, accountId } = getProjectContext(req);
+  await ensureMigrated();
+  return deleteSheetColumns(
+    projectId,
+    accountId,
+    sheetId,
+    { startCol, count },
     repo,
   );
 };

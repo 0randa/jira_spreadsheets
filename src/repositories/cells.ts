@@ -1,6 +1,7 @@
 import { sql } from "@forge/sql";
 import type { CellFormat } from "../../shared/api";
 import type { CellPosition, CellRow, CellWrite } from "../services/sheet";
+import type { ImportedCellWrite } from "../services/importCsv";
 
 // keeps each statement's parameter list a sensible size
 const CHUNK_SIZE = 500;
@@ -33,7 +34,7 @@ const chunks = <T>(items: T[]): T[][] => {
 export const listCells = async (sheetId: string): Promise<CellRow[]> => {
   const { rows } = await sql
     .prepare<CellDbRow>(
-      `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value,
+      `SELECT row_idx AS rowIdx, col_idx AS colIdx, kind, value, value_type AS valueType,
               is_bold AS isBold, is_italic AS isItalic,
               font_size AS fontSize, font_color AS fontColor,
               is_strikethrough AS isStrikethrough, fill_color AS fillColor,
@@ -96,6 +97,7 @@ export const upsertCells = async (
       accountId,
     ]);
 
+    // an edit drops any imported value type, so new text isn't kept as a number
     await sql
       .prepare(
         `INSERT INTO cells (sheet_id, row_idx, col_idx, kind, value, updated_by)
@@ -103,6 +105,7 @@ export const upsertCells = async (
          ON DUPLICATE KEY UPDATE
            kind = VALUES(kind),
            value = VALUES(value),
+           value_type = NULL,
            updated_by = VALUES(updated_by)`,
       )
       .bindParams(...params)
@@ -132,7 +135,7 @@ export const clearCells = async (
 
     await sql
       .prepare(
-        `UPDATE cells SET kind = 'empty', value = NULL, updated_by = ?
+        `UPDATE cells SET kind = 'empty', value = NULL, updated_by = ?, value_type = NULL
          WHERE sheet_id = ? AND (${conditions})`,
       )
       .bindParams(accountId, sheetId, ...params)
@@ -151,6 +154,46 @@ export const clearCells = async (
       .bindParams(sheetId, ...params)
       .execute();
   }
+};
+
+// unparks cells: -1 back to column 0, -2 to column 1, ...
+const UNPARK =
+  "UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0";
+
+/**
+ * Deletes some columns and moves the cells to their right left.
+ * moved cells are parked at negative columns first, so no two rows
+ * ever share a position whatever order the database updates them in.
+ * not atomic, but the first unpark finishes a delete that failed half way
+ *
+ * @param sheetId the sheet's uuid
+ * @param startCol the first column to delete, 0-based
+ * @param count how many columns to delete
+ */
+export const deleteColumns = async (
+  sheetId: string,
+  startCol: number,
+  count: number,
+): Promise<void> => {
+  const endCol = startCol + count;
+
+  await sql.prepare(UNPARK).bindParams(sheetId).execute();
+  await sql
+    .prepare(
+      `DELETE FROM cells
+       WHERE sheet_id = ? AND col_idx >= ? AND col_idx < ?`,
+    )
+    .bindParams(sheetId, startCol, endCol)
+    .execute();
+  // park each cell at -(its new column) - 1
+  await sql
+    .prepare(
+      `UPDATE cells SET col_idx = -(col_idx - ?) - 1
+       WHERE sheet_id = ? AND col_idx >= ?`,
+    )
+    .bindParams(count, sheetId, endCol)
+    .execute();
+  await sql.prepare(UNPARK).bindParams(sheetId).execute();
 };
 
 /**
@@ -203,6 +246,52 @@ export const formatCells = async (
             ${columns.join(", ")})
          VALUES ${placeholders}
          ON DUPLICATE KEY UPDATE ${updates}`,
+      )
+      .bindParams(...params)
+      .execute();
+  }
+};
+
+/** Bulk insert fully validated imported cells using the same cells/format columns. */
+export const insertImportedCells = async (
+  sheetId: string,
+  cells: ImportedCellWrite[],
+  accountId: string | null,
+): Promise<void> => {
+  for (const chunk of chunks(cells)) {
+    const placeholders = chunk
+      .map(() => `(${Array(18).fill("?").join(", ")})`)
+      .join(", ");
+    const params = chunk.flatMap((cell) => [
+      sheetId,
+      cell.rowIdx,
+      cell.colIdx,
+      cell.kind,
+      cell.value,
+      cell.valueType,
+      accountId,
+      cell.isBold ?? false,
+      cell.isItalic ?? false,
+      cell.fontSize ?? null,
+      cell.fontColor ?? null,
+      cell.isStrikethrough ?? false,
+      cell.fillColor ?? null,
+      cell.hAlign ?? null,
+      cell.fontFamily ?? null,
+      cell.borders == null ? null : JSON.stringify(cell.borders),
+      null,
+      null,
+    ]);
+
+    // A new import has neither cached Jira data nor Jira sync metadata. Plain
+    // INSERT also makes an unexpected duplicate fail instead of overwriting data.
+    await sql
+      .prepare(
+        `INSERT INTO cells
+         (sheet_id, row_idx, col_idx, kind, value, value_type, updated_by,
+          is_bold, is_italic, font_size, font_color, is_strikethrough, fill_color,
+          h_align, font_family, borders, jql_last_synced_at, jql_changed_at)
+         VALUES ${placeholders}`,
       )
       .bindParams(...params)
       .execute();

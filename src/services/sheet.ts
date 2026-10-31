@@ -6,7 +6,9 @@ import type {
   CellBorders,
   CellFormat,
   CellInput,
+  CellValueType,
   CreateSheetResponse,
+  DeleteColumnsResponse,
   GetSheetResponse,
   HAlign,
   ListSheetsResponse,
@@ -17,8 +19,10 @@ import type {
   SprintCapacityConfig,
   FromJiraConfig,
 } from "../../shared/api";
+import type { CapacityReadRepo } from "./capacity";
+import { shiftFormulaColumns } from "./formulaRefs";
 import { isMetric } from "./query";
-
+import { parseCustomColumns } from "./capacityConfig";
 export const ROW_COUNT = 200;
 export const COL_COUNT = 26;
 export const MAX_VALUE_LENGTH = 32767;
@@ -50,6 +54,8 @@ export type SheetRow = {
   type: SheetType;
   order: number;
   config?: SprintCapacityConfig | FromJiraConfig;
+  lastSyncedAt?: string | null;
+  jiraChangedAt?: string | null;
 };
 
 export type CellRow = {
@@ -68,6 +74,7 @@ export type CellRow = {
   borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
+  valueType?: CellValueType | null;
 };
 
 export type CellWrite = {
@@ -104,6 +111,11 @@ export type SheetRepo = {
     cells: CellPosition[],
     format: CellFormat,
     accountId: string | null,
+  ) => Promise<void>;
+  deleteColumns: (
+    sheetId: string,
+    startCol: number,
+    count: number,
   ) => Promise<void>;
 };
 
@@ -142,6 +154,7 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     borders: row.borders,
     updatedBy: row.updatedBy,
     updatedAt: row.updatedAt,
+    ...(row.valueType == null ? {} : { valueType: row.valueType }),
   };
 
   switch (row.kind) {
@@ -477,7 +490,14 @@ export const parseSheetConfig = (
     if (typeof sprintId !== "number" || !Number.isSafeInteger(sprintId) || sprintId <= 0) {
       throw new Error("Sprint ID must be a positive integer.");
     }
-    return { sprintId };
+    if (config.customColumns === undefined) {
+      return { sprintId };
+    }
+
+    return {
+      sprintId,
+      customColumns: parseCustomColumns(config.customColumns),
+    };
   }
 
   const { jql, editorMode } = config;
@@ -566,8 +586,48 @@ export const loadSheet = async (
   projectId: string,
   repo: SheetRepo,
   sheetId: string,
+  templates?: CapacityReadRepo,
 ): Promise<GetSheetResponse> => {
   const sheet = await findProjectSheet(projectId, sheetId, repo);
+
+  if (sheet.type === "sprint_capacity") {
+    if (!templates) {
+      throw new Error("Template row storage is required.");
+    }
+
+    const rows = await templates.listJiraRows(sheetId);
+    const inputs = await templates.listRowInputs(sheetId);
+    const customColumns = sheet.config && "sprintId" in sheet.config
+      ? sheet.config.customColumns ?? []
+      : [];
+    const allowedColumns = new Set([
+      "available_hours",
+      ...customColumns.map(column => column.id),
+    ]);
+
+    const capacityRows = rows.map(row => {
+      const editableInputs = inputs.filter(input => {
+        return input.rowKey === row.rowKey && allowedColumns.has(input.columnKey);
+      });
+
+      return {
+        ...row,
+        inputs: Object.fromEntries(
+          editableInputs.map(input => [input.columnKey, input.value]),
+        ),
+      };
+    });
+
+    return {
+      sheet: toSummary(sheet),
+      config: sheet.config,
+      cells: [],
+      rows: capacityRows,
+      lastSyncedAt: sheet.lastSyncedAt ?? null,
+      jiraChangedAt: sheet.jiraChangedAt ?? null,
+    };
+  }
+
   const rows = await repo.listCells(sheet.id);
 
   return {
@@ -598,7 +658,10 @@ export const saveSheetCells = async (
   inputs: unknown[],
   repo: SheetRepo,
 ): Promise<SaveCellsResponse> => {
-  await findProjectSheet(projectId, sheetId, repo);
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
+  if (sheet.type === "sprint_capacity") {
+    throw new Error("Template sheets must be edited through row inputs.");
+  }
 
   const results: SaveCellResult[] = [];
   // keyed by position so the last edit to a cell wins
@@ -681,38 +744,134 @@ export const saveSheetCells = async (
   return { results };
 };
 
+/**
+ * Deletes some columns, moves the cells right of them left
+ * and fixes formulas that pointed at the moved or deleted cells.
+ * not atomic: the frontend reloads on an error and never retries,
+ * since a retry would delete another column
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user deleting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param input { startCol, count } from the payload, e.g. { 2, 1 } is C
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the delete, like getSheet
+ * @throws if the sheet isn't this project's, is a template, or the range is bad
+ */
+export const deleteSheetColumns = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  input: unknown,
+  repo: SheetRepo,
+): Promise<DeleteColumnsResponse> => {
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
+  // template sheets keep their rows in jira_rows, not cells
+  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
+    throw new Error("Columns can only be deleted on Blank and Import CSV sheets.");
+  }
+
+  const { startCol, count } = (input ?? {}) as Record<string, unknown>;
+  if (
+    !Number.isInteger(startCol) ||
+    !Number.isInteger(count) ||
+    (startCol as number) < 0 ||
+    (count as number) < 1 ||
+    (startCol as number) + (count as number) > COL_COUNT
+  ) {
+    throw new Error("Choose columns inside the grid.");
+  }
+  const start = startCol as number;
+  const deleted = count as number;
+
+  // work out the new formulas before the cells move
+  const rewrites: CellWrite[] = [];
+  for (const row of await repo.listCells(sheetId)) {
+    if (row.kind !== "formula" || row.value === null) continue;
+    if (row.colIdx >= start && row.colIdx < start + deleted) continue;
+
+    const value = shiftFormulaColumns(row.value, start, deleted);
+    if (value === row.value) continue;
+    const colIdx = row.colIdx < start ? row.colIdx : row.colIdx - deleted;
+    rewrites.push({ rowIdx: row.rowIdx, colIdx, kind: "formula", value });
+  }
+
+  await repo.deleteColumns(sheetId, start, deleted);
+  if (rewrites.length > 0) {
+    await repo.upsertCells(sheetId, rewrites, accountId);
+  }
+  await repo.touchSheet(sheetId);
+
+  return loadSheet(projectId, repo, sheetId);
+};
+
 /** Case-insensitive UI semantics, with database uniqueness as a second guard. */
 export const renameProjectSheet = async (
-  projectId: string, sheetId: string, input: unknown, repo: SheetRepo,
+  projectId: string,
+  sheetId: string,
+  input: unknown,
+  repo: SheetRepo,
 ): Promise<RenameSheetResponse> => {
   const sheet = await repo.findSheet(sheetId);
   if (!sheet || sheet.projectId !== projectId) {
     return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
   }
+
   const name = typeof input === "string" ? input.trim() : "";
   if (!name || [...name].length > 255) {
-    return { error: { code: "INVALID_NAME", message: "Enter a worksheet name of 1–255 characters." } };
+    return {
+      error: {
+        code: "INVALID_NAME",
+        message: "Enter a worksheet name of 1–255 characters.",
+      },
+    };
   }
-  const conflict = () => ({ error: { code: "NAME_CONFLICT" as const,
-    message: `A sheet with the name ‘${name}’ already exists. Please enter another name.` } });
+
+  const conflict = (): RenameSheetResponse => ({
+    error: {
+      code: "NAME_CONFLICT",
+      message: `A sheet with the name ‘${name}’ already exists. Please enter another name.`,
+    },
+  });
   const others = await repo.listSheets(projectId);
-  if (others.some(other => other.id !== sheetId && other.name.toLowerCase() === name.toLowerCase())) return conflict();
-  if (name !== sheet.name && !await repo.updateSheetName(projectId, sheetId, name)) return conflict();
+  if (
+    others.some(
+      (other) => other.id !== sheetId && other.name.toLowerCase() === name.toLowerCase(),
+    )
+  ) {
+    return conflict();
+  }
+  if (name !== sheet.name && !(await repo.updateSheetName(projectId, sheetId, name))) {
+    return conflict();
+  }
+
   const updated = await repo.findSheet(sheetId);
-  if (!updated || updated.projectId !== projectId) return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
+  if (!updated || updated.projectId !== projectId) {
+    return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
+  }
   return { sheet: toSummary(updated) };
 };
 
 export const deleteProjectSheet = async (
-  projectId: string, sheetId: string, repo: SheetRepo,
+  projectId: string,
+  sheetId: string,
+  repo: SheetRepo,
 ): Promise<DeleteSheetResponse> => {
   const sheet = await repo.findSheet(sheetId);
-  if (!sheet || sheet.projectId !== projectId) return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
+  if (!sheet || sheet.projectId !== projectId) {
+    return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
+  }
+
   try {
     await repo.removeSheetData(projectId, sheetId);
   } catch {
     // Some children may already be gone. Never report rollback or success.
-    return { error: { code: "DELETE_INCOMPLETE", message: "Deletion could not be completed. Some data may already have been removed. Retry deletion." } };
+    return {
+      error: {
+        code: "DELETE_INCOMPLETE",
+        message: "Deletion could not be completed. Some data may already have been removed. Retry deletion.",
+      },
+    };
   }
   return { deletedSheetId: sheetId };
 };

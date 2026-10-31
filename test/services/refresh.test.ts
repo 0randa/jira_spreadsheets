@@ -4,7 +4,7 @@ import type { Request } from '@forge/resolver';
 import { refreshCells, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
 import { readSheetId } from '../../src/utils/payload';
 import type { CellRow, SheetRepo } from '../../src/services/sheet';
-import type { Cell, Metric } from '../../shared/api';
+import type { Cell, Metric, SheetType } from '../../shared/api';
 import type { MetricJira } from '../../src/services/query';
 import { refreshSheet } from '../../src/resolvers/refresh';
 
@@ -85,9 +85,11 @@ test('refreshSheet resolver throws when there is no project in context', async (
 });
 
 // a sheet whose saved rows are the ones given
-const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
+const repoWith = (
+    rows: Partial<CellRow>[], type: SheetType = 'blank',
+): SheetRepo => ({
     findSheet: async (sheetId) => (sheetId === 's1'
-        ? { id: 's1', projectId: '10000', name: 'Sheet 1', type: 'blank', order: 0 }
+        ? { id: 's1', projectId: '10000', name: 'Sheet 1', type, order: 0 }
         : null),
     listSheets: async () => [],
     readSheetNumber: async () => 1,
@@ -105,6 +107,7 @@ const repoWith = (rows: Partial<CellRow>[]): SheetRepo => ({
     upsertCells: async () => {},
     clearCells: async () => {},
     formatCells: async () => {},
+    deleteColumns: async () => {},
 });
 
 const jqlRow = (
@@ -174,6 +177,12 @@ test('refreshProjectSheet counts the saved jql cells, locked to the project', as
         'project = 10000 AND (status = Done)',
         'project = 10000 AND (assignee = currentUser())',
     ]);
+});
+
+test('From Jira sheets refresh their saved jql cells', async () => {
+    const repo = repoWith([jqlRow(0, 0, 'status = Done')], 'from_jira');
+    const { results } = await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 4));
+    assert.deepStrictEqual(results, [{ cell: 'A1', ok: true, count: 4 }]);
 });
 
 test('refreshProjectSheet only refreshes this project\'s sheets', async () => {

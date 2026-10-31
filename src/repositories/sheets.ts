@@ -2,7 +2,8 @@ import { sql, type UpdateQueryResponse } from "@forge/sql";
 import { parseSheetConfig, type SheetRow } from "../services/sheet";
 
 const SHEET_COLUMNS = `id, project_id AS projectId, name,
-  sheet_type AS type, sheet_order AS \`order\`, config_json AS configJson`;
+  sheet_type AS type, sheet_order AS \`order\`, config_json AS configJson,
+  last_synced_at AS lastSyncedAt, jira_changed_at AS jiraChangedAt`;
 
 type StoredSheetRow = Omit<SheetRow, "config"> & { configJson: string | null };
 
@@ -159,10 +160,16 @@ export const touchSheet = async (sheetId: string): Promise<void> => {
 };
 
 /** Rename only metadata. The unique index arbitrates competing writes. */
-export const updateSheetName = async (projectId: string, sheetId: string, name: string): Promise<boolean> => {
+export const updateSheetName = async (
+  projectId: string,
+  sheetId: string,
+  name: string,
+): Promise<boolean> => {
   try {
-    await sql.prepare("UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?")
-      .bindParams(name, sheetId, projectId).execute();
+    await sql
+      .prepare("UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?")
+      .bindParams(name, sheetId, projectId)
+      .execute();
     return true;
   } catch (error) {
     if (isSheetConflict(error, "name")) return false;
@@ -171,12 +178,31 @@ export const updateSheetName = async (projectId: string, sheetId: string, name: 
 };
 
 /** No transaction/cascade: keep the parent until every child cleanup succeeds. */
-export const removeSheetData = async (projectId: string, sheetId: string): Promise<void> => {
+export const removeSheetData = async (
+  projectId: string,
+  sheetId: string,
+): Promise<void> => {
+  // Fence an in-flight capacity writer before cleaning children. A retry can
+  // repeat this marker even when an earlier cleanup stopped part-way through.
+  await sql
+    .prepare(
+      `UPDATE sheets SET capacity_token = 'deleting',
+       capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 5 MINUTE)
+       WHERE id = ? AND project_id = ? AND sheet_type = 'sprint_capacity'`,
+    )
+    .bindParams(sheetId, projectId)
+    .execute();
   for (const table of ["jira_row_inputs", "jira_rows", "sheet_user_state", "cells"]) {
-    await sql.prepare(`DELETE FROM ${table} WHERE sheet_id = ? AND EXISTS
-      (SELECT 1 FROM sheets WHERE id = ? AND project_id = ?)`)
-      .bindParams(sheetId, sheetId, projectId).execute();
+    await sql
+      .prepare(
+        `DELETE FROM ${table} WHERE sheet_id = ? AND EXISTS
+         (SELECT 1 FROM sheets WHERE id = ? AND project_id = ?)`,
+      )
+      .bindParams(sheetId, sheetId, projectId)
+      .execute();
   }
-  await sql.prepare("DELETE FROM sheets WHERE id = ? AND project_id = ?")
-    .bindParams(sheetId, projectId).execute();
+  await sql
+    .prepare("DELETE FROM sheets WHERE id = ? AND project_id = ?")
+    .bindParams(sheetId, projectId)
+    .execute();
 };

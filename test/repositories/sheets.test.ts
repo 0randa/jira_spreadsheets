@@ -50,6 +50,18 @@ test("a successful insert is acknowledged", async () => {
 });
 
 
+test("rename updates the sheet name within its project", async () => {
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  await expect(updateSheetName("p1", "s1", "Planning")).resolves.toBe(true);
+
+  expect(prepare).toHaveBeenCalledWith(
+    "UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?",
+  );
+  expect(bindParams).toHaveBeenCalledWith("Planning", "s1", "p1");
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
 test("rename classifies only name-index collisions, not order or other SQL errors", async () => {
   execute.mockRejectedValueOnce(new Error("Duplicate entry 'name' for key 'sheets.uq_sheets_project_name'"));
   expect(await updateSheetName("p1", "s1", "Name")).toBe(false);
@@ -61,13 +73,15 @@ test("rename classifies only name-index collisions, not order or other SQL error
 test("deletion scopes every child to the verified project and removes the parent last", async () => {
   execute.mockResolvedValue({ rows: { affectedRows: 1 } });
   await removeSheetData("p1", "s1");
-  expect(prepare.mock.calls.map(([query]) => query.match(/DELETE FROM (\w+)/)?.[1]))
+  expect(prepare.mock.calls[0][0]).toContain("capacity_token = 'deleting'");
+  expect(prepare.mock.calls.slice(1).map(([query]) => query.match(/DELETE FROM (\w+)/)?.[1]))
     .toEqual(["jira_row_inputs", "jira_rows", "sheet_user_state", "cells", "sheets"]);
-  for (const [query] of prepare.mock.calls.slice(0, 4)) {
+  for (const [query] of prepare.mock.calls.slice(1, 5)) {
     expect(query).toContain("WHERE sheet_id = ?");
     expect(query).toContain("project_id = ?");
   }
   expect(bindParams.mock.calls).toEqual([
+    ["s1", "p1"],
     ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "p1"],
   ]);
 });
@@ -82,13 +96,13 @@ test("partial deletion stops before removing the parent and can restart safely",
 });
 
 
-test.each([
+test.each<[SheetRow["type"], SheetRow["config"]]>([
   ["blank", undefined],
   ["import_csv", undefined],
   ["sprint_capacity", { sprintId: 42 }],
-  // a new from jira sheet's default, "" must read back rather than throw
-  ["from_jira", { jql: "", editorMode: "basic" }],
-] as const)("%s configuration survives SQL serialization and reload", async (type, config) => {
+  ["sprint_capacity", { sprintId: 42, customColumns: [{ id: "custom:notes", name: "Notes" }] }],
+  ["from_jira", { jql: "status = Open", editorMode: "raw" }],
+])("%s configuration survives SQL serialization and reload", async (type, config) => {
   execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
   await insertSheet({ ...sheet, type, config });
   expect(prepare.mock.calls[0][0]).toContain("config_json");

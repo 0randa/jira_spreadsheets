@@ -415,6 +415,7 @@
     - Creation accepts only `type: "blank"`.
     - Store manual values and JQL definitions through the shared cell model.
     - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
+    - `deleteColumns` deletes a column range, moves later cells left with their formatting and rewrites formula references (`#REF!` for deleted ones). The frontend doesn't call it yet.
   - Justification:
     - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
     - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.
@@ -482,8 +483,8 @@
 - Backend:
   - Status: ❌ Not implemented.
     - No sprint-specific toolbar or data-update workflow.
-  - How:
-  - Justification:
+  - How: Sprint listing, row refresh, Available Hours and custom-column resolvers now exist; the toolbar still needs frontend wiring.
+  - Justification: Backend calls are ready, but the toolbar is not a backend-rendered surface.
 
 #### 2.4.2 Sprint Capacity Planning worksheet
 
@@ -505,10 +506,11 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No planning creation workflow; creation currently accepts only Blank Grid.
-  - How:
-  - Justification:
+  - Status: ❌ Partly implemented.
+    - Creation/config, paginated sprint selection and issue retrieval, allocation aggregation, row persistence/loading, manual inputs, refresh reconciliation and manual custom columns are implemented and covered by local tests.
+    - Custom formulas remain pending D5. Unattended sync remains feature #6. Hosted Jira/SQL verification is outstanding.
+  - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing createSheet/getSheet/refreshSheet calls dispatch to the template path. `createSheet` fetches the sprint from Jira before inserting the sheet, so a Jira error creates no sheet; if storing the rows fails afterwards, the empty sheet stays and Refresh fills it. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Frontend integration and derived capacity calculations remain frontend work; this branch changes the backend only.
+  - Justification: Manual custom values are supported while formula semantics remain unresolved; incomplete estimates are flagged and never presented as confirmed zero-work capacity.
 
 ### 2.5 Import CSV
 
@@ -525,10 +527,10 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - Import creation/persistence is not implemented; target behaviour reuses shared saving and cell-level Jira-query operations.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (shared cell backend).
+    - Imported sheets use existing saving and cell-level Jira-query operations; frontend toolbar integration remains separate.
+  - How: Import persistence is now implemented through `importCsv`; frontend toolbar integration remains separate.
+  - Justification: The imported sheet uses the ordinary cell model and the existing Blank Grid editing/query path.
 
 #### 2.5.2 Imported worksheet
 
@@ -548,10 +550,11 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No Import CSV creation workflow exists; current creation accepts only Blank Grid.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (local tests; hosted Forge verification pending).
+    - `importCsv` accepts frontend-parsed CSV cells, validates before writing, persists values/scalar types/formulas/supported formatting, and publishes a new independent `import_csv` sheet only after all batches complete.
+    - Failed imports clean staged data; cleanup failures return an explicit error. CSV parsing and the chooser are not changed by this backend-only work.
+  - How: `services/importCsv.ts`, `resolvers/importCsv.ts`, `repositories/importCsv.ts`, and bulk insertion in `repositories/cells.ts`; API types in `shared/api.ts` and `openapi.yaml`.
+  - Justification: Existing cell validation, name allocation and editing paths are reused. Numeric meaning is stored in the existing `value_type` column, while identifiers such as `00123` remain text. No JQL or Jira sync metadata is introduced during import.
 
 ## 3. Worksheet tabs
 
