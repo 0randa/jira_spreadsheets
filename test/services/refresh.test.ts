@@ -1,7 +1,7 @@
 import { test, assert, expect } from 'vitest';
 import type { Request } from '@forge/resolver';
 
-import { refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
+import { projectsForEvent, refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
 import { readSheetId } from '../../src/utils/payload';
 import type { CellRow, SheetRepo, SheetRow } from '../../src/services/sheet';
 import { capacityFixture } from '../helpers/capacity';
@@ -348,4 +348,30 @@ test('refreshProject passes when only a cell fails', async () => {
     await refreshProject('10000', project, fakeJira(async () => {
         throw new Error('bad jql');
     }), { repo: project, searchIssues: async () => [] });
+});
+
+test('projectsForEvent reads the project from issue and worklog events', async () => {
+    const noSprints = async () => { throw new Error('should not look up sprints'); };
+
+    assert.deepStrictEqual(await projectsForEvent({ issue: { fields: { project: { id: '10000' } } } }, noSprints), ['10000']);
+    assert.deepStrictEqual(await projectsForEvent({ worklog: { projectId: '10001' } }, noSprints), ['10001']);
+});
+
+test('projectsForEvent looks up sprint events by sprint id', async () => {
+    const asked: number[] = [];
+    const projects = await projectsForEvent({ sprint: { id: '42' } }, async (sprintId) => {
+        asked.push(sprintId);
+        return ['10000', '10002'];
+    });
+
+    assert.deepStrictEqual(asked, [42]);
+    assert.deepStrictEqual(projects, ['10000', '10002']);
+});
+
+test('projectsForEvent ignores events without a project or a valid sprint', async () => {
+    const noSprints = async () => { throw new Error('should not look up sprints'); };
+
+    assert.deepStrictEqual(await projectsForEvent({}, noSprints), []);
+    assert.deepStrictEqual(await projectsForEvent({ sprint: { id: 'abc' } }, noSprints), []);
+    assert.deepStrictEqual(await projectsForEvent({ issue: { fields: {} } }, noSprints), []);
 });

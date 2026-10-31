@@ -85,7 +85,9 @@ Everything else remains ordinary TypeScript. Resolvers pass real repository/clie
 | `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Validate payloads, read trusted context, call services |
 | `services/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Application logic and orchestration |
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL access and migrations |
-| `clients/` | `jira.ts`, `jiraResponse.ts` | Jira REST access and Jira-response handling |
+| `clients/` | `jira.ts`, `jiraResponse.ts`, `queue.ts` | Jira REST access, Jira-response handling, and the Forge async queue (`@forge/events`) |
+| `triggers/` | `jiraEvents.ts` | Forge trigger for Jira events; queues project refreshes. Own manifest function, not `index.ts` |
+| `consumers/` | `projectRefresh.ts` | Forge queue consumer; refreshes a project as the app. Own manifest function |
 | `utils/` | `context.ts`, `payload.ts` | Shared trusted-context and payload helpers |
 | `shared/api.ts` | | Shared request/reply types; types only |
 
@@ -759,20 +761,13 @@ Target backend/frontend pieces:
 | Frontend subscription | Receive invalidation and request authoritative state |
 | Manual Refresh resolver | Call the same reconciliation logic on demand |
 
-Illustrative trigger shape:
+What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 
-```yaml
-modules:
-  trigger:
-    - key: jira-issue-change-trigger
-      function: on-jira-issue-change
-      events:
-        - avi:jira:created:issue
-        - avi:jira:updated:issue
-        - avi:jira:deleted:issue
-```
-
-This example is illustrative. Keep the project's existing manifest modules and declare the required Jira/Forge scopes rather than replacing the manifest wholesale.
+- **Trigger** (`jira-changes` in `manifest.yml`, `src/triggers/jiraEvents.ts`): issue created/updated/deleted, worklog created/updated/deleted, and sprint updated/closed/deleted. `projectsForEvent` (`src/services/refresh.ts`) reads the project from issue and worklog events; sprint events use `findSprintSheetProjects`. Assigning an issue also sends `updated:issue`, so `assigned:issue` isn't needed.
+- **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
+- **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
+- Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
+- Not built yet: Realtime publishing, sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security
 

@@ -179,10 +179,17 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - Automatic closed-sheet synchronisation and per-user notification tracking are missing.
+  - Status: ❌ Partly implemented.
+    - Jira issue, worklog and sprint changes queue a refresh of the project's sheets about 10 seconds later, even with every sheet closed.
+    - Sprint Capacity rows are saved by that refresh. Blank Grid and Import CSV JQL results aren't saved until saved JQL results (#3) is merged.
+    - Per-user notification tracking is missing (#7). Not yet checked on a hosted Forge environment.
   - How:
+    - A Forge trigger reads the project from the event (sprint events look up the Sprint Capacity sheets for that sprint) and pushes it to the `project-refresh` queue with a 10-second delay, one run per project at a time.
+    - The queue consumer refreshes every sheet in the project through the same service as manual Refresh, asking Jira as the app.
+    - A failed sheet doesn't stop the others; the run then fails so the queue retries.
   - Justification:
+    - The trigger has no signed-in user, so it can't ask Jira as one (D2). The shared result already assumes everyone in a project can see the same issues.
+    - The delay gives Jira search time to catch up, and one run per project at a time stops overlapping runs saving out of order.
 
 ## 2. Worksheet space
 

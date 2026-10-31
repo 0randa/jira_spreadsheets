@@ -6,9 +6,32 @@ modules:
         function: resolver
       title: Spreadsheets
       layout: blank
+  # jira changes queue a project refresh, see backend-spec §7
+  trigger:
+    - key: jira-changes
+      function: jira-events
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:deleted:issue
+        - avi:jira:created:worklog
+        - avi:jira:updated:worklog
+        - avi:jira:deleted:worklog
+        - avi:jira-software:updated:sprint
+        - avi:jira-software:closed:sprint
+        - avi:jira-software:deleted:sprint
+  consumer:
+    - key: project-refresh-consumer
+      queue: project-refresh
+      function: project-refresh
   function:
     - key: resolver
       handler: index.handler
+    - key: jira-events
+      handler: triggers/jiraEvents.handler
+    - key: project-refresh
+      handler: consumers/projectRefresh.handler
+      timeoutSeconds: 300
   sql:
     - key: main
       engine: mysql

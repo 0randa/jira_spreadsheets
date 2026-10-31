@@ -200,3 +200,34 @@ export const refreshProject = async (
 
   if (errors.length > 0) throw errors[0];
 };
+
+// the parts of a jira event the trigger reads, the rest is ignored.
+// sprint ids come as strings in the event
+export type JiraEvent = {
+  issue?: { fields?: { project?: { id?: string } } };
+  worklog?: { projectId?: string };
+  sprint?: { id?: string | number };
+};
+
+/**
+ * Works out which projects a jira event should refresh.
+ * issue and worklog events say their project. sprint events don't,
+ * so those look up which projects have a capacity sheet for the sprint
+ *
+ * @param event the event forge passed to the trigger
+ * @param findSprintProjects finds the projects with a sheet for a sprint
+ * @returns the project ids to refresh, empty for any other event
+ */
+export const projectsForEvent = async (
+  event: JiraEvent,
+  findSprintProjects: (sprintId: number) => Promise<string[]>,
+): Promise<string[]> => {
+  const projectId = event.issue?.fields?.project?.id ?? event.worklog?.projectId;
+  if (projectId) return [projectId];
+
+  const sprintId = Number(event.sprint?.id);
+  if (Number.isInteger(sprintId) && sprintId > 0) {
+    return findSprintProjects(sprintId);
+  }
+  return [];
+};

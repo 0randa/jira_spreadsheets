@@ -1,0 +1,48 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import type { AsyncEvent } from "@forge/events";
+
+const { refreshProject } = vi.hoisted(() => ({ refreshProject: vi.fn() }));
+vi.mock("../../src/services/refresh", () => ({ refreshProject }));
+vi.mock("../../src/repositories/migrations", () => ({
+  ensureMigrated: async () => {},
+}));
+vi.mock("../../src/repositories/cells", () => ({}));
+vi.mock("../../src/repositories/jiraRows", () => ({}));
+vi.mock("../../src/repositories/sheets", () => ({}));
+vi.mock("../../src/clients/jira", () => ({
+  appMetricJira: { as: "app" },
+  searchCapacityIssuesAsApp: "capacity-as-app",
+}));
+
+import { handler } from "../../src/consumers/projectRefresh";
+
+const event = (body: Record<string, unknown>) => ({ body }) as AsyncEvent;
+
+beforeEach(() => refreshProject.mockReset());
+
+test("refreshes the queued project with the app's jira calls", async () => {
+  await handler(event({ projectId: "10000" }));
+
+  expect(refreshProject).toHaveBeenCalledOnce();
+  const [projectId, , jira, capacity] = refreshProject.mock.calls[0];
+  expect(projectId).toBe("10000");
+  expect(jira).toEqual({ as: "app" });
+  expect(capacity.searchIssues).toBe("capacity-as-app");
+});
+
+test("a failed refresh throws so the queue retries", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  refreshProject.mockRejectedValueOnce(new Error("Sheet is busy. Please retry."));
+
+  await expect(handler(event({ projectId: "10000" }))).rejects.toThrow(
+    "Sheet is busy",
+  );
+  expect(console.error).toHaveBeenCalledWith(
+    "Refresh of project 10000 failed: Sheet is busy. Please retry.",
+  );
+});
+
+test("an event without a project id is dropped", async () => {
+  await handler(event({}));
+  expect(refreshProject).not.toHaveBeenCalled();
+});
