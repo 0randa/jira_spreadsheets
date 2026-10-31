@@ -22,7 +22,7 @@ import type {
   SprintCapacityConfig,
   FromJiraConfig,
 } from "../../shared/api";
-import type { CapacityReadRepo } from "./capacity";
+import type { JiraRow, CapacityReadRepo } from "./capacity";
 import { shiftFormulaRefs } from "./formulaRefs";
 import { isMetric } from "./query";
 import { parseCustomColumns } from "./capacityConfig";
@@ -546,7 +546,16 @@ export const parseSheetConfig = (
   if (editorMode !== undefined && editorMode !== "basic" && editorMode !== "raw") {
     throw new Error('Editor mode must be "basic" or "raw".');
   }
-  return { jql, editorMode: editorMode ?? "basic" };
+  if (jql.length > MAX_VALUE_LENGTH) {
+    throw new Error("JQL is too long.");
+  }
+  return {
+    jql,
+    editorMode: editorMode ?? "basic",
+    ...(config.customColumns === undefined ? {} : {
+      customColumns: parseCustomColumns(config.customColumns),
+    }),
+  };
 };
 
 /**
@@ -693,22 +702,22 @@ export const loadSheet = async (
   projectId: string,
   repo: SheetRepo,
   sheetId: string,
-  templates?: CapacityReadRepo,
+  templates?: CapacityReadRepo<JiraRow>,
 ): Promise<GetSheetResponse> => {
   const sheet = await findProjectSheet(projectId, sheetId, repo);
 
-  if (sheet.type === "sprint_capacity") {
+  if (sheet.type === "sprint_capacity" || sheet.type === "from_jira") {
     if (!templates) {
       throw new Error("Template row storage is required.");
     }
 
     const rows = await templates.listJiraRows(sheetId);
     const inputs = await templates.listRowInputs(sheetId);
-    const customColumns = sheet.config && "sprintId" in sheet.config
+    const customColumns = sheet.config
       ? sheet.config.customColumns ?? []
       : [];
     const allowedColumns = new Set([
-      "available_hours",
+      ...(sheet.type === "sprint_capacity" ? ["available_hours"] : []),
       ...customColumns.map(column => column.id),
     ]);
 
@@ -794,7 +803,7 @@ export const saveSheetCells = async (
   repo: SheetRepo,
 ): Promise<SaveCellsResponse> => {
   const sheet = await findProjectSheet(projectId, sheetId, repo);
-  if (sheet.type === "sprint_capacity") {
+  if (sheet.type === "sprint_capacity" || sheet.type === "from_jira") {
     throw new Error("Template sheets must be edited through row inputs.");
   }
 

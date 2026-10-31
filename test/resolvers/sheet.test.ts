@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 const {
   addSheet,
   addCapacitySheet,
+  addFromJiraSheet,
   deleteSheetColumns,
   deleteSheetRows,
   ensureMigrated,
@@ -12,6 +13,7 @@ const {
 } = vi.hoisted(() => ({
   addSheet: vi.fn(),
   addCapacitySheet: vi.fn(),
+  addFromJiraSheet: vi.fn(),
   deleteSheetColumns: vi.fn(),
   deleteSheetRows: vi.fn(),
   ensureMigrated: vi.fn(),
@@ -26,11 +28,12 @@ vi.mock("../../src/services/sheet", async importOriginal => ({
   deleteSheetRows,
 }));
 vi.mock("../../src/services/capacity", () => ({ addCapacitySheet }));
-vi.mock("../../src/clients/jira", () => ({ searchCapacityIssues }));
+vi.mock("../../src/clients/jira", () => ({ searchCapacityIssues, searchFromJiraIssues: vi.fn() }));
+vi.mock("../../src/services/fromJira", () => ({ addFromJiraSheet }));
 vi.mock("../../src/repositories/migrations", () => ({ ensureMigrated }));
 vi.mock("../../src/repositories/sheets", () => ({}));
 vi.mock("../../src/repositories/cells", () => ({}));
-vi.mock("../../src/repositories/jiraRows", () => ({}));
+vi.mock("../../src/repositories/jiraRows", () => ({ listJiraRows: vi.fn() }));
 
 import {
   createSheet,
@@ -97,6 +100,14 @@ test("deleting columns needs a sheetId", async () => {
   await expect(deleteColumns(request({ startCol: 2, count: 1 })))
     .rejects.toThrow("sheetId is required.");
   expect(deleteSheetColumns).not.toHaveBeenCalled();
+});
+
+test("From Jira creation uses the issue-row workflow in the trusted project", async () => {
+  const response = { sheet: { id: "s1", type: "from_jira", name: "Sheet 1", order: 0 } };
+  addFromJiraSheet.mockResolvedValueOnce(response);
+  expect(await createSheet(request({ type: "from_jira", projectId: "other" }))).toEqual(response);
+  expect(addFromJiraSheet).toHaveBeenCalledWith("10000", expect.any(Object), expect.any(Function));
+  expect(addSheet).not.toHaveBeenCalled();
 });
 
 test("saving widths forwards them with the trusted project", async () => {

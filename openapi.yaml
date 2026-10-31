@@ -90,12 +90,58 @@ paths:
         default:
           $ref: '#/components/responses/Failed'
 
+  /setFromJiraFilter:
+    post:
+      tags: [Sheet]
+      operationId: setFromJiraFilter
+      summary: Validate and replace a From Jira sheet's saved filter and rows
+      description: |
+        Project-scoped Jira search completes before data writes. A changed JQL
+        clears all custom row values, including overlapping issues; column
+        definitions remain. When values exist, confirmed must be true.
+        SQL reconciliation is retryable and non-atomic. Jira failures preserve
+        the saved filter, rows and inputs. The same JQL preserves custom values.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, jql, editorMode]
+              properties:
+                sheetId:
+                  type: string
+                jql:
+                  type: string
+                  maxLength: 32767
+                editorMode:
+                  type: string
+                  enum: [basic, raw]
+                confirmed:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Saved filter and reconciled row count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rowCount, changed]
+                properties:
+                  rowCount:
+                    type: integer
+                  changed:
+                    type: boolean
+        default:
+          $ref: '#/components/responses/Failed'
+
   /saveRowInputs:
     post:
       tags: [Sheet]
       operationId: saveRowInputs
       summary: Save only changed Available Hours or custom input values
-      description: Sprint Capacity only. Null clears a value. Formula and JQL kinds are unsupported.
+      description: Sprint Capacity and From Jira custom columns. Null clears a value. Formula and JQL kinds are unsupported.
       requestBody:
         required: true
         content:
@@ -273,7 +319,8 @@ paths:
         The backend picks the name, "Sheet N", where N keeps counting up
         per project and is never reused, even after a delete. Tab names are
         unique within a project. Jira-backed sheets require configuration, stored
-        in `sheets.config_json`. A `sprint_capacity` sheet fetches its sprint
+        in `sheets.config_json`. A `from_jira` sheet fetches visible project issues
+        before creation and fills its stored rows. A `sprint_capacity` sheet fetches its sprint
         from Jira before it is created and stores the assignee rows, so a Jira
         error (including a consent prompt) creates no sheet. Other types store
         metadata/settings only; CSV cell import is a separate workflow.
@@ -1227,6 +1274,43 @@ components:
           type: string
           enum: [basic, raw]
           default: basic
+        customColumns:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CustomColumn'
+
+    FromJiraRow:
+      type: object
+      required: [rowKey, jiraValues, inputs]
+      properties:
+        rowKey:
+          type: string
+          description: Immutable issue identity as issue:<Jira issue ID>.
+        jiraValues:
+          type: object
+          required: [issueId, key, summary, status, assignee, issueType, priority]
+          properties:
+            issueId:
+              type: string
+            key:
+              type: string
+            summary:
+              type: string
+            status:
+              type: string
+            assignee:
+              type: string
+              nullable: true
+            issueType:
+              type: string
+            priority:
+              type: string
+              nullable: true
+        inputs:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/RowInputValue'
 
     GetSheetResponse:
       type: object
@@ -1247,9 +1331,11 @@ components:
             $ref: "#/components/schemas/Cell"
         rows:
           type: array
-          description: Present for Sprint Capacity. Template sheets return cells as an empty array.
+          description: Present for Sprint Capacity and From Jira. Template sheets return cells as an empty array.
           items:
-            $ref: '#/components/schemas/SprintCapacityRow'
+            oneOf:
+              - $ref: '#/components/schemas/SprintCapacityRow'
+              - $ref: '#/components/schemas/FromJiraRow'
         lastSyncedAt:
           type: string
           nullable: true
@@ -1530,7 +1616,7 @@ components:
       properties:
         template:
           type: object
-          description: Present after a successful Sprint Capacity rebuild. Template failures reject the call.
+          description: Present after a successful Sprint Capacity or From Jira rebuild. Template failures reject the call.
           required: [rowCount, changed]
           properties:
             rowCount:

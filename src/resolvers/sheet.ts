@@ -10,11 +10,12 @@ import type {
   SaveCellsResponse,
   SaveSheetLayoutResponse,
 } from "../../shared/api";
-import { searchCapacityIssues } from "../clients/jira";
+import { searchCapacityIssues, searchFromJiraIssues } from "../clients/jira";
 import * as cells from "../repositories/cells";
 import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
+import { addFromJiraSheet, type IssueRow } from "../services/fromJira";
 import { addCapacitySheet } from "../services/capacity";
 import {
   renameProjectSheet,
@@ -92,6 +93,14 @@ export const createSheet = async (
       config,
       { ...repo, ...jiraRows },
       searchCapacityIssues,
+    );
+  }
+  if (type === "from_jira") {
+    // addSheet rejects a config for this type
+    return addFromJiraSheet(
+      projectId,
+      { ...repo, ...jiraRows, listJiraRows: jiraRows.listJiraRows<IssueRow> },
+      searchFromJiraIssues,
     );
   }
   return addSheet(projectId, type, repo, config);

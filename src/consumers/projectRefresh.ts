@@ -4,11 +4,16 @@
  */
 
 import type { AsyncEvent } from "@forge/events";
-import { appMetricJira, searchCapacityIssuesAsApp } from "../clients/jira";
+import {
+  appMetricJira,
+  searchCapacityIssuesAsApp,
+  searchFromJiraIssuesAsApp,
+} from "../clients/jira";
 import * as cells from "../repositories/cells";
 import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
+import type { IssueRow } from "../services/fromJira";
 import { refreshProject } from "../services/refresh";
 import type { SheetRepo } from "../services/sheet";
 
@@ -26,10 +31,23 @@ export const handler = async (event: AsyncEvent): Promise<void> => {
 
   await ensureMigrated();
   try {
-    await refreshProject(projectId, repo, appMetricJira, {
-      repo: { ...sheets, ...jiraRows },
-      searchIssues: searchCapacityIssuesAsApp,
-    });
+    await refreshProject(
+      projectId,
+      repo,
+      appMetricJira,
+      {
+        repo: { ...sheets, ...jiraRows },
+        searchIssues: searchCapacityIssuesAsApp,
+      },
+      {
+        repo: {
+          ...sheets,
+          ...jiraRows,
+          listJiraRows: jiraRows.listJiraRows<IssueRow>,
+        },
+        searchIssues: searchFromJiraIssuesAsApp,
+      },
+    );
   } catch (err) {
     // ids and the message only, never jira issue data
     const message = err instanceof Error ? err.message : String(err);

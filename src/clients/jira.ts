@@ -4,11 +4,12 @@ import {
   bodyFromResponse,
   countFromResponse,
   parseCapacityIssue,
+  parseFromJiraIssue,
   pageFromResponse,
   type IssuePage,
   type JiraSearchBody,
 } from "./jiraResponse";
-import type { SprintOption } from "../../shared/api";
+import type { FromJiraRow, SprintOption } from "../../shared/api";
 import type { CapacityIssue } from "../services/sprint";
 import { isObject } from "../utils/helper";
 export type JiraBoard = { id: number };
@@ -304,21 +305,29 @@ export const listBoardSprints = async (
   );
 };
 
+// without a cap a filter matching a huge project could page on until
+// forge's 25s limit kills the call with no message
+const MAX_TEMPLATE_ISSUES = 5000;
+
 /**
- * Gets every issue a capacity JQL matches.
- * only fetches assignee and original estimate
+ * Gets every issue a template JQL matches, one per id.
  * fails on a repeated page token instead of returning part of the list
  *
- * @param jql the project-scoped sprint JQL
+ * @param jql the project-scoped JQL
+ * @param fields the issue fields to fetch
+ * @param parse checks one raw issue and returns it with its id
  * @param caller who to ask jira as, "app" only for the trigger
- * @returns the issues, one per id
- * @throws if Jira fails or paging doesn't move forward
+ * @returns the parsed issues, deduplicated by id
+ * @throws if Jira fails, paging doesn't move forward,
+ * or there are more than MAX_TEMPLATE_ISSUES issues
  */
-export const searchCapacityIssues = async (
+const searchIssues = async <T extends { id: string }>(
   jql: string,
+  fields: string[],
+  parse: (raw: unknown) => T,
   caller: JiraCaller = "user",
-): Promise<CapacityIssue[]> => {
-  const issues = new Map<string, CapacityIssue>();
+): Promise<T[]> => {
+  const issues = new Map<string, T>();
   const tokens = new Set<string>();
   let nextPageToken: string | undefined;
 
@@ -327,7 +336,7 @@ export const searchCapacityIssues = async (
       route`/rest/api/3/search/jql`,
       {
         jql,
-        fields: ["assignee", "timeoriginalestimate"],
+        fields,
         maxResults: 100,
         ...(nextPageToken === undefined ? {} : { nextPageToken }),
       },
@@ -342,11 +351,17 @@ export const searchCapacityIssues = async (
     }
 
     for (const raw of page.issues) {
-      const issue = parseCapacityIssue(raw);
+      const issue = parse(raw);
       issues.set(issue.id, issue);
     }
     if (page.isLast) {
       return [...issues.values()];
+    }
+    if (issues.size >= MAX_TEMPLATE_ISSUES) {
+      throw new Error(
+        `The filter matches more than ${MAX_TEMPLATE_ISSUES} issues. ` +
+          "Narrow it down and try again.",
+      );
     }
 
     const token = page.nextPageToken;
@@ -358,6 +373,52 @@ export const searchCapacityIssues = async (
   }
 };
 
+/**
+ * Gets every issue a capacity JQL matches.
+ * only fetches assignee and original estimate
+ *
+ * @param jql the project-scoped sprint JQL
+ * @param caller who to ask jira as, "app" only for the trigger
+ * @returns the issues, one per id
+ * @throws see searchIssues
+ */
+export const searchCapacityIssues = (
+  jql: string,
+  caller: JiraCaller = "user",
+): Promise<CapacityIssue[]> =>
+  searchIssues(
+    jql,
+    ["assignee", "timeoriginalestimate"],
+    parseCapacityIssue,
+    caller,
+  );
+
 // the capacity search as the app, for the #6 trigger only (D2)
 export const searchCapacityIssuesAsApp = (jql: string) =>
   searchCapacityIssues(jql, "app");
+
+/**
+ * Gets every issue a From Jira filter matches.
+ * every page succeeds before the caller writes anything
+ *
+ * @param jql the project-scoped sheet filter
+ * @param caller who to ask jira as, "app" only for the trigger
+ * @returns the display values, one per issue
+ * @throws see searchIssues
+ */
+export const searchFromJiraIssues = async (
+  jql: string,
+  caller: JiraCaller = "user",
+): Promise<FromJiraRow["jiraValues"][]> => {
+  const issues = await searchIssues(
+    jql,
+    ["summary", "status", "assignee", "issuetype", "priority"],
+    parseFromJiraIssue,
+    caller,
+  );
+  return issues.map(({ id: _id, ...values }) => values);
+};
+
+// the From Jira search as the app, for the #6 trigger only (D2)
+export const searchFromJiraIssuesAsApp = (jql: string) =>
+  searchFromJiraIssues(jql, "app");

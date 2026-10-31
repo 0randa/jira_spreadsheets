@@ -234,7 +234,7 @@ export const removeSheetData = async (
     .prepare(
       `UPDATE sheets SET capacity_token = 'deleting',
        capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 5 MINUTE)
-       WHERE id = ? AND project_id = ? AND sheet_type = 'sprint_capacity'`,
+       WHERE id = ? AND project_id = ? AND sheet_type IN ('sprint_capacity', 'from_jira')`,
     )
     .bindParams(sheetId, projectId)
     .execute();

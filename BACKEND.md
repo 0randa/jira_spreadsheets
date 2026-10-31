@@ -114,7 +114,10 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
-| `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells for one worksheet |
+| `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells or rebuild Jira-backed template rows |
+| `setFromJiraFilter` | `{ sheetId, jql, editorMode, confirmed? }` | Validate and save a From Jira filter, reconciling rows and clearing custom values on deliberate replacement |
+| `saveRowInputs` | `{ sheetId, inputs }` | Save template custom values; Sprint Capacity also accepts Available Hours |
+| `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | `{ sheetId, name?, columnKey? }` | Manage stable custom column definitions and values on either Jira-backed template |
 
 If an `invoke` fails, its promise rejects. Forge may wrap error messages, so callers should not depend on exact wrapper text.
 
@@ -129,7 +132,7 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 - Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer). From Jira omits `config`; the backend saves `{ jql: "", editorMode: "basic" }`, where `""` means the whole project (Schema §Q.2).
 - Settings are validated before sheet number allocation, serialized to `sheets.config_json`, and decoded on repository reads. `getSheet` returns optional top-level `config`; tab summaries stay unchanged. Invalid stored JSON/settings fail explicitly; SQL NULL remains readable for existing sheets.
 - `config_json` also holds `columnWidths` on any sheet type. `saveSheetLayout` merges them in with one `JSON_MERGE_PATCH` statement, so settings and other columns are kept; `getSheet` always returns `columnWidths` (`{}` when none). `deleteColumns` shifts saved widths left with the cells.
-- Creation stores metadata/settings only. Sprint listing, Jira row generation and CSV import processing remain separate features. From Jira JQL validation here checks shape, not Jira syntax or project scoping.
+- Jira-backed creation fetches its Jira result before allocating a worksheet, then fills stored rows. From Jira starts on all visible project issues; Sprint Capacity uses the selected sprint. A SQL failure after insertion leaves a sheet that Refresh can reconcile. CSV import processing remains separate.
 - `runQuery({ metric, jql })` is a selected-cell aggregate operation used by Blank Grid. `metric` is `count`, `storyPoints` or `timeSpent`.
 
 **Typed in `shared/api.ts` but not implemented yet** (see `docs/design/backend-spec.md`; `TODO(#n)` comments in `src/` mark where each lands):
@@ -154,8 +157,8 @@ When these operations are implemented, add their exact request/reply types to `s
 | `projects` | ✅ Used | One row per Jira project; includes `next_sheet_number` |
 | `sheets` | ✅ Used | Worksheet metadata, order, type/config and sync metadata |
 | `cells` | ✅ Used | Sparse editable cells, JQL definitions/results and formatting fields |
-| `jira_rows` | ❌ Planned | Jira-controlled rows for From Jira and Sprint Capacity |
-| `jira_row_inputs` | ❌ Planned | User-entered values associated with stable Jira rows |
+| `jira_rows` | ✅ Used | Jira-controlled rows for From Jira and Sprint Capacity |
+| `jira_row_inputs` | ✅ Used | User-entered values associated with stable Jira rows |
 | `sheet_user_state` | ❌ Planned | Per-user last-seen state for returning-user notifications |
 
 **Import type decision:** new runtime code should use `sheet_type = 'import_csv'`. Older schema/design comments that say `import_excel` are stale design terminology and must not be used to imply XLSX support. `sheet_type` is stored as text rather than a SQL enum, so accepting `import_csv` is primarily a shared-contract/validation change; add a migration only if a deployed constraint or existing persisted value actually requires one.
@@ -488,7 +491,7 @@ These are architectural directions, not a statement that the milestone is alread
 
 From Jira uses one saved sheet-level Basic/raw JQL filter and a Jira-backed row model. It is not a collection of selected-cell aggregate queries.
 
-Target backend rules:
+Implemented backend rules:
 - Persist the saved sheet-level filter/config separately from row data.
 - Validate and execute a proposed project-scoped filter **before** destructive replacement writes.
 - Jira-owned fields are stored in `jira_rows`; user-created editable columns are stored separately in `jira_row_inputs`.
@@ -503,8 +506,11 @@ Target backend rules:
   - invalid JQL/API failure keeps the old saved filter, rows and custom inputs;
   - on valid confirmed replacement, rebuild the Jira result set and clear **all existing custom row input values**, including overlapping issues;
   - preserve custom column definitions in `sheets.config_json`.
-- Because replacement is multi-step, use retryable/idempotent reconciliation and do not claim transaction-style rollback.
-- Background work must re-check that the saved filter still matches the filter used to produce the result before applying row changes.
+- `searchFromJiraIssues` fetches every enhanced-search page as the viewing user before any destructive write, sharing one pager with Sprint Capacity. A filter matching more than 5000 issues is rejected with a message asking the user to narrow it. `ORDER BY` remains outside the project-scoped filter parentheses.
+- `getSheet` returns `rows` with read-only `jiraValues` (issue ID/key, summary, status, assignee, issue type and priority) and editable `inputs`; `cells` is empty. `saveCells` rejects template writes.
+- Both template types reuse the existing `capacity_token`, expiry and pending fields; no new migration is required. The lease serializes refresh, filter replacement, custom column mutations and row-input saves, and fences expired writers. The filter is reloaded after acquiring the lease and held through search and reconciliation.
+- Replacement marks the sheet pending, clears all custom inputs in one statement, reconciles rows through the shared `writeJiraRows`, then saves the new filter and completes sync metadata. These SQL steps are non-atomic: a SQL failure may leave partial changes; retry replacement or Refresh to reconcile. Jira validation/API failures happen before these writes.
+- Normal refresh upserts Jira values/order without touching continuing custom inputs. Custom definitions live in `config_json.customColumns` and survive refresh and filter replacement.
 
 The confirmation wording and user-visible behaviour belong in `WORKBOOK_BEHAVIOUR.md`.
 

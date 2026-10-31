@@ -182,7 +182,30 @@ export type CustomColumnsResponse = {
 export type FromJiraConfig = {
   jql: string;
   editorMode?: EditorMode;
+  customColumns?: CustomColumn[];
 };
+
+export type FromJiraRow = {
+  rowKey: string;
+  jiraValues: {
+    issueId: string;
+    key: string;
+    summary: string;
+    status: string;
+    assignee: string | null;
+    issueType: string;
+    priority: string | null;
+  };
+  inputs: Record<string, RowInputValue>;
+};
+
+export type SetFromJiraFilterRequest = {
+  sheetId: string;
+  jql: string;
+  editorMode: EditorMode;
+  confirmed?: boolean;
+};
+export type SetFromJiraFilterResponse = { rowCount: number; changed: boolean };
 
 // one tab in the footer, order is its position (0 = first)
 export type SheetSummary = {
@@ -251,7 +274,7 @@ export type GetSheetResponse = {
   config?: SprintCapacityConfig | FromJiraConfig;
   columnWidths: ColumnWidths; // {} when none are saved
   cells: Cell[];
-  rows?: SprintCapacityRow[];
+  rows?: (SprintCapacityRow | FromJiraRow)[];
   lastSyncedAt?: string | null;
   jiraChangedAt?: string | null;
 };

@@ -7,11 +7,12 @@ vi.mock("../../src/repositories/migrations", () => ({
   ensureMigrated: async () => {},
 }));
 vi.mock("../../src/repositories/cells", () => ({}));
-vi.mock("../../src/repositories/jiraRows", () => ({}));
+vi.mock("../../src/repositories/jiraRows", () => ({ listJiraRows: vi.fn() }));
 vi.mock("../../src/repositories/sheets", () => ({}));
 vi.mock("../../src/clients/jira", () => ({
   appMetricJira: { as: "app" },
   searchCapacityIssuesAsApp: "capacity-as-app",
+  searchFromJiraIssuesAsApp: "from-jira-as-app",
 }));
 
 import { handler } from "../../src/consumers/projectRefresh";
@@ -24,10 +25,12 @@ test("refreshes the queued project with the app's jira calls", async () => {
   await handler(event({ projectId: "10000" }));
 
   expect(refreshProject).toHaveBeenCalledOnce();
-  const [projectId, , jira, capacity] = refreshProject.mock.calls[0];
+  const [projectId, , jira, capacity, fromJira] =
+    refreshProject.mock.calls[0];
   expect(projectId).toBe("10000");
   expect(jira).toEqual({ as: "app" });
   expect(capacity.searchIssues).toBe("capacity-as-app");
+  expect(fromJira.searchIssues).toBe("from-jira-as-app");
 });
 
 test("a failed refresh throws so the queue retries", async () => {
