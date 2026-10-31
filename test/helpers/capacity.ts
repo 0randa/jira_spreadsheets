@@ -54,6 +54,7 @@ export const capacityFixture = () => {
     saveResults: async () => {
       throw new Error("Template must not save results");
     },
+    saveColumnWidths: async () => {},
     acquireCapacityLease: async (lease) => {
       if (token) {
         return false;

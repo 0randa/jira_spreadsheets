@@ -8,6 +8,7 @@ import type {
   GetSheetResponse,
   ListSheetsResponse,
   SaveCellsResponse,
+  SaveSheetLayoutResponse,
 } from "../../shared/api";
 import { searchCapacityIssues } from "../clients/jira";
 import * as cells from "../repositories/cells";
@@ -26,6 +27,7 @@ import {
   listProjectSheets,
   loadSheet,
   saveSheetCells,
+  saveSheetLayout as saveProjectSheetLayout,
   type SheetRepo,
 } from "../services/sheet";
 import { getProjectContext } from "../utils/context";
@@ -158,6 +160,29 @@ export const deleteColumns = async (
     { startCol, count },
     repo,
   );
+};
+
+/**
+ * Saves the column widths the user dragged.
+ * frontend calls: invoke("saveSheetLayout", { sheetId, columnWidths })
+ * only send the changed columns, null puts one back to the default
+ *
+ * @param req the request forge passes in
+ * @returns { columnWidths } every saved width on the sheet
+ * @throws if sheetId or columnWidths is missing, a width is bad or the sheet isn't this project's
+ */
+export const saveSheetLayout = async (
+  req: Request,
+): Promise<SaveSheetLayoutResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { columnWidths } = req.payload as Record<string, unknown>;
+  if (columnWidths === undefined) {
+    throw new Error("saveSheetLayout requires columnWidths.");
+  }
+
+  const { projectId } = getProjectContext(req);
+  await ensureMigrated();
+  return saveProjectSheetLayout(projectId, sheetId, columnWidths, repo);
 };
 
 /**

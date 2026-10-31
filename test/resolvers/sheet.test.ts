@@ -7,6 +7,7 @@ const {
   deleteSheetColumns,
   deleteSheetRows,
   ensureMigrated,
+  saveSheetLayout,
   searchCapacityIssues,
 } = vi.hoisted(() => ({
   addSheet: vi.fn(),
@@ -14,12 +15,14 @@ const {
   deleteSheetColumns: vi.fn(),
   deleteSheetRows: vi.fn(),
   ensureMigrated: vi.fn(),
+  saveSheetLayout: vi.fn(),
   searchCapacityIssues: vi.fn(),
 }));
 vi.mock("../../src/services/sheet", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/services/sheet")>(),
   addSheet,
   deleteSheetColumns,
+  saveSheetLayout,
   deleteSheetRows,
 }));
 vi.mock("../../src/services/capacity", () => ({ addCapacitySheet }));
@@ -32,6 +35,7 @@ vi.mock("../../src/repositories/jiraRows", () => ({}));
 import {
   createSheet,
   deleteColumns,
+  saveSheetLayout as saveLayout,
   deleteRows,
 } from "../../src/resolvers/sheet";
 
@@ -93,6 +97,26 @@ test("deleting columns needs a sheetId", async () => {
   await expect(deleteColumns(request({ startCol: 2, count: 1 })))
     .rejects.toThrow("sheetId is required.");
   expect(deleteSheetColumns).not.toHaveBeenCalled();
+});
+
+test("saving widths forwards them with the trusted project", async () => {
+  saveSheetLayout.mockResolvedValueOnce({ columnWidths: { "2": 240 } });
+
+  expect(await saveLayout(request({
+    sheetId: "s1", columnWidths: { "2": 240 }, projectId: "other",
+  }))).toEqual({ columnWidths: { "2": 240 } });
+  expect(ensureMigrated).toHaveBeenCalledOnce();
+  expect(saveSheetLayout).toHaveBeenCalledWith(
+    "10000", "s1", { "2": 240 }, expect.any(Object),
+  );
+});
+
+test("saving widths needs a sheetId and columnWidths", async () => {
+  await expect(saveLayout(request({ columnWidths: { "2": 240 } })))
+    .rejects.toThrow("sheetId is required.");
+  await expect(saveLayout(request({ sheetId: "s1" })))
+    .rejects.toThrow("saveSheetLayout requires columnWidths.");
+  expect(saveSheetLayout).not.toHaveBeenCalled();
 });
 
 test("deleting rows forwards the range with the trusted context", async () => {

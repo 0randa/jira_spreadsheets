@@ -91,7 +91,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
 }))
 
 let renderer: ReactTestRenderer | undefined
-const emptySheet: GetSheetResponse = { sheet: { id: 'saved-sheet', name: 'Delivery summary', type: 'blank', order: 0 }, cells: [] }
+const emptySheet: GetSheetResponse = { sheet: { id: 'saved-sheet', name: 'Delivery summary', type: 'blank', order: 0 }, columnWidths: {}, cells: [] }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -250,7 +250,7 @@ test('empty startup shows cards without Back or tabs; creation activates the per
 test('switching commits the editor, mounts one grid, and returning reuses the retained values', async () => {
   const second = { id: 's2', name: 'Second', type: 'blank' as const, order: 1 }
   vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet, second] })
-  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: id === second.id ? second : emptySheet.sheet, cells: [] }))
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: id === second.id ? second : emptySheet.sheet, columnWidths: {}, cells: [] }))
   const root = await openWorkbook()
   act(() => root.findByProps({ 'data-testid': 'mock-grid' }).props.onChange([[0, 0, '', 'first']], 'edit'))
   await act(async () => { button('Second').props.onClick() })
