@@ -72,6 +72,8 @@ export type CellRow = {
   hAlign: HAlign | null;
   fontFamily: string | null;
   borders: CellBorders | null;
+  cachedResult: string | null;
+  syncedAt: string | null;
   updatedBy: string | null;
   updatedAt: string;
   valueType?: CellValueType | null;
@@ -82,9 +84,21 @@ export type CellWrite = {
   colIdx: number;
   kind: "manual" | "formula" | "jql";
   value: string;
+  // jql only, the result the frontend already got
+  result?: number;
 };
 
 export type CellPosition = { rowIdx: number; colIdx: number };
+
+// one refreshed jql result to save. value is the query text it ran,
+// so a query changed since then doesn't get the old result
+export type ResultSave = {
+  rowIdx: number;
+  colIdx: number;
+  value: string;
+  result: number;
+  changed: boolean;
+};
 
 export type SheetRepo = {
   findSheet: (sheetId: string) => Promise<SheetRow | null>;
@@ -117,6 +131,7 @@ export type SheetRepo = {
     startCol: number,
     count: number,
   ) => Promise<void>;
+  saveResults: (sheetId: string, saves: ResultSave[]) => Promise<void>;
 };
 
 const CREATE_RETRIES = 5;
@@ -169,6 +184,9 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
         ...base,
         kind: "jql",
         value: { ...query, editorMode: query.editorMode ?? "basic" },
+        // stored as text, e.g. "53"
+        result: row.cachedResult === null ? null : Number(row.cachedResult),
+        syncedAt: row.syncedAt,
       };
     }
     case "empty":
@@ -343,7 +361,10 @@ export const parseCellInput = (
     return { ok: false, error: "Cell must be an object." };
   }
 
-  const { rowIdx, colIdx, kind, value } = input as Record<string, unknown>;
+  const { rowIdx, colIdx, kind, value, result } = input as Record<
+    string,
+    unknown
+  >;
 
   if (
     !Number.isInteger(rowIdx) ||
@@ -411,12 +432,18 @@ export const parseCellInput = (
       if (editorMode !== "basic" && editorMode !== "raw") {
         return { ok: false, error: 'Editor mode must be "basic" or "raw".' };
       }
+      // negative is fine, story points can be
+      if (result !== undefined && !Number.isFinite(result)) {
+        return { ok: false, error: "Jira result must be a number." };
+      }
       return {
         ok: true,
         cell: {
           ...position,
           kind,
           value: { jql: query.jql, metric: query.metric, editorMode },
+          // always set, so a later save without one doesn't keep an older one
+          result: result as number | undefined,
         },
       };
     }
@@ -727,6 +754,7 @@ export const saveSheetCells = async (
         colIdx,
         kind: "jql",
         value: JSON.stringify(cell.value),
+        result: cell.result,
       });
     }
   }

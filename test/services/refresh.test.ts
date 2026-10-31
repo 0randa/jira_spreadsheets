@@ -3,7 +3,7 @@ import type { Request } from '@forge/resolver';
 
 import { projectsForEvent, refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
 import { readSheetId } from '../../src/utils/payload';
-import type { CellRow, SheetRepo, SheetRow } from '../../src/services/sheet';
+import type { CellRow, ResultSave, SheetRepo, SheetRow } from '../../src/services/sheet';
 import { capacityFixture } from '../helpers/capacity';
 import type { Cell, Metric, SheetType } from '../../shared/api';
 import type { MetricJira } from '../../src/services/query';
@@ -85,10 +85,11 @@ test('refreshSheet resolver throws when there is no project in context', async (
     await expect(refreshSheet({ payload: {}, context: {} } as unknown as Request)).rejects.toThrow(/No Jira project in context/);
 });
 
-// a sheet whose saved rows are the ones given
+// a sheet whose saved rows are the ones given, recording saved results
 const repoWith = (
     rows: Partial<CellRow>[], type: SheetType = 'blank',
-): SheetRepo => ({
+): SheetRepo & { saves: ResultSave[] } => ({
+    saves: [],
     findSheet: async (sheetId) => (sheetId === 's1'
         ? { id: 's1', projectId: '10000', name: 'Sheet 1', type, order: 0 }
         : null),
@@ -102,13 +103,15 @@ const repoWith = (
     listCells: async () => rows.map((row) => ({
         rowIdx: 0, colIdx: 0, kind: 'manual', value: '', isBold: false, isItalic: false,
         fontSize: null, fontColor: null, isStrikethrough: false, fillColor: null,
-        hAlign: null, fontFamily: null, borders: null, updatedBy: null, updatedAt: '',
+        hAlign: null, fontFamily: null, borders: null, cachedResult: null,
+        syncedAt: null, updatedBy: null, updatedAt: '',
         ...row,
     })),
     upsertCells: async () => {},
     clearCells: async () => {},
     formatCells: async () => {},
     deleteColumns: async () => {},
+    async saveResults(_sheetId, saves) { this.saves.push(...saves); },
 });
 
 const jqlRow = (
@@ -145,9 +148,9 @@ test('toRefreshCells keeps only jql cells and names them A1-style', () => {
         updatedBy: null, updatedAt: '',
     };
     const cells: Cell[] = [
-        { ...base, rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } },
+        { ...base, rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' }, result: null, syncedAt: null },
         { ...base, rowIdx: 0, colIdx: 1, kind: 'manual', value: 'hello' },
-        { ...base, rowIdx: 4, colIdx: 2, kind: 'jql', value: { jql: 'priority = High', metric: 'count' } },
+        { ...base, rowIdx: 4, colIdx: 2, kind: 'jql', value: { jql: 'priority = High', metric: 'count' }, result: 3, syncedAt: '' },
     ];
 
     assert.deepStrictEqual(toRefreshCells(cells), [
@@ -299,6 +302,7 @@ const projectRepo = () => {
     const blank: SheetRow = { id: 's2', projectId: '10000', name: 'Sheet 2', type: 'blank', order: 1 };
     const imported: SheetRow = { ...blank, id: 's3', name: 'Import', type: 'import_csv', order: 2 };
     const listed: string[] = [];
+    const saved: string[] = [];
     const project: typeof repo = {
         ...repo,
         listSheets: async (projectId) => {
@@ -307,12 +311,13 @@ const projectRepo = () => {
         },
         findSheet: async (id) => (id === 's1' ? repo.findSheet(id) : [blank, imported].find((s) => s.id === id) ?? null),
         listCells: async (id) => repoWith([jqlRow(0, 0, `id = ${id}`)]).listCells(id),
+        saveResults: async (id) => { saved.push(id); },
     };
-    return { project, listed };
+    return { project, listed, saved };
 };
 
 test('refreshProject refreshes every sheet in the project, imported ones too', async () => {
-    const { project, listed } = projectRepo();
+    const { project, listed, saved } = projectRepo();
     const queries: string[] = [];
     let searches = 0;
 
@@ -326,6 +331,7 @@ test('refreshProject refreshes every sheet in the project, imported ones too', a
     assert.equal(queries.length, 2);
     assert.ok(queries[0].includes('id = s2'));
     assert.ok(queries[1].includes('id = s3'));
+    assert.deepStrictEqual(saved, ['s2', 's3']);
 });
 
 test('refreshProject tries every sheet, then fails with the first error', async () => {
@@ -374,4 +380,59 @@ test('projectsForEvent ignores events without a project or a valid sprint', asyn
     assert.deepStrictEqual(await projectsForEvent({}, noSprints), []);
     assert.deepStrictEqual(await projectsForEvent({ sprint: { id: 'abc' } }, noSprints), []);
     assert.deepStrictEqual(await projectsForEvent({ issue: { fields: {} } }, noSprints), []);
+});
+
+test('refresh saves the ok results with the query text they ran', async () => {
+    const repo = repoWith([jqlRow(0, 0, 'status = Done'), jqlRow(1, 0, 'bad')]);
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async jql => {
+        if (jql.includes('bad')) throw new Error('Bad JQL');
+        return 7;
+    }));
+
+    // the failed A2 isn't saved, so it keeps whatever it had
+    expect(repo.saves).toEqual([{
+        rowIdx: 0, colIdx: 0, value: JSON.stringify({ jql: 'status = Done', metric: 'count' }),
+        result: 7, changed: true,
+    }]);
+});
+
+test('a result only counts as changed when the number is new', async () => {
+    const repo = repoWith([
+        { ...jqlRow(0, 0, 'status = Done'), cachedResult: '7' },
+        { ...jqlRow(1, 0, 'status = Done'), cachedResult: '5' },
+    ]);
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 7));
+
+    expect(repo.saves.map(save => save.changed)).toEqual([false, true]);
+});
+
+test('a rethrown error saves nothing', async () => {
+    const consent = new Error('Authentication Required');
+    const repo = repoWith([jqlRow(0, 0, 'status = Done'), jqlRow(1, 0, 'status != Done')]);
+
+    await expect(refreshProjectSheet('10000', 's1', repo, fakeJira(async jql => {
+        if (jql.includes('!=')) throw consent;
+        return 1;
+    }), err => err === consent)).rejects.toBe(consent);
+    expect(repo.saves).toEqual([]);
+});
+
+test('a failed save fails the refresh', async () => {
+    const repo = repoWith([jqlRow(0, 0, 'status = Done')]);
+    repo.saveResults = async () => { throw new Error('Database down'); };
+
+    await expect(
+        refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 1)),
+    ).rejects.toThrow('Database down');
+});
+
+test('a sheet with no jql cells saves nothing', async () => {
+    const repo = repoWith([{ rowIdx: 0, colIdx: 0, kind: 'manual', value: '42' }]);
+    let called = false;
+    repo.saveResults = async () => { called = true; };
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 1));
+    assert.equal(called, false);
 });

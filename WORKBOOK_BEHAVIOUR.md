@@ -124,6 +124,7 @@
 - Behaviour:
   - Refresh the selected worksheet's Jira data while preserving unsaved manual edits.
   - Late results must not overwrite another worksheet or newer input.
+  - Each JQL cell keeps one saved result shared by everyone, loaded with the sheet. A failed refresh keeps the last saved result; editing or clearing the cell drops it.
 
 - Frontend:
   - Status: ✅ Implemented.
@@ -150,19 +151,21 @@
 - Backend:
   - Status: ✅ Implemented.
     - Explicit-sheet refresh is connected; live verification is pending.
+    - Saved results are backend-only: the frontend doesn't yet show `result`/`syncedAt` from `getSheet` or send `result` with JQL saves.
   - How:
     - The frontend wrapper passes the selected ID to `refreshSheet({ sheetId })`.
     - `refreshSheet({ sheetId })` calls `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts).
-    - Call `loadSheet` to check ownership and load the requested worksheet's saved cells.
+    - Check ownership with `findSheet`, then read the worksheet's saved cells with `listCells`.
     - Extract saved JQL cells and scope each query to the trusted project.
     - `refreshCells` uses `Promise.allSettled` to return per-cell values or errors. Each cell runs its own metric through `runMetricQuery`; the Story Points field is looked up at most once per refresh.
     - Propagate designated errors, including consent failures.
-    - Return refreshed counts without persisting them.
+    - Save each successful result with `saveResults` before returning, only where the cell still holds the query that ran. Failed cells keep their saved result.
+    - `saveCells` saves a JQL cell's `result` when the frontend sends one (its `runQuery` value); any other content write clears the saved result.
   - Justification:
     - Loading saved definitions ties refresh to the requested worksheet's acknowledged state, rather than unsaved frontend input.
     - Backend project scoping keeps every refreshed query within the trusted project, even when a saved definition contains raw JQL.
     - Per-cell results preserve successful counts when another query fails; rejecting the whole result would discard those usable results.
-    - Returning counts without saving them leaves this as a display refresh; stored-data synchronisation remains a separate, unfinished capability.
+    - Saving results lets a worksheet open with its last known numbers instead of rerunning every query. Skipping cells whose query changed keeps an old result off a new query.
 
 ### 1.4 Synchronisation and change notifications
 
@@ -181,7 +184,7 @@
 - Backend:
   - Status: ❌ Partly implemented.
     - Jira issue, worklog and sprint changes queue a refresh of the project's sheets about 10 seconds later, even with every sheet closed.
-    - Sprint Capacity rows are saved by that refresh. Blank Grid and Import CSV JQL results aren't saved until saved JQL results (#3) is merged.
+    - That refresh saves Sprint Capacity rows and the JQL results in every sheet. An older run that finishes last can still overwrite a newer result (time guard not built).
     - Per-user notification tracking is missing (#7). Not yet checked on a hosted Forge environment.
   - How:
     - A Forge trigger reads the project from the event (sprint events look up the Sprint Capacity sheets for that sprint) and pushes it to the `project-refresh` queue with a 10-second delay, one run per project at a time.

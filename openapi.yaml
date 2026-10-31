@@ -946,13 +946,26 @@ components:
       allOf:
         - $ref: "#/components/schemas/CellBase"
         - type: object
-          required: [kind, value]
+          required: [kind, value, result, syncedAt]
           properties:
             kind:
               type: string
               enum: [jql]
             value:
               $ref: "#/components/schemas/JqlValue"
+            result:
+              type: number
+              nullable: true
+              description: >
+                Jira's last saved answer to the query, shared by everyone.
+                Null until one is saved, and cleared when the cell's content
+                changes
+              example: 53
+            syncedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: When result was last fetched from Jira
 
     EmptyCell:
       allOf:
@@ -1252,6 +1265,12 @@ components:
               enum: [jql]
             value:
               $ref: "#/components/schemas/JqlValue"
+            result:
+              type: number
+              description: >
+                The runQuery value for this query, saved as the cell's shared
+                result. Must be finite. Left out, the cell saves with no result
+              example: 53
 
     EmptyInput:
       allOf:
