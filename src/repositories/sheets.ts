@@ -160,10 +160,16 @@ export const touchSheet = async (sheetId: string): Promise<void> => {
 };
 
 /** Rename only metadata. The unique index arbitrates competing writes. */
-export const updateSheetName = async (projectId: string, sheetId: string, name: string): Promise<boolean> => {
+export const updateSheetName = async (
+  projectId: string,
+  sheetId: string,
+  name: string,
+): Promise<boolean> => {
   try {
-    await sql.prepare("UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?")
-      .bindParams(name, sheetId, projectId).execute();
+    await sql
+      .prepare("UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?")
+      .bindParams(name, sheetId, projectId)
+      .execute();
     return true;
   } catch (error) {
     if (isSheetConflict(error, "name")) return false;
@@ -172,7 +178,10 @@ export const updateSheetName = async (projectId: string, sheetId: string, name: 
 };
 
 /** No transaction/cascade: keep the parent until every child cleanup succeeds. */
-export const removeSheetData = async (projectId: string, sheetId: string): Promise<void> => {
+export const removeSheetData = async (
+  projectId: string,
+  sheetId: string,
+): Promise<void> => {
   // Fence an in-flight capacity writer before cleaning children. A retry can
   // repeat this marker even when an earlier cleanup stopped part-way through.
   await sql
@@ -184,10 +193,16 @@ export const removeSheetData = async (projectId: string, sheetId: string): Promi
     .bindParams(sheetId, projectId)
     .execute();
   for (const table of ["jira_row_inputs", "jira_rows", "sheet_user_state", "cells"]) {
-    await sql.prepare(`DELETE FROM ${table} WHERE sheet_id = ? AND EXISTS
-      (SELECT 1 FROM sheets WHERE id = ? AND project_id = ?)`)
-      .bindParams(sheetId, sheetId, projectId).execute();
+    await sql
+      .prepare(
+        `DELETE FROM ${table} WHERE sheet_id = ? AND EXISTS
+         (SELECT 1 FROM sheets WHERE id = ? AND project_id = ?)`,
+      )
+      .bindParams(sheetId, sheetId, projectId)
+      .execute();
   }
-  await sql.prepare("DELETE FROM sheets WHERE id = ? AND project_id = ?")
-    .bindParams(sheetId, projectId).execute();
+  await sql
+    .prepare("DELETE FROM sheets WHERE id = ? AND project_id = ?")
+    .bindParams(sheetId, projectId)
+    .execute();
 };

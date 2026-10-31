@@ -50,6 +50,18 @@ test("a successful insert is acknowledged", async () => {
 });
 
 
+test("rename updates the sheet name within its project", async () => {
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  await expect(updateSheetName("p1", "s1", "Planning")).resolves.toBe(true);
+
+  expect(prepare).toHaveBeenCalledWith(
+    "UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?",
+  );
+  expect(bindParams).toHaveBeenCalledWith("Planning", "s1", "p1");
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
 test("rename classifies only name-index collisions, not order or other SQL errors", async () => {
   execute.mockRejectedValueOnce(new Error("Duplicate entry 'name' for key 'sheets.uq_sheets_project_name'"));
   expect(await updateSheetName("p1", "s1", "Name")).toBe(false);
