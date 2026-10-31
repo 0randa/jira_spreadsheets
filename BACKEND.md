@@ -274,7 +274,7 @@ A trigger is **not required** for migrations in the current architecture. A futu
 3. Missing and cross-project worksheet IDs use the same not-found behaviour so callers cannot probe another project's sheet IDs.
 4. Every resolver validates its payload before passing values into services.
 5. SQL uses bound `?` parameters / `bindParams`, never interpolated user text.
-6. Jira calls use `api.asUser()` where the backend is acting for the current viewer.
+6. Jira calls use `api.asUser()` where the backend is acting for the current viewer. The only exception is the background Jira-event path (#6), which has no viewer and asks Jira as the app (§5.1).
 7. Backend security checks must not be moved solely into the frontend.
 8. Realtime subscriptions, if introduced, must be authorised for the relevant project/worksheet.
 
@@ -333,7 +333,8 @@ project = DEMO AND (status = "To Do" OR assignee = currentUser())
 Only `clients/` should import `@forge/api`.
 
 Current Jira integration rules:
-- Use `api.asUser()` for viewer-scoped Jira reads.
+- Use `api.asUser()` for viewer-scoped Jira reads. That covers everything a user does: queries, Refresh, sheet creation and lookups.
+- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. Nothing calls them until the trigger lands.
 - Project scoping is enforced in backend logic, not trusted to frontend JQL.
 - Count queries use Jira's approximate-count API and return `approximate: true`.
 - Jira validation errors may propagate to the caller.
