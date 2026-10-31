@@ -96,20 +96,20 @@ test("import uses bounded 500-cell statements and stops on a later chunk failure
   expect(execute).toHaveBeenCalledTimes(2);
 });
 
-test("ordinary edits replace imported numeric metadata with text metadata", async () => {
+test("ordinary edits clear imported value type", async () => {
   await upsertCells(
     "sheet",
-    [{ rowIdx: 0, colIdx: 0, kind: "manual", value: "00123" }],
+    [{ rowIdx: 0, colIdx: 0, kind: "manual", value: "5" }],
     "viewer",
   );
-  expect(prepare.mock.calls[0][0]).toContain("value_type = VALUES(value_type)");
+  expect(prepare.mock.calls[0][0]).toContain("value_type = NULL");
+  expect(prepare.mock.calls[0][0]).not.toContain("'text'");
   expect(bindParams).toHaveBeenCalledWith(
     "sheet",
     0,
     0,
     "manual",
-    "00123",
-    "text",
+    "5",
     "viewer",
   );
 });

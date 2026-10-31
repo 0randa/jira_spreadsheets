@@ -82,9 +82,9 @@ test("CSV import publishes only after persistence, preserves scalar meaning and 
     repo,
   );
   expect(save.results[0].ok).toBe(true);
-  expect(
-    (await loadSheet("10000", repo, result.sheet.id)).cells[1],
-  ).toMatchObject({ value: "00456", valueType: "text" });
+  const edited = (await loadSheet("10000", repo, result.sheet.id)).cells[1];
+  expect(edited).toMatchObject({ value: "00456" });
+  expect(edited).not.toHaveProperty("valueType");
 });
 
 test("style-only edits keep imported numeric type; subsequent JQL refresh leaves imported values alone", async () => {

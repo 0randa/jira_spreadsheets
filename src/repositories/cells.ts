@@ -87,25 +87,25 @@ export const upsertCells = async (
   accountId: string | null,
 ): Promise<void> => {
   for (const chunk of chunks(cells)) {
-    const placeholders = chunk.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ");
+    const placeholders = chunk.map(() => "(?, ?, ?, ?, ?, ?)").join(", ");
     const params = chunk.flatMap((cell) => [
       sheetId,
       cell.rowIdx,
       cell.colIdx,
       cell.kind,
       cell.value,
-      cell.kind === "manual" ? "text" : null,
       accountId,
     ]);
 
+    // an edit drops any imported value type, so new text isn't kept as a number
     await sql
       .prepare(
-        `INSERT INTO cells (sheet_id, row_idx, col_idx, kind, value, value_type, updated_by)
+        `INSERT INTO cells (sheet_id, row_idx, col_idx, kind, value, updated_by)
          VALUES ${placeholders}
          ON DUPLICATE KEY UPDATE
            kind = VALUES(kind),
            value = VALUES(value),
-           value_type = VALUES(value_type),
+           value_type = NULL,
            updated_by = VALUES(updated_by)`,
       )
       .bindParams(...params)

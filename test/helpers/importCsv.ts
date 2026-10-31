@@ -94,7 +94,7 @@ export const importFixture = () => {
           ...(stored.get(positionKey(cell)) ??
             emptyCell(cell.rowIdx, cell.colIdx)),
           ...cell,
-          valueType: cell.kind === "manual" ? "text" : null,
+          valueType: null,
           updatedBy: accountId,
         });
       }
@@ -116,6 +116,7 @@ export const importFixture = () => {
       }
       cells.set(sheetId, stored);
     },
+    deleteColumns: async () => {},
     insertImportedCells: async (sheetId, writes, accountId) => {
       events.push("cells");
       stage(sheetId, writes, accountId);
