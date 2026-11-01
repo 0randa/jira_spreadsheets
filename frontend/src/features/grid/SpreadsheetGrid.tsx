@@ -3,19 +3,23 @@ import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type { CellChange, ChangeSource } from 'handsontable'
 import { registerAllModules } from 'handsontable/registry'
-import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react'
+import { forwardRef, useImperativeHandle, useEffect, useRef, useMemo } from 'react'
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
-import { COL_COUNT, ROW_COUNT } from './types'
-import { cellKey } from './types'
+import { COL_COUNT, ROW_COUNT, cellKey } from './types'
 import type { CellFormatting, CellPosition, SpreadsheetGridHandle } from './types'
 
 // Grid styles: preserve base CSS → theme CSS → local overrides
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import './SpreadsheetGrid.css'
+import type Handsontable from 'handsontable'
+
+// Hyperformula:
+import { HyperFormula } from 'hyperformula';
+// import 'handsontable/dist/handsontable.full.min.css';
 
 registerAllModules()
 
@@ -28,9 +32,36 @@ type Props = {
   onChange: (changes: CellChange[] | null, source: ChangeSource) => void
 }
 
+// const hyperformulaInstance = HyperFormula.buildEmpty({
+//   // licenseKey: 'gpl-v3',
+//   licenseKey: 'internal-use-in-handsontable',
+// });
+
 export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
+
+    const hyperformulaInstance = useMemo(() => {
+      return HyperFormula.buildEmpty({
+        licenseKey: 'internal-use-in-handsontable',
+      });
+    }, []);
+
+    // undo functionality
+    const undo = () => {
+      const hot = hotRef.current?.hotInstance
+      if (!hot) return
+      const plugin = hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo
+      if (plugin.isUndoAvailable()) plugin.undo()
+    }
+
+    // redo functionality
+    const redo = () => {
+      const hot = hotRef.current?.hotInstance
+      if (!hot) return
+      const plugin = hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo
+      if (plugin.isRedoAvailable()) plugin.redo()
+    }
 
     useEffect(() => {
       const hot = hotRef.current?.hotInstance
@@ -55,6 +86,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
       isReady: () => Boolean(hotRef.current?.hotInstance),
       commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
       getData: () => hotRef.current?.hotInstance?.getData() ?? [],
+      undo,
+      redo,
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const hot = hotRef.current?.hotInstance
         if (!hot) throw new Error('Spreadsheet is not ready.')
@@ -87,6 +120,10 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
             selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
             formatting?.isBold && 'cell-bold',
             formatting?.isItalic && 'cell-italic',
+            formatting?.isStrikethrough && 'cell-strikethrough',
+            formatting?.fontFamily === "Arial" && 'cell-arial',
+            formatting?.fontFamily === "Georgia" && 'cell-georgia',
+            formatting?.fontSize != null && `cell-font-size-${formatting.fontSize}`,
           ].filter(Boolean)
 
           return { className: classes.join(' ') }
@@ -94,11 +131,13 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         beforeUndoStackChange={(_actions, source) => {
           if (cells && source && managedHistorySources.has(source)) return false
         }}
+        undoRedo={true}
         afterBeginEditing={(row, col) => cells?.invalidate({ rowIdx: row, colIdx: col })}
         afterChange={onChange}
         afterSelection={(rowIdx, colIdx) => {
           if (rowIdx >= 0 && colIdx >= 0) onSelection({ rowIdx, colIdx })
         }}
+        formulas={{engine: hyperformulaInstance}}
       />
     )
   },

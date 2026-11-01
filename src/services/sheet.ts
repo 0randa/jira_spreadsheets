@@ -91,7 +91,7 @@ export type CellWrite = {
   kind: "manual" | "formula" | "jql";
   value: string;
   // jql only, the result the frontend already got
-  result?: number;
+  result?: number | null;
 };
 
 export type CellPosition = { rowIdx: number; colIdx: number };
@@ -171,9 +171,9 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     colIdx: row.colIdx,
     isBold: row.isBold,
     isItalic: row.isItalic,
+    isStrikethrough: row.isStrikethrough,
     fontSize: row.fontSize,
     fontColor: row.fontColor,
-    isStrikethrough: row.isStrikethrough,
     fillColor: row.fillColor,
     hAlign: row.hAlign,
     fontFamily: row.fontFamily,

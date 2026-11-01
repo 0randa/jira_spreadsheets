@@ -528,7 +528,7 @@ test("rowToCell parses booleans and jql json from the database", () => {
     isItalic: false,
     fontSize: null,
     fontColor: null,
-    isStrikethrough: false,
+    isStrikethrough: true,
     fillColor: null,
     hAlign: null,
     fontFamily: null,
@@ -540,6 +540,7 @@ test("rowToCell parses booleans and jql json from the database", () => {
   });
 
   assert.equal(cell.kind, "jql");
+  assert.equal(cell.isStrikethrough, true);
   // saved before editorMode existed, so it opens in basic
   assert.deepStrictEqual(cell.value, {
     jql: "status = Done",

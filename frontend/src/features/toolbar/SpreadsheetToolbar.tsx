@@ -1,7 +1,7 @@
 // Atlaskit and React: toolbar controls, Sum popup state, and the injected query UI
 import Button from '@atlaskit/button/default/button'
 import { Popup } from '@atlaskit/popup/popup'
-import Select from '@atlaskit/select'
+import Select from '@atlaskit/select/default'
 import { token } from '@atlaskit/tokens'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -13,8 +13,11 @@ import sum from '@/assets/sum.png'
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
-import { BoldIcon, CopyIconExp, ItalicsIcon, PasteIcon, RedoIconExp, UndoIconExp } from '../workbook/icons'
+import { BoldIcon, CopyIconExp, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, UndoIconExp } from '../workbook/icons'
 import type { CellFormatting, CellPosition } from '../grid/types'
+import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
+import DropdownItem from '@atlaskit/dropdown-menu/dropdown-menu-item';
+import DropdownItemGroup from '@atlaskit/dropdown-menu/dropdown-menu-item-group';
 
 const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
   label: String(size),
@@ -23,47 +26,104 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 
 type Props = {
   selectedCell: React.MutableRefObject<CellPosition | null>
-  onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting) => void
+  onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting, font: string | null, fontSize: number | null) => void
+  onUndo: () => void
+  onRedo: () => void
+  selectedFont: (position: CellPosition | null) => string | null | undefined
+  selectedSize: (position: CellPosition | null) => number | null | undefined
   queryControl: ReactNode
 }
 
-export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryControl }: Props) {
+export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, onRedo, selectedFont, selectedSize, queryControl }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
 
-  const toggleFormatting = (formatting: keyof CellFormatting) => {
+  const toggleFormatting = (formatting: keyof CellFormatting, font: string | null, fontSize: number | null) => {
     const position = selectedCell.current
-    if (position) onToggleFormatting(position, formatting)
+    if (position) onToggleFormatting(position, formatting, font, fontSize)
   }
+
+  const setFont = (font: string) => {
+    const position = selectedCell.current
+    if (position) {
+      onToggleFormatting(position, 'fontFamily', font, null)
+    }
+  }
+
+  const setFontSize = (fontSize: number) => {
+    const position = selectedCell.current
+    if (position) {
+      onToggleFormatting(position, 'fontSize', null, fontSize)
+    }
+  }
+
+  // const handleColorChange = (e: ChangeEvent<HTMLInputElement>) => {
+  //   const newColour = e.target.value;
+  // }
 
   return (
     <div className={styles.navbar}>
-      <IconButton appearance="subtle" icon={UndoIconExp} label="Undo action" />
-      <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" />
+      {/* undo button */}
+      <IconButton appearance="subtle" icon={UndoIconExp} label="Undo action" onClick={onUndo}/>
+
+      {/* redo button */}
+      <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" onClick={onRedo}/>
+
+      {/* font family dropdown */}
+      <DropdownMenu trigger={selectedFont(selectedCell.current) ?? 'Arial'} shouldFitContainer>
+        <DropdownItemGroup >
+          <DropdownItem onClick={() => setFont("Arial")}>Arial</DropdownItem>
+          <DropdownItem onClick={() => setFont("Georgia")}>Georgia</DropdownItem>
+        </DropdownItemGroup>
+      </DropdownMenu>
+
+      {/* font size dropdown */}
+      <Select
+        aria-label="Font size"
+        options={textSizes}
+        // defaultValue={selectedSize(selectedCell.current) ?? textSizes[3]}
+        value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
+        spacing="compact"
+        isSearchable={true}
+        menuPortalTarget={document.body}
+        // styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
+        onChange={(option) => {
+          // if (typeof option === 'number') setFontSize(option)
+          if (option) setFontSize(option.value)
+        }}
+      />
+
+      {/* copy and paste buttons */}
       <IconButton appearance="subtle" icon={CopyIconExp} label="Copy" />
       <IconButton appearance="subtle" icon={PasteIcon} label="Paste" />
-      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold')} />
-      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic')} />
 
-      <div className={styles.fontSize}>
-        <Select
-          aria-label="Font size"
-          options={textSizes}
-          defaultValue={textSizes[3]}
-          spacing="compact"
-          isSearchable={false}
-          menuPortalTarget={document.body}
-          styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
-          onChange={(option) => {
-            if (option) console.log('Font size:', option.value)
-          }}
-        />
-      </div>
+      {/* bold, italics, and strikethrough buttons */}
+      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold', null, null)} />
+      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic', null, null)} />
+      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" onClick={() => toggleFormatting('isStrikethrough', null, null)} />
+
+      {/* font colour button */}
       <div className={styles.buttonStyle}>
         <Button appearance="subtle" aria-label="Font colour">
           <img src={fontColour} alt="" width={15} height={15} />
         </Button>
       </div>
+
+      {/* <div className="spreadsheet-toolbar" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <label htmlFor="font-color-picker" style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
+          <input
+            id="font-color-picker"
+            type="color"
+            value={"#000000"}
+            onChange={handleColorChange}
+            style={{ marginLeft: '6px', border: 'none', cursor: 'pointer', background: 'none' }}
+          />
+        </label>
+      </div> */}
+
+      {/* jql button */}
       {queryControl}
+
+      {/* sum button */}
       <Popup
         isOpen={sumOpen}
         onClose={() => setSumOpen(false)}

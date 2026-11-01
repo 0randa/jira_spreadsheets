@@ -19,7 +19,13 @@ export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
 export type CellPosition = { rowIdx: number; colIdx: number }
 
-export type CellFormatting = { isBold: boolean; isItalic: boolean }
+export type CellFormatting = {
+  isBold: boolean;
+  isItalic: boolean;
+  isStrikethrough: boolean;
+  fontFamily: string | null | undefined;
+  fontSize: number | null | undefined;
+}
 
 export type GridWriteSource = 'jql-result' | 'refresh'
 
@@ -28,5 +34,7 @@ export type SpreadsheetGridHandle = {
   isReady: () => boolean
   commitEdit: () => void
   getData: () => unknown[][]
+  undo: () => void
+  redo: () => void
   writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
 }
