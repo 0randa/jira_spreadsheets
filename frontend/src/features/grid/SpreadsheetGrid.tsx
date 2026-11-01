@@ -6,20 +6,44 @@ import { registerAllModules } from 'handsontable/registry'
 import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react'
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
-import type { CellState } from './cellState'
+import type { CellState, CellSnapshot } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
 import { COL_COUNT, ROW_COUNT } from './types'
-import type { CellPosition, SpreadsheetGridHandle } from './types'
+import { cellKey } from './types'
+import type { CellInput, CellFormatting, CellPosition, SpreadsheetGridHandle } from './types'
 
 // Grid styles: preserve base CSS → theme CSS → local overrides
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import './SpreadsheetGrid.css'
 
+type CopyRange = { startRow: number; startCol: number; endRow: number; endCol: number }
+
+// Real cell state for the last copy/cut, so JQL cells survive a paste.
+// Module-level (not a ref) because the grid remounts per worksheet,
+// so this also lets you paste across worksheets.
+let internalClip: { values: string[][]; cells: CellSnapshot[][] } | null = null
+
+const sameValues = (a: unknown[][], b: unknown[][]) => JSON.stringify(a) === JSON.stringify(b)
+
+const topLeft = (ranges: CopyRange[]) => ({
+  row: Math.min(...ranges.map(r => Math.min(r.startRow, r.endRow))),
+  col: Math.min(...ranges.map(r => Math.min(r.startCol, r.endCol))),
+})
+
+const moveTo = ({ input, display }: CellSnapshot, { rowIdx, colIdx }: CellPosition): CellSnapshot => ({
+  input: (input.kind === 'jql'
+    ? { ...input, rowIdx, colIdx, value: { ...input.value } }
+    : { ...input, rowIdx, colIdx }) as CellInput,
+  display,
+})
+
 registerAllModules()
+
 
 type Props = {
   cells?: CellState | null
+  cellFormatting: ReadonlyMap<string, CellFormatting>
   data: string[][]
   selectedCell: CellPosition | null
   onSelection: (position: CellPosition) => void
@@ -27,7 +51,7 @@ type Props = {
 }
 
 export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
-  function SpreadsheetGrid({ cells, data, selectedCell, onSelection, onChange }, ref) {
+  function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
 
     useEffect(() => {
@@ -72,6 +96,20 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
       },
     }), [])
 
+    useEffect(() => {
+      hotRef.current?.hotInstance?.render()
+    }, [cellFormatting])
+
+    const remember = (values: unknown[][], ranges: CopyRange[]) => {
+      if (!cells || !ranges.length) { internalClip = null; return }
+      const { row, col } = topLeft(ranges)
+      const grid = values.map((line, i) =>
+        line.map((_, j) => cells.snapshot({ rowIdx: row + i, colIdx: col + j })))
+      internalClip = grid.every(line => line.every(Boolean))
+        ? { values: values.map(line => line.map(String)), cells: grid as CellSnapshot[][] }
+        : null
+    }
+
     return (
       <HotTable
         ref={hotRef}
@@ -87,11 +125,16 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         height="100%"
         colWidths="120px"
         licenseKey="non-commercial-and-evaluation"
-        cells={(row, col) => ({
-          className: selectedCell?.rowIdx === row && selectedCell?.colIdx === col
-            ? 'query-target-cell'
-            : '',
-        })}
+        cells={(row, col) => {
+          const formatting = cellFormatting.get(cellKey(row, col))
+          const classes = [
+            selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
+            formatting?.isBold && 'cell-bold',
+            formatting?.isItalic && 'cell-italic',
+          ].filter(Boolean)
+
+          return { className: classes.join(' ') }
+        }}
         beforeUndoStackChange={(_actions, source) => {
           if (cells && source && managedHistorySources.has(source)) return false
         }}
@@ -99,6 +142,29 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         afterChange={onChange}
         afterSelection={(rowIdx, colIdx) => {
           if (rowIdx >= 0 && colIdx >= 0) onSelection({ rowIdx, colIdx })
+        }}
+        outsideClickDeselects={false}
+        beforeCopy={(values, ranges) => remember(values, ranges)}
+        beforeCut={(values, ranges) => remember(values, ranges)}
+        beforePaste={(pasted, ranges) => {
+          const hot = hotRef.current?.hotInstance
+          if (!cells || !hot || !internalClip || !ranges.length) return
+          if (!sameValues(internalClip.values, pasted)) return
+          const { row, col } = topLeft(ranges)
+          const next: CellSnapshot[] = []
+          let lastRow = row
+          let lastCol = col
+          internalClip.cells.forEach((line, i) => line.forEach((snap, j) => {
+            const rowIdx = row + i
+            const colIdx = col + j
+            if (rowIdx >= ROW_COUNT || colIdx >= COL_COUNT) return // clip at grid edge
+            lastRow = Math.max(lastRow, rowIdx)
+            lastCol = Math.max(lastCol, colIdx)
+            next.push(moveTo(snap, { rowIdx, colIdx }))
+          }))
+          cells.apply(next)
+          hot.selectCell(row, col, lastRow, lastCol)
+          return false // we've handled it, skip Handsontable's own paste
         }}
       />
     )

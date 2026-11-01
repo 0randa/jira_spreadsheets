@@ -60,5 +60,7 @@ export const EXTRA_FIELDS: FilterField[] = [
 export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {} }
 
 /** How many fields have something ticked, shown on the Filter button. */
+// TODO: Change this to count active fields in a specified cell
+// each cell should have its own FilterState
 export const countActiveFields = ({ fields, selected }: FilterState) =>
   fields.filter((field) => (selected[field]?.length ?? 0) > 0).length

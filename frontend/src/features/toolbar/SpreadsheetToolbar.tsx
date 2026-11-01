@@ -7,13 +7,14 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 
 // Frontend assets: images for the existing toolbar controls
-import copy from '@/assets/copy.png'
 import fontColour from '@/assets/font-colour.png'
-import paste from '@/assets/paste.png'
 import sum from '@/assets/sum.png'
 
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
+import IconButton from '@atlaskit/button/icon/button'
+import { BoldIcon, CopyIconExp, ItalicsIcon, PasteIcon, RedoIconExp, UndoIconExp } from '../workbook/icons'
+import type { CellFormatting, CellPosition } from '../grid/types'
 
 const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
   label: String(size),
@@ -21,32 +22,30 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 }))
 
 type Props = {
+  selectedCell: React.MutableRefObject<CellPosition | null>
+  onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting) => void
   queryControl: ReactNode
   onCopy: () => void
   onPaste: () => void
 }
 
-export function SpreadsheetToolbar({ queryControl, onCopy, onPaste }: Props) {
+export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryControl, onCopy, onPaste }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
+
+  const toggleFormatting = (formatting: keyof CellFormatting) => {
+    const position = selectedCell.current
+    if (position) onToggleFormatting(position, formatting)
+  }
 
   return (
     <div className={styles.navbar}>
-      <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Copy" onClick={onCopy}>
-          <img src={copy} alt="" width={15} height={15} />
-        </Button>
-      </div>
-      <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Paste" onClick={onPaste}>
-          <img src={paste} alt="" width={15} height={15} />
-        </Button>
-      </div>
-      <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Bold"><b>B</b></Button>
-      </div>
-      <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Italic"><i>I</i></Button>
-      </div>
+      <IconButton appearance="subtle" icon={UndoIconExp} label="Undo action" />
+      <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" />
+      <IconButton appearance="subtle" icon={CopyIconExp} label="Copy" onClick={onCopy} />
+      <IconButton appearance="subtle" icon={PasteIcon} label="Paste" onClick={onPaste}/>
+      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold')} />
+      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic')} />
+
       <div className={styles.fontSize}>
         <Select
           aria-label="Font size"

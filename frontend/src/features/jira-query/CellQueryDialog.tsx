@@ -12,6 +12,9 @@ import { QueryBuilder } from './QueryBuilder'
 // Local styles: filter trigger, popup, and footer
 import styles from './QueryBuilder.module.css'
 
+import FilterButton from '@atlaskit/button/filter-button';
+import { FilterIconExp } from '../workbook/icons'
+
 type Props = FilterProps & JqlEditorProps & {
   isApplying: boolean
   onApply: () => void
@@ -65,21 +68,17 @@ export const CellQueryDialog = ({
 
   return (
     <div className={styles.filterRoot} ref={rootRef}>
-      <Button
-        ref={triggerRef}
-        appearance="subtle"
-        aria-expanded={isOpen}
-        aria-haspopup="dialog"
-        aria-controls={isOpen ? dialogId : undefined}
-        isSelected={isOpen || count > 0}
+      <FilterButton 
+        iconBefore={FilterIconExp} 
+        trailingMetric={count}
+        isSelected={isOpen}
         onClick={() => {
           if (!isOpen) setTab('basic')
           setIsOpen(!isOpen)
         }}
       >
         Filter
-        {count > 0 && <span className={styles.filterCount}>{count}</span>}
-      </Button>
+      </FilterButton>
 
       {isOpen && (
         <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>

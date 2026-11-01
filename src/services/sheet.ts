@@ -1,11 +1,14 @@
 import type {
   RenameSheetResponse,
   DeleteSheetResponse,
+  BorderSide,
   Cell,
+  CellBorders,
   CellFormat,
   CellInput,
   CreateSheetResponse,
   GetSheetResponse,
+  HAlign,
   ListSheetsResponse,
   SaveCellResult,
   SaveCellsResponse,
@@ -21,8 +24,24 @@ export const COL_COUNT = 26;
 export const MAX_VALUE_LENGTH = 32767;
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 72;
-const FONT_COLOR = /^#[0-9a-fA-F]{6}$/;
-const FORMAT_FIELDS = ["isBold", "isItalic", "fontSize", "fontColor"] as const;
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+// a font name, never anything a style attribute could misread
+const FONT_FAMILY = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
+const H_ALIGNS = ["left", "center", "right"];
+// saved in this order, so the same borders always give the same json
+const BORDER_SIDES = ["top", "right", "bottom", "left"] as const;
+const BORDER_STYLES = ["thin", "medium", "thick", "dashed", "dotted", "double"];
+const FORMAT_FIELDS = [
+  "isBold",
+  "isItalic",
+  "fontSize",
+  "fontColor",
+  "isStrikethrough",
+  "fillColor",
+  "hAlign",
+  "fontFamily",
+  "borders",
+] as const;
 
 export type SheetRow = {
   id: string;
@@ -42,6 +61,11 @@ export type CellRow = {
   isItalic: boolean;
   fontSize: number | null;
   fontColor: string | null;
+  isStrikethrough: boolean;
+  fillColor: string | null;
+  hAlign: HAlign | null;
+  fontFamily: string | null;
+  borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
 };
@@ -111,6 +135,11 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     isItalic: row.isItalic,
     fontSize: row.fontSize,
     fontColor: row.fontColor,
+    isStrikethrough: row.isStrikethrough,
+    fillColor: row.fillColor,
+    hAlign: row.hAlign,
+    fontFamily: row.fontFamily,
+    borders: row.borders,
     updatedBy: row.updatedBy,
     updatedAt: row.updatedAt,
   };
@@ -137,6 +166,46 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
 };
 
 /**
+ * Checks a cell's borders from the frontend.
+ * every side needs exactly a colour and a line style,
+ * and an empty set means no borders at all
+ *
+ * @param input the borders field from one saveCells entry
+ * @returns the borders in side order, null for none, or undefined if bad
+ */
+const parseBorders = (input: unknown): CellBorders | null | undefined => {
+  if (input === null) return null;
+  if (typeof input !== "object" || Array.isArray(input)) return undefined;
+
+  const sides = input as Record<string, unknown>;
+  if (
+    Object.keys(sides).some(
+      (key) => !(BORDER_SIDES as readonly string[]).includes(key),
+    )
+  ) {
+    return undefined;
+  }
+
+  const borders: CellBorders = {};
+  for (const key of BORDER_SIDES) {
+    const side = sides[key];
+    if (side === undefined) continue;
+    if (typeof side !== "object" || side === null) return undefined;
+    const { color, style, ...extra } = side as Record<string, unknown>;
+    if (
+      Object.keys(extra).length > 0 ||
+      typeof color !== "string" ||
+      !HEX_COLOR.test(color) ||
+      !BORDER_STYLES.includes(style as string)
+    ) {
+      return undefined;
+    }
+    borders[key] = { color, style } as BorderSide;
+  }
+  return Object.keys(borders).length > 0 ? borders : null;
+};
+
+/**
  * Checks the formatting fields on one cell from the frontend.
  * only the fields that were sent end up in the result,
  * so merging two of them never wipes a style with undefined
@@ -147,7 +216,17 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
 export const parseCellFormat = (
   input: Record<string, unknown>,
 ): { ok: true; format: CellFormat } | { ok: false; error: string } => {
-  const { isBold, isItalic, fontSize, fontColor } = input;
+  const {
+    isBold,
+    isItalic,
+    fontSize,
+    fontColor,
+    isStrikethrough,
+    fillColor,
+    hAlign,
+    fontFamily,
+    borders,
+  } = input;
   const format: CellFormat = {};
 
   if (isBold !== undefined) {
@@ -179,11 +258,59 @@ export const parseCellFormat = (
   if (fontColor !== undefined) {
     if (
       fontColor !== null &&
-      (typeof fontColor !== "string" || !FONT_COLOR.test(fontColor))
+      (typeof fontColor !== "string" || !HEX_COLOR.test(fontColor))
     ) {
       return { ok: false, error: "Font colour must look like #1F6FEB." };
     }
     format.fontColor = fontColor as string | null;
+  }
+  if (isStrikethrough !== undefined) {
+    if (typeof isStrikethrough !== "boolean") {
+      return { ok: false, error: "Strikethrough must be true or false." };
+    }
+    format.isStrikethrough = isStrikethrough;
+  }
+  if (fillColor !== undefined) {
+    if (
+      fillColor !== null &&
+      (typeof fillColor !== "string" || !HEX_COLOR.test(fillColor))
+    ) {
+      return { ok: false, error: "Fill colour must look like #FFF59D." };
+    }
+    format.fillColor = fillColor as string | null;
+  }
+  if (hAlign !== undefined) {
+    if (hAlign !== null && !H_ALIGNS.includes(hAlign as string)) {
+      return {
+        ok: false,
+        error: 'Alignment must be "left", "center" or "right".',
+      };
+    }
+    format.hAlign = hAlign as HAlign | null;
+  }
+  if (fontFamily !== undefined) {
+    if (
+      fontFamily !== null &&
+      (typeof fontFamily !== "string" || !FONT_FAMILY.test(fontFamily))
+    ) {
+      return {
+        ok: false,
+        error: "Font must be a name of up to 64 letters, numbers and spaces.",
+      };
+    }
+    format.fontFamily = fontFamily as string | null;
+  }
+  if (borders !== undefined) {
+    const parsed = parseBorders(borders);
+    if (parsed === undefined) {
+      return {
+        ok: false,
+        error:
+          "Borders must be top, right, bottom or left sides, " +
+          "each with a #RRGGBB colour and a line style.",
+      };
+    }
+    format.borders = parsed;
   }
 
   return { ok: true, format };
@@ -511,9 +638,10 @@ export const saveSheetCells = async (
 
     const sent = FORMAT_FIELDS.filter((field) => cell[field] !== undefined);
     if (sent.length > 0) {
-      // undefined and null stringify differently, so they don't share a group
-      const formatKey = FORMAT_FIELDS.map((field) => String(cell[field]))
-        .join("|");
+      // json keeps undefined and null apart, and borders by their sides
+      const formatKey = FORMAT_FIELDS.map((field) =>
+        JSON.stringify(cell[field]),
+      ).join("|");
       const group = formats.get(formatKey) ?? {
         format: Object.fromEntries(
           sent.map((field) => [field, cell[field]]),
