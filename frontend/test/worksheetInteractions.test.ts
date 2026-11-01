@@ -84,7 +84,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       return () => { grid.active-- }
     }, [])
     useImperativeHandle(ref, () => ({
-      isReady: () => true, writeCell: () => {},
+      isReady: () => true, writeCell: () => {}, getData: () => [],
       commitEdit: () => { grid.pendingEdit?.(); grid.pendingEdit = null },
     }), [])
     return createElement('div', { ...props, 'data-testid': 'worksheet-grid' })
@@ -103,7 +103,7 @@ beforeEach(() => {
   vi.mocked(createSheet).mockImplementation(async () => {
     const number = nextNumber++
     const sheet = { id: `s${number}`, name: `Sheet ${number}`, type: 'blank' as const, order: number - 1 }
-    stored.set(sheet.id, { sheet, cells: [] })
+    stored.set(sheet.id, { sheet, columnWidths: {}, cells: [] })
     return { sheet: { ...sheet } }
   })
   vi.mocked(getSheet).mockImplementation(async id => structuredClone(stored.get(id)!))
@@ -125,7 +125,8 @@ beforeEach(() => {
       // the grid doesn't send style-only saves yet
       if (input.kind === undefined) continue
       entry.cells = entry.cells.filter(cell => cell.rowIdx !== input.rowIdx || cell.colIdx !== input.colIdx)
-      entry.cells.push({ ...input, sheetId: id, isBold: false, isItalic: false, fontSize: null, fontColor: null, isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null, updatedBy: null, updatedAt: '' })
+      const content = input.kind === 'jql' ? { ...input, result: null, syncedAt: null } : input
+      entry.cells.push({ ...content, sheetId: id, isBold: false, isItalic: false, fontSize: null, fontColor: null, isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null, updatedBy: null, updatedAt: '' })
     }
     return { results: inputs.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) }
   })
@@ -179,7 +180,7 @@ test('independent values survive switching and the chooser with only one mounted
   }
   await click('Blank Grid')
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
-  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
   const firstData = currentGrid().props.data
   await edit('First sheet')
@@ -488,7 +489,7 @@ test('remounting the application reloads saved worksheets and values', async () 
 
 test.each([true, false])('application startup loads saved worksheets with DEV=%s', async development => {
   vi.stubEnv('DEV', development)
-  stored.set('existing', { sheet: { id: 'existing', name: 'Saved worksheet', type: 'blank', order: 0 }, cells: [] })
+  stored.set('existing', { sheet: { id: 'existing', name: 'Saved worksheet', type: 'blank', order: 0 }, columnWidths: {}, cells: [] })
   await open()
   expect(listSheets).toHaveBeenCalledOnce()
   expect(getSheet).toHaveBeenCalledWith('existing')

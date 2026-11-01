@@ -1,8 +1,9 @@
-// React: track the open filter field
-import { useState } from 'react'
+// Atlaskit and React: metric dropdown and the open filter field
+import Select from '@atlaskit/select'
+import { useId, useState } from 'react'
 
 // Local filter definitions: available fields and selection types
-import { EXTRA_FIELDS, FIELD_CONFIG } from './fields'
+import { EXTRA_FIELDS, FIELD_CONFIG, METRIC_OPTIONS } from './fields'
 import type { FilterField, FilterProps } from './types'
 
 // Local UI components: field icons and selectable options
@@ -14,8 +15,11 @@ import styles from './QueryBuilder.module.css'
 
 type Pane = FilterField | 'add' | null
 
-export const BasicFilter = ({ value, onChange }: FilterProps) => {
+type Props = FilterProps & { metricError?: string }
+
+export const BasicFilter = ({ value, onChange, metricError }: Props) => {
   const [pane, setPane] = useState<Pane>(null)
+  const metricId = useId()
   const addable = EXTRA_FIELDS.filter((field) => !value.fields.includes(field))
 
   const addField = (field: FilterField) => {
@@ -27,6 +31,7 @@ export const BasicFilter = ({ value, onChange }: FilterProps) => {
     const selected = { ...value.selected }
     delete selected[field]
     onChange({
+      ...value,
       fields: value.fields.filter((item) => item !== field),
       selected,
     })
@@ -76,6 +81,30 @@ export const BasicFilter = ({ value, onChange }: FilterProps) => {
               <FilterIcon name='add' />
               Add field
             </button>
+          )}
+        </div>
+
+        <div className={styles.filterMetric}>
+          <label id={`${metricId}-label`} htmlFor={`${metricId}-input`} className={styles.filterMetricLabel}>
+            Metric <span aria-hidden='true'>*</span>
+          </label>
+          <Select
+            inputId={`${metricId}-input`}
+            labelId={`${metricId}-label`}
+            placeholder='Select one'
+            isInvalid={Boolean(metricError)}
+            aria-describedby={metricError ? `${metricId}-error` : undefined}
+            options={METRIC_OPTIONS}
+            value={METRIC_OPTIONS.find((option) => option.value === value.metric) ?? null}
+            spacing='compact'
+            isSearchable={false}
+            menuPlacement='auto'
+            onChange={(option) => option && onChange({ ...value, metric: option.value })}
+          />
+          {metricError && (
+            <div id={`${metricId}-error`} className={styles.filterMetricError} role='alert'>
+              {metricError}
+            </div>
           )}
         </div>
 

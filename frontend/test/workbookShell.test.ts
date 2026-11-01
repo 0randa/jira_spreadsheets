@@ -30,9 +30,15 @@ vi.mock('@/features/workbook/icons', () => Object.fromEntries(
   ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
 ))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup', () => ({ Popup: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({ PopupTrigger: () => null }))
-vi.mock('@atlaskit/popup/compositional/popup-content', () => ({ PopupContent: () => null }))
+vi.mock('@atlaskit/popup/compositional/popup', () => ({
+  Popup: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}))
+vi.mock('@atlaskit/popup/compositional/popup-trigger', () => ({
+  PopupTrigger: ({ children }: { children: (props: object) => ReactNode }) => children({}),
+}))
+vi.mock('@atlaskit/popup/compositional/popup-content', () => ({
+  PopupContent: ({ children }: { children: () => ReactNode }) => children(),
+}))
 
 // Keep real sheet/query/refresh hooks; replace DOM-dependent rendering only.
 vi.mock('@atlaskit/button/default/button', () => ({
@@ -79,13 +85,13 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
         { rowIdx: input.rowIdx, colIdx: input.colIdx }, display, source === 'refresh' ? 'refresh' : 'jql-result')),
       record: () => {},
     }), [cells])
-    useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, writeCell: grid.write }), [])
+    useImperativeHandle(ref, () => ({ isReady: () => true, commitEdit: () => {}, getData: () => [], writeCell: grid.write }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),
 }))
 
 let renderer: ReactTestRenderer | undefined
-const emptySheet: GetSheetResponse = { sheet: { id: 'saved-sheet', name: 'Delivery summary', type: 'blank', order: 0 }, cells: [] }
+const emptySheet: GetSheetResponse = { sheet: { id: 'saved-sheet', name: 'Delivery summary', type: 'blank', order: 0 }, columnWidths: {}, cells: [] }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -124,7 +130,7 @@ test('chooser cards and Back preserve the existing named sheet and mounted grid'
   const root = await openWorkbook()
   expect(root.findByType('header').findByType('h2').children).toEqual(['Spreadsheets'])
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
-  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
   expect(button('Delivery summary').props['aria-current']).toBe('page')
   expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
@@ -193,6 +199,7 @@ test('a query completing under the chooser still writes and saves to the origina
 test('refresh completes under the chooser without reloading the sheet', async () => {
   vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
     sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: '', metric: 'count' },
+    result: null, syncedAt: null,
     isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
     isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
   }] })
@@ -221,7 +228,7 @@ test('Refresh is disabled until the listed worksheet has loaded', async () => {
   expect(button('Refresh').props.disabled).toBe(true)
   await act(async () => { request.resolve(emptySheet) })
   expect(root.findByType('header').findAllByType('button')).toEqual([button('Refresh'), button('Export')])
-  expect(button('Export').props.onClick).toBeUndefined()
+  expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
 })
 
@@ -243,7 +250,7 @@ test('empty startup shows cards without Back or tabs; creation activates the per
 test('switching commits the editor, mounts one grid, and returning reuses the retained values', async () => {
   const second = { id: 's2', name: 'Second', type: 'blank' as const, order: 1 }
   vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet, second] })
-  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: id === second.id ? second : emptySheet.sheet, cells: [] }))
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: id === second.id ? second : emptySheet.sheet, columnWidths: {}, cells: [] }))
   const root = await openWorkbook()
   act(() => root.findByProps({ 'data-testid': 'mock-grid' }).props.onChange([[0, 0, '', 'first']], 'edit'))
   await act(async () => { button('Second').props.onClick() })

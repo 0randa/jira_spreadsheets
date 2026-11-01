@@ -6,10 +6,16 @@ import {
   renameProjectSheet,
   deleteProjectSheet,
   addSheet,
+  deleteSheetColumns,
+  deleteSheetRows,
   listProjectSheets,
   loadSheet,
+  parseColumnWidths,
+  readStoredLayout,
+  parseCellInput,
   rowToCell,
   saveSheetCells,
+  saveSheetLayout,
   type CellRow,
   type SheetRepo,
   type SheetRow,
@@ -30,6 +36,8 @@ const blankRow = (rowIdx: number, colIdx: number): CellRow => ({
   hAlign: null,
   fontFamily: null,
   borders: null,
+  cachedResult: null,
+  syncedAt: null,
   updatedBy: null,
   updatedAt: "2026-10-12T00:00:00.000Z",
 });
@@ -39,7 +47,9 @@ const fakeRepo = () => {
   const sheets: SheetRow[] = [];
   const cells = new Map<string, Map<string, CellRow>>();
   const counters = new Map<string, number>();
-  const calls = { inserts: 0, touches: 0, upserts: 0, clears: 0, formats: 0 };
+  const calls = {
+    inserts: 0, touches: 0, upserts: 0, clears: 0, formats: 0, layouts: 0,
+  };
 
   const repo: SheetRepo = {
     findSheet: async (sheetId) =>
@@ -86,10 +96,14 @@ const fakeRepo = () => {
       for (const write of writes) {
         const key = `${write.rowIdx}:${write.colIdx}`;
         // like the real upsert, formatting on an existing row is kept
+        // like the real upsert, a result is saved only when one is sent
+        const saved = write.result !== undefined;
         sheetCells.set(key, {
           ...(sheetCells.get(key) ?? blankRow(write.rowIdx, write.colIdx)),
           kind: write.kind,
           value: write.value,
+          cachedResult: saved ? String(write.result) : null,
+          syncedAt: saved ? "2026-10-30T00:00:00.000Z" : null,
           updatedBy: accountId,
         });
       }
@@ -111,6 +125,30 @@ const fakeRepo = () => {
         else sheetCells!.delete(key);
       }
     },
+    deleteLines: async (sheetId, column, start, count) => {
+      const field = column === "col_idx" ? "colIdx" : "rowIdx";
+      const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
+      const moved = new Map<string, CellRow>();
+      for (const row of sheetCells.values()) {
+        const index = row[field];
+        if (index >= start && index < start + count) continue;
+        const kept = { ...row, [field]: index < start ? index : index - count };
+        moved.set(`${kept.rowIdx}:${kept.colIdx}`, kept);
+      }
+      cells.set(sheetId, moved);
+    },
+    saveColumnWidths: async (sheetId, patch) => {
+      calls.layouts++;
+      const sheet = sheets.find((item) => item.id === sheetId)!;
+      // like JSON_MERGE_PATCH, a null removes the key
+      const widths = { ...sheet.columnWidths };
+      for (const [col, width] of Object.entries(patch)) {
+        if (width === null) delete widths[col];
+        else widths[col] = width;
+      }
+      sheet.columnWidths = widths;
+    },
+    saveResults: async () => {},
     formatCells: async (sheetId, positions, format, accountId) => {
       calls.formats++;
       const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
@@ -303,6 +341,20 @@ test("loading by sheetId opens that tab's cells", async () => {
   assert.equal(first.cells.length, 0);
 });
 
+test("From Jira sheets load row storage and reject ordinary cell writes", async () => {
+  const { repo } = fakeRepo();
+  const { sheet } = await addSheet("10000", "from_jira", repo);
+  await expect(saveSheetCells("10000", null, sheet.id, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "no" },
+  ], repo)).rejects.toThrow("row inputs");
+  const loaded = await loadSheet("10000", repo, sheet.id, {
+    listJiraRows: async () => [],
+    listRowInputs: async () => [],
+  });
+  expect(loaded.cells).toEqual([]);
+  expect(loaded.rows).toEqual([]);
+});
+
 test("can't load another project's sheet by id", async () => {
   const { repo } = fakeRepo();
   const otherId = await newSheet(repo, "20000");
@@ -481,6 +533,8 @@ test("rowToCell parses booleans and jql json from the database", () => {
     hAlign: null,
     fontFamily: null,
     borders: null,
+    cachedResult: null,
+    syncedAt: null,
     updatedBy: null,
     updatedAt: "2026-10-12T00:00:00.000Z",
   });
@@ -493,6 +547,32 @@ test("rowToCell parses booleans and jql json from the database", () => {
     editorMode: "basic",
   });
   assert.equal(cell.sheetId, "s1");
+  // nothing saved yet
+  if (cell.kind !== "jql") return;
+  assert.equal(cell.result, null);
+  assert.equal(cell.syncedAt, null);
+});
+
+test("rowToCell turns a saved jql result back into a number", () => {
+  const cell = rowToCell("s1", {
+    ...blankRow(0, 0),
+    kind: "jql",
+    value: '{"jql":"status = Done","metric":"timeSpent"}',
+    cachedResult: "12.5",
+    syncedAt: "2026-10-30T04:12:00.000Z",
+  });
+
+  assert.equal(cell.kind, "jql");
+  if (cell.kind !== "jql") return;
+  assert.equal(cell.result, 12.5);
+  assert.equal(cell.syncedAt, "2026-10-30T04:12:00.000Z");
+});
+
+test("rowToCell leaves the result off non-jql cells", () => {
+  const cell = rowToCell("s1", { ...blankRow(0, 0), kind: "manual", value: "5" });
+
+  assert.equal("result" in cell, false);
+  assert.equal("syncedAt" in cell, false);
 });
 
 test("a formula saves and reloads as the same expression", async () => {
@@ -1092,7 +1172,10 @@ test.each([
   const { sheet } = await addSheet("10000", type, repo, config);
   expect(sheet).toMatchObject({ type, name: "Sheet 1", order: 0 });
   expect(await repo.findSheet(sheet.id)).toMatchObject({ config: expected });
-  const loaded = await loadSheet("10000", repo, sheet.id);
+  const loaded = await loadSheet("10000", repo, sheet.id, {
+    listJiraRows: async () => [],
+    listRowInputs: async () => [],
+  });
   expect(loaded.config).toEqual(expected);
   expect(loaded.cells).toEqual([]);
   expect(await listProjectSheets("10000", repo)).toEqual({ sheets: [sheet] });
@@ -1111,4 +1194,358 @@ test.each([
   await expect(addSheet("10000", type, repo, config)).rejects.toThrow();
   expect(counters.size).toBe(0);
   expect(calls.inserts).toBe(0);
+});
+
+// fills a blank tab through saveCells, then deletes column C
+const sheetWithColumns = async (repo: SheetRepo) => {
+  const sheetId = await newSheet(repo);
+  await saveSheetCells("10000", "abc", sheetId, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "a" },
+    { rowIdx: 0, colIdx: 2, kind: "manual", value: "c" },
+    { rowIdx: 0, colIdx: 4, kind: "manual", value: "e", isBold: true },
+    { rowIdx: 1, colIdx: 0, kind: "formula", value: "=SUM(B1:E1)" },
+    { rowIdx: 1, colIdx: 4, kind: "formula", value: "=C1+E1" },
+    { rowIdx: 2, colIdx: 4, kind: "formula", value: "=A1" },
+  ], repo);
+  return sheetId;
+};
+
+const cellAt = (cells: Cell[], rowIdx: number, colIdx: number) =>
+  cells.find((cell) => cell.rowIdx === rowIdx && cell.colIdx === colIdx);
+
+test("deleting a column moves the cells right of it left", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithColumns(repo);
+
+  const { cells } = await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 0, 0)?.value, "a");
+  assert.equal(cellAt(cells, 0, 3)?.value, "e");
+  assert.equal(cellAt(cells, 0, 3)?.isBold, true);
+  assert.equal(cellAt(cells, 0, 4), undefined);
+  assert.isFalse(cells.some((cell) => cell.value === "c"));
+});
+
+test("deleting a column rewrites formulas and saves them where they moved", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithColumns(repo);
+
+  const { cells } = await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 1, 0)?.value, "=SUM(B1:D1)");
+  assert.equal(cellAt(cells, 1, 3)?.value, "=#REF!+D1");
+  assert.equal(cellAt(cells, 2, 3)?.value, "=A1");
+});
+
+test("unchanged formulas aren't saved again", async () => {
+  const { repo, calls } = fakeRepo();
+  const sheetId = await newSheet(repo);
+  await saveSheetCells("10000", "abc", sheetId, [
+    { rowIdx: 0, colIdx: 4, kind: "formula", value: "=A1" },
+  ], repo);
+  const upserts = calls.upserts;
+
+  await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.equal(calls.upserts, upserts);
+});
+
+test("the response is the sheet as getSheet would load it", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithColumns(repo);
+
+  const deleted = await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.deepStrictEqual(deleted, await loadSheet("10000", repo, sheetId));
+});
+
+test("columns can't be deleted on template sheets", async () => {
+  const { repo } = fakeRepo();
+  const { sheet } = await addSheet("10000", "from_jira", repo);
+
+  await expect(
+    deleteSheetColumns("10000", "abc", sheet.id, { startCol: 0, count: 1 }, repo),
+  ).rejects.toThrow("Columns can only be deleted on Blank and Import CSV sheets.");
+});
+
+test.each([
+  { startCol: 0, count: 0 },
+  { startCol: 25, count: 2 },
+  { startCol: -1, count: 1 },
+  { startCol: 1.5, count: 1 },
+  { startCol: "2", count: 1 },
+  null,
+])("a bad column range is rejected: %j", async (input) => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await expect(
+    deleteSheetColumns("10000", "abc", sheetId, input, repo),
+  ).rejects.toThrow("Choose columns inside the grid.");
+});
+
+test("another project's sheet isn't found", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo, "20000");
+
+  await expect(
+    deleteSheetColumns("10000", "abc", sheetId, { startCol: 0, count: 1 }, repo),
+  ).rejects.toThrow("Sheet not found.");
+});
+
+test("a sheet with no saved widths loads them as {}", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  const { columnWidths } = await loadSheet("10000", repo, sheetId);
+
+  assert.deepStrictEqual(columnWidths, {});
+});
+
+test("a saved column width comes back on load", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  const saved = await saveSheetLayout("10000", sheetId, { "2": 240 }, repo);
+
+  assert.deepStrictEqual(saved.columnWidths, { "2": 240 });
+  const { columnWidths } = await loadSheet("10000", repo, sheetId);
+  assert.deepStrictEqual(columnWidths, { "2": 240 });
+});
+
+test("saving a width keeps the other columns and null resets one", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+  await saveSheetLayout("10000", sheetId, { "2": 240 }, repo);
+
+  const kept = await saveSheetLayout("10000", sheetId, { "3": 100 }, repo);
+  assert.deepStrictEqual(kept.columnWidths, { "2": 240, "3": 100 });
+
+  const reset = await saveSheetLayout("10000", sheetId, { "2": null }, repo);
+  assert.deepStrictEqual(reset.columnWidths, { "3": 100 });
+});
+
+test.each([
+  [{}, "Send at least one column width."],
+  [[240], "Column widths must be an object."],
+  [null, "Column widths must be an object."],
+  [{ "26": 240 }, "Choose columns inside the grid."],
+  [{ "-1": 240 }, "Choose columns inside the grid."],
+  [{ "01": 240 }, "Choose columns inside the grid."],
+  [{ A: 240 }, "Choose columns inside the grid."],
+  [{ "0": 23 }, "Column widths must be whole numbers from 24 to 1000."],
+  [{ "0": 1001 }, "Column widths must be whole numbers from 24 to 1000."],
+  [{ "0": 120.5 }, "Column widths must be whole numbers from 24 to 1000."],
+  [{ "0": "120" }, "Column widths must be whole numbers from 24 to 1000."],
+])("bad column widths are rejected: %j", (input, message) => {
+  expect(() => parseColumnWidths(input)).toThrow(message);
+});
+
+test("a bad width saves nothing", async () => {
+  const { repo, calls } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await expect(
+    saveSheetLayout("10000", sheetId, { "0": 120, "1": 5 }, repo),
+  ).rejects.toThrow("Column widths must be whole numbers");
+  assert.equal(calls.layouts, 0);
+});
+
+test("another project's sheet can't save widths", async () => {
+  const { repo, calls } = fakeRepo();
+  const sheetId = await newSheet(repo, "20000");
+
+  await expect(
+    saveSheetLayout("10000", sheetId, { "0": 240 }, repo),
+  ).rejects.toThrow("Sheet not found.");
+  assert.equal(calls.layouts, 0);
+});
+
+test("stored widths split off from the sheet's settings", () => {
+  assert.deepStrictEqual(
+    readStoredLayout("blank", { columnWidths: { "0": 240 } }),
+    { columnWidths: { "0": 240 } },
+  );
+  assert.deepStrictEqual(
+    readStoredLayout("sprint_capacity", {
+      sprintId: 42,
+      columnWidths: { "1": 80 },
+    }),
+    { config: { sprintId: 42 }, columnWidths: { "1": 80 } },
+  );
+  assert.deepStrictEqual(
+    readStoredLayout("from_jira", { jql: "", editorMode: "raw" }),
+    { config: { jql: "", editorMode: "raw" } },
+  );
+});
+
+test("deleting a column moves the widths left with it", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+  await saveSheetLayout("10000", sheetId, { "0": 50, "2": 300, "25": 80 }, repo);
+
+  const { columnWidths } = await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 1, count: 1 }, repo,
+  );
+
+  assert.deepStrictEqual(columnWidths, { "0": 50, "1": 300, "24": 80 });
+});
+
+test("deleting a row leaves the widths alone", async () => {
+  const { repo, calls } = fakeRepo();
+  const sheetId = await newSheet(repo);
+  await saveSheetLayout("10000", sheetId, { "2": 300 }, repo);
+
+  const { columnWidths } = await deleteSheetRows(
+    "10000", "abc", sheetId, { startRow: 1, count: 1 }, repo,
+  );
+
+  assert.deepStrictEqual(columnWidths, { "2": 300 });
+  assert.equal(calls.layouts, 1);
+});
+
+test("deleting a column with no saved widths saves no layout", async () => {
+  const { repo, calls } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await deleteSheetColumns(
+    "10000", "abc", sheetId, { startCol: 1, count: 1 }, repo,
+  );
+
+  assert.equal(calls.layouts, 0);
+});
+
+// fills column A and B through saveCells, for the row tests
+const sheetWithRows = async (repo: SheetRepo) => {
+  const sheetId = await newSheet(repo);
+  await saveSheetCells("10000", "abc", sheetId, [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "1" },
+    { rowIdx: 2, colIdx: 0, kind: "manual", value: "3" },
+    { rowIdx: 4, colIdx: 0, kind: "manual", value: "5", isBold: true },
+    { rowIdx: 0, colIdx: 1, kind: "formula", value: "=SUM(A1:A5)" },
+    { rowIdx: 4, colIdx: 1, kind: "formula", value: "=A3+A5" },
+    { rowIdx: 5, colIdx: 1, kind: "formula", value: "=B1" },
+  ], repo);
+  return sheetId;
+};
+
+test("deleting a row moves the cells below it up", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithRows(repo);
+
+  const { cells } = await deleteSheetRows(
+    "10000", "abc", sheetId, { startRow: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 0, 0)?.value, "1");
+  assert.equal(cellAt(cells, 3, 0)?.value, "5");
+  assert.equal(cellAt(cells, 3, 0)?.isBold, true);
+  assert.equal(cellAt(cells, 4, 0), undefined);
+  assert.isFalse(cells.some((cell) => cell.value === "3"));
+});
+
+test("deleting a row rewrites formulas and saves them where they moved", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithRows(repo);
+
+  const { cells } = await deleteSheetRows(
+    "10000", "abc", sheetId, { startRow: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 0, 1)?.value, "=SUM(A1:A4)");
+  assert.equal(cellAt(cells, 3, 1)?.value, "=#REF!+A4");
+  assert.equal(cellAt(cells, 4, 1)?.value, "=B1");
+});
+
+test("rows can't be deleted on template sheets", async () => {
+  const { repo } = fakeRepo();
+  const { sheet } = await addSheet("10000", "from_jira", repo);
+
+  await expect(
+    deleteSheetRows("10000", "abc", sheet.id, { startRow: 0, count: 1 }, repo),
+  ).rejects.toThrow("Rows can only be deleted on Blank and Import CSV sheets.");
+});
+
+test.each([
+  { startRow: 0, count: 0 },
+  { startRow: 199, count: 2 },
+  { startRow: 1.5, count: 1 },
+  { startCol: 0, count: 1 },
+])("a bad row range is rejected: %j", async (input) => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await expect(
+    deleteSheetRows("10000", "abc", sheetId, input, repo),
+  ).rejects.toThrow("Choose rows inside the grid.");
+});
+
+test("deleting rows on another project's sheet isn't found", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo, "20000");
+
+  await expect(
+    deleteSheetRows("10000", "abc", sheetId, { startRow: 0, count: 1 }, repo),
+  ).rejects.toThrow("Sheet not found.");
+});
+
+const jqlInput = (extra: Record<string, unknown> = {}) => ({
+  rowIdx: 0,
+  colIdx: 0,
+  kind: "jql",
+  value: { jql: "status = Done", metric: "count" },
+  ...extra,
+});
+
+test("a jql cell can come with a finite result, negative included", () => {
+  for (const result of [7, -2]) {
+    const parsed = parseCellInput(jqlInput({ result }));
+    assert.equal(parsed.ok && parsed.cell.kind === "jql" && parsed.cell.result, result);
+  }
+
+  const missing = parseCellInput(jqlInput());
+  assert.equal(missing.ok && missing.cell.kind === "jql" && missing.cell.result, undefined);
+});
+
+test("a jql result that isn't a finite number is rejected", () => {
+  for (const result of ["7", NaN, Infinity]) {
+    assert.deepStrictEqual(parseCellInput(jqlInput({ result })), {
+      ok: false,
+      error: "Jira result must be a number.",
+    });
+  }
+});
+
+test("a jql cell saved with its result reloads with it", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await saveSheetCells("10000", null, sheetId, [jqlInput({ result: 53 })], repo);
+  const [cell] = (await loadSheet("10000", repo, sheetId)).cells;
+
+  assert.equal(cell.kind, "jql");
+  if (cell.kind !== "jql") return;
+  assert.equal(cell.result, 53);
+  assert.equal(cell.syncedAt, "2026-10-30T00:00:00.000Z");
+});
+
+test("a later jql save without a result doesn't keep an earlier one", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+
+  await saveSheetCells("10000", null, sheetId, [
+    jqlInput({ result: 53 }),
+    jqlInput({ value: { jql: "status != Done", metric: "count" } }),
+  ], repo);
+  const [cell] = (await loadSheet("10000", repo, sheetId)).cells;
+
+  assert.equal(cell.kind === "jql" && cell.result, null);
 });
