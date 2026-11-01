@@ -5,7 +5,14 @@ import type {
   RefreshSheetResponse,
 } from "../../shared/api";
 import { runMetricQuery, type MetricJira } from "./query";
-import { loadSheet, type SheetRepo } from "./sheet";
+import { rowToCell, type ResultSave, type SheetRepo } from "./sheet";
+import { rebuildJiraRows, type CapacityRepo } from "./capacity";
+import {
+  rebuildFromJiraRows,
+  type FromJiraRepo,
+  type SearchFromJira,
+} from "./fromJira";
+import type { CapacityIssue } from "./sprint";
 
 // no metric means count
 export type RefreshCell = {
@@ -94,7 +101,9 @@ export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
 
 /**
  * Reruns every jql cell in one tab, each with its own metric.
- * each query gets locked to the project the same way runQuery does it
+ * each query gets locked to the project the same way runQuery does it.
+ * ok results are saved for everyone before returning,
+ * failed cells keep the result they had
  *
  * @param projectId the project from forge's context
  * @param sheetId the tab to refresh
@@ -102,7 +111,8 @@ export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
  * @param jira the jira calls to use, as the viewing user
  * @param rethrow errors that should fail the whole refresh, e.g. consent
  * @returns one result per jql cell, ok or with an error message
- * @throws whatever rethrow says yes to, or if the sheet isn't this project's
+ * @throws whatever rethrow says yes to, if saving fails,
+ *   or if the sheet isn't this project's
  */
 export const refreshProjectSheet = async (
   projectId: string,
@@ -110,8 +120,48 @@ export const refreshProjectSheet = async (
   repo: SheetRepo,
   jira: MetricJira,
   rethrow?: (err: unknown) => boolean,
+  capacity?: {
+    repo: CapacityRepo;
+    searchIssues: (jql: string) => Promise<CapacityIssue[]>;
+  },
+  fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
 ): Promise<RefreshSheetResponse> => {
-  const { cells } = await loadSheet(projectId, repo, sheetId);
+  const sheet = await repo.findSheet(sheetId);
+
+  if (!sheet || sheet.projectId !== projectId) {
+    throw new Error("Sheet not found.");
+  }
+
+  if (sheet.type === "from_jira") {
+    if (!fromJira) throw new Error("From Jira refresh dependencies are required.");
+    const template = await rebuildFromJiraRows(
+      projectId,
+      sheetId,
+      fromJira.repo,
+      fromJira.searchIssues,
+    );
+    return { results: [], template };
+  }
+
+  if (sheet.type === "sprint_capacity") {
+    if (!capacity) {
+      throw new Error("Capacity refresh dependencies are required.");
+    }
+
+    const template = await rebuildJiraRows(
+      projectId,
+      sheetId,
+      capacity.repo,
+      capacity.searchIssues,
+    );
+
+    return { results: [], template };
+  }
+
+  // raw rows keep each query's stored text for the stale-write check
+  const rows = (await repo.listCells(sheetId)).filter(
+    (row) => row.kind === "jql",
+  );
 
   // look up the story points field at most once per refresh,
   // and not at all if no cell needs it
@@ -122,10 +172,112 @@ export const refreshProjectSheet = async (
   };
 
   // async so a bad filter fails just that cell instead of the whole refresh
-  return refreshCells(
-    toRefreshCells(cells),
+  const response = await refreshCells(
+    toRefreshCells(rows.map((row) => rowToCell(sheetId, row))),
     async (jql, metric) =>
       (await runMetricQuery(projectId, metric, jql, sharedJira)).value,
     rethrow,
   );
+
+  // save the ok results for everyone, failed cells keep their old one
+  const byRef = new Map(
+    rows.map((row) => [cellRef(row.rowIdx, row.colIdx), row]),
+  );
+  const saves = response.results.flatMap((result): ResultSave[] => {
+    const row = byRef.get(result.cell);
+    if (!result.ok || !row) return [];
+
+    // the first result counts as a change too
+    const changed =
+      row.cachedResult === null || Number(row.cachedResult) !== result.count;
+    const save = {
+      rowIdx: row.rowIdx,
+      colIdx: row.colIdx,
+      value: row.value ?? "",
+      result: result.count,
+      changed,
+    };
+    return [save];
+  });
+  if (saves.length > 0) await repo.saveResults(sheetId, saves);
+
+  return response;
+};
+
+/**
+ * Refreshes every sheet in a project, one after another.
+ * the #6 trigger calls this as the app, with nobody watching.
+ * every type goes through refreshProjectSheet, so imported sheets'
+ * jql cells update too. a cell with bad jql only fails that cell.
+ * a sheet that throws doesn't stop the rest, but the run still fails
+ * at the end so the queue tries again (refreshing twice is safe)
+ *
+ * @param projectId the project from the jira event
+ * @param repo where sheets and cells are stored
+ * @param jira the jira calls to use, as the app
+ * @param capacity the sprint capacity repo and search, as the app
+ * @param fromJira the From Jira repo and search, as the app
+ * @throws the first sheet's error, once every sheet has been tried
+ */
+export const refreshProject = async (
+  projectId: string,
+  repo: SheetRepo,
+  jira: MetricJira,
+  capacity: {
+    repo: CapacityRepo;
+    searchIssues: (jql: string) => Promise<CapacityIssue[]>;
+  },
+  fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
+): Promise<void> => {
+  const errors: unknown[] = [];
+
+  // one at a time, so a big project doesn't flood jira
+  for (const sheet of await repo.listSheets(projectId)) {
+    try {
+      await refreshProjectSheet(
+        projectId,
+        sheet.id,
+        repo,
+        jira,
+        undefined,
+        capacity,
+        fromJira,
+      );
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+
+  if (errors.length > 0) throw errors[0];
+};
+
+// the parts of a jira event the trigger reads, the rest is ignored.
+// sprint ids come as strings in the event
+export type JiraEvent = {
+  issue?: { fields?: { project?: { id?: string } } };
+  worklog?: { projectId?: string };
+  sprint?: { id?: string | number };
+};
+
+/**
+ * Works out which projects a jira event should refresh.
+ * issue and worklog events say their project. sprint events don't,
+ * so those look up which projects have a capacity sheet for the sprint
+ *
+ * @param event the event forge passed to the trigger
+ * @param findSprintProjects finds the projects with a sheet for a sprint
+ * @returns the project ids to refresh, empty for any other event
+ */
+export const projectsForEvent = async (
+  event: JiraEvent,
+  findSprintProjects: (sprintId: number) => Promise<string[]>,
+): Promise<string[]> => {
+  const projectId = event.issue?.fields?.project?.id ?? event.worklog?.projectId;
+  if (projectId) return [projectId];
+
+  const sprintId = Number(event.sprint?.id);
+  if (Number.isInteger(sprintId) && sprintId > 0) {
+    return findSprintProjects(sprintId);
+  }
+  return [];
 };

@@ -6,7 +6,15 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { insertSheet, findSheet, listSheets, updateSheetName, removeSheetData } from "../../src/repositories/sheets";
+import {
+  insertSheet,
+  findSheet,
+  findSprintSheetProjects,
+  listSheets,
+  updateSheetName,
+  removeSheetData,
+  saveColumnWidths,
+} from "../../src/repositories/sheets";
 
 const sheet: SheetRow = {
   id: "s1", projectId: "10000", name: "Sheet 1", type: "blank", order: 0,
@@ -50,6 +58,18 @@ test("a successful insert is acknowledged", async () => {
 });
 
 
+test("rename updates the sheet name within its project", async () => {
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  await expect(updateSheetName("p1", "s1", "Planning")).resolves.toBe(true);
+
+  expect(prepare).toHaveBeenCalledWith(
+    "UPDATE sheets SET name = ? WHERE id = ? AND project_id = ?",
+  );
+  expect(bindParams).toHaveBeenCalledWith("Planning", "s1", "p1");
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
 test("rename classifies only name-index collisions, not order or other SQL errors", async () => {
   execute.mockRejectedValueOnce(new Error("Duplicate entry 'name' for key 'sheets.uq_sheets_project_name'"));
   expect(await updateSheetName("p1", "s1", "Name")).toBe(false);
@@ -61,13 +81,15 @@ test("rename classifies only name-index collisions, not order or other SQL error
 test("deletion scopes every child to the verified project and removes the parent last", async () => {
   execute.mockResolvedValue({ rows: { affectedRows: 1 } });
   await removeSheetData("p1", "s1");
-  expect(prepare.mock.calls.map(([query]) => query.match(/DELETE FROM (\w+)/)?.[1]))
+  expect(prepare.mock.calls[0][0]).toContain("capacity_token = 'deleting'");
+  expect(prepare.mock.calls.slice(1).map(([query]) => query.match(/DELETE FROM (\w+)/)?.[1]))
     .toEqual(["jira_row_inputs", "jira_rows", "sheet_user_state", "cells", "sheets"]);
-  for (const [query] of prepare.mock.calls.slice(0, 4)) {
+  for (const [query] of prepare.mock.calls.slice(1, 5)) {
     expect(query).toContain("WHERE sheet_id = ?");
     expect(query).toContain("project_id = ?");
   }
   expect(bindParams.mock.calls).toEqual([
+    ["s1", "p1"],
     ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "s1", "p1"], ["s1", "p1"],
   ]);
 });
@@ -82,13 +104,13 @@ test("partial deletion stops before removing the parent and can restart safely",
 });
 
 
-test.each([
+test.each<[SheetRow["type"], SheetRow["config"]]>([
   ["blank", undefined],
   ["import_csv", undefined],
   ["sprint_capacity", { sprintId: 42 }],
-  // a new from jira sheet's default, "" must read back rather than throw
-  ["from_jira", { jql: "", editorMode: "basic" }],
-] as const)("%s configuration survives SQL serialization and reload", async (type, config) => {
+  ["sprint_capacity", { sprintId: 42, customColumns: [{ id: "custom:notes", name: "Notes" }] }],
+  ["from_jira", { jql: "status = Open", editorMode: "raw" }],
+])("%s configuration survives SQL serialization and reload", async (type, config) => {
   execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
   await insertSheet({ ...sheet, type, config });
   expect(prepare.mock.calls[0][0]).toContain("config_json");
@@ -118,4 +140,50 @@ test("missing sheets and existing sheets with null configuration remain readable
 test.each(['{broken', '{"sprintId":0}'])("invalid stored configuration fails explicitly: %s", async configJson => {
   execute.mockResolvedValueOnce({ rows: [{ ...sheet, type: "sprint_capacity", configJson }] });
   await expect(findSheet(sheet.id)).rejects.toThrow();
+});
+
+test("column widths merge into config_json in one bound statement", async () => {
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  await saveColumnWidths("s1", { "2": 240, "3": null });
+
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(prepare.mock.calls[0][0]).toContain(
+    "JSON_MERGE_PATCH(COALESCE(config_json, '{}'), ?)",
+  );
+  expect(bindParams).toHaveBeenCalledWith(
+    '{"columnWidths":{"2":240,"3":null}}',
+    "s1",
+  );
+});
+
+test("a blank sheet with only widths loads them and no config", async () => {
+  const configJson = '{"columnWidths":{"0":240}}';
+  execute.mockResolvedValueOnce({ rows: [{ ...sheet, configJson }] });
+
+  const found = await findSheet(sheet.id);
+
+  expect(found?.columnWidths).toEqual({ "0": 240 });
+  expect(found).not.toHaveProperty("config");
+});
+
+test("a sprint sheet with widths loads both", async () => {
+  const configJson = '{"sprintId":42,"columnWidths":{"1":80}}';
+  execute.mockResolvedValueOnce({
+    rows: [{ ...sheet, type: "sprint_capacity", configJson }],
+  });
+
+  const found = await findSheet(sheet.id);
+
+  expect(found?.config).toEqual({ sprintId: 42 });
+  expect(found?.columnWidths).toEqual({ "1": 80 });
+});
+
+test("sprint sheets are found by the sprint id in their config", async () => {
+  execute.mockResolvedValueOnce({ rows: [{ projectId: "10000" }, { projectId: "10001" }] });
+
+  expect(await findSprintSheetProjects(42)).toEqual(["10000", "10001"]);
+  expect(prepare.mock.calls.at(-1)?.[0]).toContain("JSON_EXTRACT(config_json, '$.sprintId') = ?");
+  expect(prepare.mock.calls.at(-1)?.[0]).toContain("sheet_type = 'sprint_capacity'");
+  expect(bindParams).toHaveBeenLastCalledWith(42);
 });

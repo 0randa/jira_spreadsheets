@@ -85,7 +85,9 @@ Everything else remains ordinary TypeScript. Resolvers pass real repository/clie
 | `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Validate payloads, read trusted context, call services |
 | `services/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Application logic and orchestration |
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL access and migrations |
-| `clients/` | `jira.ts`, `jiraResponse.ts` | Jira REST access and Jira-response handling |
+| `clients/` | `jira.ts`, `jiraResponse.ts`, `queue.ts` | Jira REST access, Jira-response handling, and the Forge async queue (`@forge/events`) |
+| `triggers/` | `jiraEvents.ts` | Forge trigger for Jira events; queues project refreshes. Own manifest function, not `index.ts` |
+| `consumers/` | `projectRefresh.ts` | Forge queue consumer; refreshes a project as the app. Own manifest function |
 | `utils/` | `context.ts`, `payload.ts` | Shared trusted-context and payload helpers |
 | `shared/api.ts` | | Shared request/reply types; types only |
 
@@ -104,13 +106,18 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `listSheets` | none | Return worksheet metadata for the current project |
 | `createSheet` | `{ type, config? }` | Create worksheet metadata with validated settings |
 | `getSheet` | `{ sheetId }` | Load one project-owned worksheet and its stored cells |
-| `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs |
+| `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs; a JQL input may carry its `result` |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
+| `deleteColumns` | `{ sheetId, startCol, count }` | Delete Blank/Import CSV columns, move later cells left and rewrite formula references; returns the sheet like `getSheet` |
+| `deleteRows` | `{ sheetId, startRow, count }` | Delete Blank/Import CSV rows, move later cells up and rewrite formula references; returns the sheet like `getSheet` |
 | `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
-| `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells for one worksheet |
+| `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells or rebuild Jira-backed template rows |
+| `setFromJiraFilter` | `{ sheetId, jql, editorMode, confirmed? }` | Validate and save a From Jira filter, reconciling rows and clearing custom values on deliberate replacement |
+| `saveRowInputs` | `{ sheetId, inputs }` | Save template custom values; Sprint Capacity also accepts Available Hours |
+| `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | `{ sheetId, name?, columnKey? }` | Manage stable custom column definitions and values on either Jira-backed template |
 
 If an `invoke` fails, its promise rejects. Forge may wrap error messages, so callers should not depend on exact wrapper text.
 
@@ -124,7 +131,8 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 - `createSheet` accepts `blank`, `import_csv`, `sprint_capacity` and `from_jira`.
 - Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer). From Jira omits `config`; the backend saves `{ jql: "", editorMode: "basic" }`, where `""` means the whole project (Schema §Q.2).
 - Settings are validated before sheet number allocation, serialized to `sheets.config_json`, and decoded on repository reads. `getSheet` returns optional top-level `config`; tab summaries stay unchanged. Invalid stored JSON/settings fail explicitly; SQL NULL remains readable for existing sheets.
-- Creation stores metadata/settings only. Sprint listing, Jira row generation and CSV import processing remain separate features. From Jira JQL validation here checks shape, not Jira syntax or project scoping.
+- `config_json` also holds `columnWidths` on any sheet type. `saveSheetLayout` merges them in with one `JSON_MERGE_PATCH` statement, so settings and other columns are kept; `getSheet` always returns `columnWidths` (`{}` when none). `deleteColumns` shifts saved widths left with the cells.
+- Jira-backed creation fetches its Jira result before allocating a worksheet, then fills stored rows. From Jira starts on all visible project issues; Sprint Capacity uses the selected sprint. A SQL failure after insertion leaves a sheet that Refresh can reconcile. CSV import processing remains separate.
 - `runQuery({ metric, jql })` is a selected-cell aggregate operation used by Blank Grid. `metric` is `count`, `storyPoints` or `timeSpent`.
 
 **Typed in `shared/api.ts` but not implemented yet** (see `docs/design/backend-spec.md`; `TODO(#n)` comments in `src/` mark where each lands):
@@ -149,8 +157,8 @@ When these operations are implemented, add their exact request/reply types to `s
 | `projects` | ✅ Used | One row per Jira project; includes `next_sheet_number` |
 | `sheets` | ✅ Used | Worksheet metadata, order, type/config and sync metadata |
 | `cells` | ✅ Used | Sparse editable cells, JQL definitions/results and formatting fields |
-| `jira_rows` | ❌ Planned | Jira-controlled rows for From Jira and Sprint Capacity |
-| `jira_row_inputs` | ❌ Planned | User-entered values associated with stable Jira rows |
+| `jira_rows` | ✅ Used | Jira-controlled rows for From Jira and Sprint Capacity |
+| `jira_row_inputs` | ✅ Used | User-entered values associated with stable Jira rows |
 | `sheet_user_state` | ❌ Planned | Per-user last-seen state for returning-user notifications |
 
 **Import type decision:** new runtime code should use `sheet_type = 'import_csv'`. Older schema/design comments that say `import_excel` are stale design terminology and must not be used to imply XLSX support. `sheet_type` is stored as text rather than a SQL enum, so accepting `import_csv` is primarily a shared-contract/validation change; add a migration only if a deployed constraint or existing persisted value actually requires one.
@@ -166,7 +174,8 @@ When these operations are implemented, add their exact request/reply types to `s
 - Worksheet positions are unique within a project through the `v3_008` `(project_id, sheet_order)` index.
 - `projects.next_sheet_number` is the project-local counter used when allocating default `Sheet N` names.
 - Relationships between the six tables are logical. The schema does not rely on foreign keys or cascade deletion.
-- Several fields are reserved for future functionality, including formatting, cached Jira results, sync timestamps and worksheet configuration.
+- Several fields are reserved for future functionality, including the `jira_rows` sync timestamps and `sheet_user_state`.
+- A JQL cell's saved result lives in `cells.cached_result`, with `jql_last_synced_at` returned as `syncedAt`. Content writes replace or clear it (rules in §6.1), so a result never outlives the query that produced it.
 
 Feature rules that depend on these constraints, including creation concurrency and deletion recovery, belong in `WORKBOOK_BEHAVIOUR.md`.
 
@@ -273,7 +282,7 @@ A trigger is **not required** for migrations in the current architecture. A futu
 3. Missing and cross-project worksheet IDs use the same not-found behaviour so callers cannot probe another project's sheet IDs.
 4. Every resolver validates its payload before passing values into services.
 5. SQL uses bound `?` parameters / `bindParams`, never interpolated user text.
-6. Jira calls use `api.asUser()` where the backend is acting for the current viewer.
+6. Jira calls use `api.asUser()` where the backend is acting for the current viewer. The only exception is the background Jira-event path (#6), which has no viewer and asks Jira as the app (§5.1).
 7. Backend security checks must not be moved solely into the frontend.
 8. Realtime subscriptions, if introduced, must be authorised for the relevant project/worksheet.
 
@@ -332,7 +341,8 @@ project = DEMO AND (status = "To Do" OR assignee = currentUser())
 Only `clients/` should import `@forge/api`.
 
 Current Jira integration rules:
-- Use `api.asUser()` for viewer-scoped Jira reads.
+- Use `api.asUser()` for viewer-scoped Jira reads. That covers everything a user does: queries, Refresh, sheet creation and lookups.
+- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. Nothing calls them until the trigger lands.
 - Project scoping is enforced in backend logic, not trusted to frontend JQL.
 - Count queries use Jira's approximate-count API and return `approximate: true`.
 - Jira validation errors may propagate to the caller.
@@ -396,6 +406,8 @@ Backend cell updates are replacements of one stored cell state, not independent 
 - Value changes must preserve formatting unless the operation intentionally changes it.
 - Do not persist toolbar visual state separately. UI state should derive from persisted cell data.
 - Stale Jira work for an old JQL definition must not repopulate a cell after its kind/query has changed.
+- A JQL save with `result` stores it with both timestamps set to now; any other content write (manual, formula, JQL without `result`, clear) sets all three cache columns to NULL.
+- Refresh saves each ok JQL result (`saveResults`) only where the cell still holds the same stored query text it ran. `jql_last_synced_at` moves on every save, `jql_changed_at` only when the number differs, and `updated_at` stays put. A failed cell keeps its last saved result, and a failed save fails the refresh.
 - Persist supported scalar type information consistently through `value_type`.
 
 ### 6.2 Multi-step writes and reconciliation
@@ -413,6 +425,8 @@ Shared strategy:
 8. Never delete all old state first when a safer reconcile/upsert approach is available.
 
 This applies to deletion, future Jira-row reconciliation, background sync and other multi-statement workflows.
+
+Column and row deletes move cells by parking them at a negative `col_idx` or `row_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. A failed delete must not be retried as-is, because retrying deletes another column or row.
 
 ### 6.3 Stale asynchronous work
 
@@ -477,7 +491,7 @@ These are architectural directions, not a statement that the milestone is alread
 
 From Jira uses one saved sheet-level Basic/raw JQL filter and a Jira-backed row model. It is not a collection of selected-cell aggregate queries.
 
-Target backend rules:
+Implemented backend rules:
 - Persist the saved sheet-level filter/config separately from row data.
 - Validate and execute a proposed project-scoped filter **before** destructive replacement writes.
 - Jira-owned fields are stored in `jira_rows`; user-created editable columns are stored separately in `jira_row_inputs`.
@@ -492,8 +506,11 @@ Target backend rules:
   - invalid JQL/API failure keeps the old saved filter, rows and custom inputs;
   - on valid confirmed replacement, rebuild the Jira result set and clear **all existing custom row input values**, including overlapping issues;
   - preserve custom column definitions in `sheets.config_json`.
-- Because replacement is multi-step, use retryable/idempotent reconciliation and do not claim transaction-style rollback.
-- Background work must re-check that the saved filter still matches the filter used to produce the result before applying row changes.
+- `searchFromJiraIssues` fetches every enhanced-search page as the viewing user before any destructive write, sharing one pager with Sprint Capacity. A filter matching more than 5000 issues is rejected with a message asking the user to narrow it. `ORDER BY` remains outside the project-scoped filter parentheses.
+- `getSheet` returns `rows` with read-only `jiraValues` (issue ID/key, summary, status, assignee, issue type and priority) and editable `inputs`; `cells` is empty. `saveCells` rejects template writes.
+- Both template types reuse the existing `capacity_token`, expiry and pending fields; no new migration is required. The lease serializes refresh, filter replacement, custom column mutations and row-input saves, and fences expired writers. The filter is reloaded after acquiring the lease and held through search and reconciliation.
+- Replacement marks the sheet pending, clears all custom inputs in one statement, reconciles rows through the shared `writeJiraRows`, then saves the new filter and completes sync metadata. These SQL steps are non-atomic: a SQL failure may leave partial changes; retry replacement or Refresh to reconcile. Jira validation/API failures happen before these writes.
+- Normal refresh upserts Jira values/order without touching continuing custom inputs. Custom definitions live in `config_json.customColumns` and survive refresh and filter replacement.
 
 The confirmation wording and user-visible behaviour belong in `WORKBOOK_BEHAVIOUR.md`.
 
@@ -523,6 +540,69 @@ User-facing column/editability rules belong in `WORKBOOK_BEHAVIOUR.md`.
 ### 6.7 CSV import persistence and export boundary
 
 **Import scope:** `.csv` only. XLSX import/export is outside the MVP.
+
+The backend import path is implemented as `invoke("importCsv", { fileName, cells })`.
+The frontend remains unchanged. A caller must parse the CSV first and send zero-based
+ordinary cell inputs; `fileName` must end in `.csv` (case insensitive). The backend
+does not read file bytes or validate a CSV dialect from the supplied name.
+
+```ts
+const response = await invoke("importCsv", {
+  fileName: "report.csv",
+  cells: [
+    { rowIdx: 0, colIdx: 0, kind: "manual", value: "00123" },
+    { rowIdx: 0, colIdx: 1, kind: "manual", value: "123", valueType: "number" },
+  ],
+});
+```
+
+Successful responses contain `{ sheet, importedCells }`. All parsed inputs are
+validated with the existing cell/format validators before a sheet number is
+allocated. Limits are 200 rows × 26 columns, 5,200 unique input positions, 32,767
+characters per value, and 400 KiB for the UTF-8 JSON payload. Oversized or invalid
+input rejects the call instead of truncating. Empty input can create an empty sheet;
+unformatted empty cells are skipped and do not count in `importedCells`.
+
+Manual strings default to `valueType: "text"`; explicit numeric text can use
+`valueType: "number"`. The backend stores the marker in the existing `value_type`
+column and returns it as optional `valueType` metadata through `getSheet`. Leading
+zeros are never inferred away. A manual string beginning with `=` stays literal;
+an explicitly marked `formula` cell stores the expression for frontend calculation.
+Supported formatting can accompany any imported cell, but CSV itself does not
+provide spreadsheet styles. Imported cells cannot contain JQL or Jira sync state.
+Style-only edits preserve scalar metadata; content edits replace it consistently.
+
+The repository writes validated cells in 500-cell statements before inserting the
+sheet row. The existing app-generated name and append-position retry rules are
+reused. This publication order prevents a failed cell batch from exposing a
+half-populated sheet in `listSheets`. No transaction, dependency or migration is
+required. Import cleanup handles both unpublished cells and an uncertain sheet
+publication, scoped to the generated ID and trusted project. It retries transient
+cleanup errors. Persistence failures return `error.code: "IMPORT_FAILED"`; exhausted
+cleanup returns `"IMPORT_CLEANUP_INCOMPLETE"` with the generated ID for administrator
+recovery. Neither is a successful import.
+
+A process termination can leave unpublished orphan cells if cleanup cannot run;
+they are not a visible worksheet and require administrative cleanup. A transport
+failure can also lose a successful acknowledgement; callers should reconcile the
+worksheet list before retrying, since this single-request API has no idempotency
+key. Larger imports and resumable/background ingestion remain outside this slice.
+
+Implementation: `src/services/importCsv.ts`, `src/resolvers/importCsv.ts`,
+`src/repositories/importCsv.ts`, and the existing cell repository. Tests cover
+import/reload/edit, preserved text and numeric types, formulas/styles, project
+isolation, invalid inputs, payload limits, bulk chunks, later-batch failures,
+publication conflicts, and cleanup retries. Hosted Forge SQL verification remains
+required before release.
+
+Changed files for this backend slice:
+- Runtime: `src/services/importCsv.ts`, `src/resolvers/importCsv.ts`,
+  `src/repositories/importCsv.ts`, `src/repositories/cells.ts`,
+  `src/services/sheet.ts`, `src/index.ts`.
+- Contracts/status: `shared/api.ts`, `openapi.yaml`, `BACKEND.md`,
+  `WORKBOOK_BEHAVIOUR.md`.
+- Tests: `test/helpers/importCsv.ts`, `test/services/importCsv.test.ts`,
+  `test/repositories/importCsv.test.ts`, `test/resolvers/importCsv.test.ts`.
 
 Ownership:
 - Frontend selects and parses the CSV file.
@@ -692,20 +772,13 @@ Target backend/frontend pieces:
 | Frontend subscription | Receive invalidation and request authoritative state |
 | Manual Refresh resolver | Call the same reconciliation logic on demand |
 
-Illustrative trigger shape:
+What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 
-```yaml
-modules:
-  trigger:
-    - key: jira-issue-change-trigger
-      function: on-jira-issue-change
-      events:
-        - avi:jira:created:issue
-        - avi:jira:updated:issue
-        - avi:jira:deleted:issue
-```
-
-This example is illustrative. Keep the project's existing manifest modules and declare the required Jira/Forge scopes rather than replacing the manifest wholesale.
+- **Trigger** (`jira-changes` in `manifest.yml`, `src/triggers/jiraEvents.ts`): issue created/updated/deleted, worklog created/updated/deleted, and sprint updated/closed/deleted. `projectsForEvent` (`src/services/refresh.ts`) reads the project from issue and worklog events; sprint events use `findSprintSheetProjects`. Assigning an issue also sends `updated:issue`, so `assigned:issue` isn't needed.
+- **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
+- **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
+- Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
+- Not built yet: Realtime publishing, sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security
 

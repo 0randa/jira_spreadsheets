@@ -1,0 +1,30 @@
+import type { Request } from "@forge/resolver";
+import type { ListSprintsResponse } from "../../shared/api";
+import {
+  listProjectBoards,
+  listBoardSprints,
+} from "../clients/jira";
+import { listProjectSprints } from "../services/sprint";
+import { getProjectContext } from "../utils/context";
+
+/**
+ * Lists the sprints a capacity sheet can be made from.
+ * frontend calls: invoke("listSprints")
+ * the project comes from Forge context, never the payload
+ *
+ * @param req the request forge passes in
+ * @returns { sprints: [{ id, name, state }] }
+ * @throws if there's no project or Jira fails
+ */
+export const listSprints = async (
+  req: Request,
+): Promise<ListSprintsResponse> => {
+  const { projectId } = getProjectContext(req);
+
+  const sprints = await listProjectSprints(projectId, {
+    listProjectBoards,
+    listBoardSprints,
+  });
+
+  return { sprints };
+};

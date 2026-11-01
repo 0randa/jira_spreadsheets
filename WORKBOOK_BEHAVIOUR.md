@@ -124,6 +124,7 @@
 - Behaviour:
   - Refresh the selected worksheet's Jira data while preserving unsaved manual edits.
   - Late results must not overwrite another worksheet or newer input.
+  - Each JQL cell keeps one saved result shared by everyone, loaded with the sheet. A failed refresh keeps the last saved result; editing or clearing the cell drops it.
 
 - Frontend:
   - Status: ✅ Implemented.
@@ -150,19 +151,21 @@
 - Backend:
   - Status: ✅ Implemented.
     - Explicit-sheet refresh is connected; live verification is pending.
+    - Saved results are backend-only: the frontend doesn't yet show `result`/`syncedAt` from `getSheet` or send `result` with JQL saves.
   - How:
     - The frontend wrapper passes the selected ID to `refreshSheet({ sheetId })`.
     - `refreshSheet({ sheetId })` calls `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts).
-    - Call `loadSheet` to check ownership and load the requested worksheet's saved cells.
+    - Check ownership with `findSheet`, then read the worksheet's saved cells with `listCells`.
     - Extract saved JQL cells and scope each query to the trusted project.
     - `refreshCells` uses `Promise.allSettled` to return per-cell values or errors. Each cell runs its own metric through `runMetricQuery`; the Story Points field is looked up at most once per refresh.
     - Propagate designated errors, including consent failures.
-    - Return refreshed counts without persisting them.
+    - Save each successful result with `saveResults` before returning, only where the cell still holds the query that ran. Failed cells keep their saved result.
+    - `saveCells` saves a JQL cell's `result` when the frontend sends one (its `runQuery` value); any other content write clears the saved result.
   - Justification:
     - Loading saved definitions ties refresh to the requested worksheet's acknowledged state, rather than unsaved frontend input.
     - Backend project scoping keeps every refreshed query within the trusted project, even when a saved definition contains raw JQL.
     - Per-cell results preserve successful counts when another query fails; rejecting the whole result would discard those usable results.
-    - Returning counts without saving them leaves this as a display refresh; stored-data synchronisation remains a separate, unfinished capability.
+    - Saving results lets a worksheet open with its last known numbers instead of rerunning every query. Skipping cells whose query changed keeps an old result off a new query.
 
 ### 1.4 Synchronisation and change notifications
 
@@ -179,10 +182,17 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - Automatic closed-sheet synchronisation and per-user notification tracking are missing.
+  - Status: ❌ Partly implemented.
+    - Jira issue, worklog and sprint changes queue a refresh of the project's sheets about 10 seconds later, even with every sheet closed.
+    - That refresh saves Sprint Capacity rows and the JQL results in every sheet. An older run that finishes last can still overwrite a newer result (time guard not built).
+    - Per-user notification tracking is missing (#7). Not yet checked on a hosted Forge environment.
   - How:
+    - A Forge trigger reads the project from the event (sprint events look up the Sprint Capacity sheets for that sprint) and pushes it to the `project-refresh` queue with a 10-second delay, one run per project at a time.
+    - The queue consumer refreshes every sheet in the project through the same service as manual Refresh, asking Jira as the app.
+    - A failed sheet doesn't stop the others; the run then fails so the queue retries.
   - Justification:
+    - The trigger has no signed-in user, so it can't ask Jira as one (D2). The shared result already assumes everyone in a project can see the same issues.
+    - The delay gives Jira search time to catch up, and one run per project at a time stops overlapping runs saving out of order.
 
 ## 2. Worksheet space
 
@@ -415,6 +425,7 @@
     - Creation accepts only `type: "blank"`.
     - Store manual values and JQL definitions through the shared cell model.
     - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
+    - `deleteColumns` and `deleteRows` delete a column or row range, move later cells back with their formatting and rewrite formula references (`#REF!` for deleted ones). The frontend doesn't call them yet.
   - Justification:
     - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
     - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.
@@ -438,10 +449,14 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No sheet-filter or update workflow.
+  - Status: ✅ Implemented in the backend; hosted verification pending.
   - How:
+    - `setFromJiraFilter` validates and searches the project-scoped JQL before writing. Save Basic/raw mode with the filter.
+    - Changing JQL when custom values exist requires `confirmed: true`; failure to confirm changes nothing.
+    - Valid replacement clears all custom row values, including overlapping issues, and preserves column definitions. Saving the same JQL preserves values.
+    - Jira failures leave saved data unchanged. SQL reconciliation is non-atomic and retryable.
   - Justification:
+    - Validate the result before clearing user values; keep filter replacement separate from ordinary refresh.
 
 #### 2.3.2 From Jira worksheet
 
@@ -458,10 +473,13 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No From Jira creation workflow; creation currently accepts only Blank Grid.
+  - Status: ✅ Implemented in the backend; frontend integration and hosted verification pending.
   - How:
+    - Creation fetches all visible project issues; `getSheet` reloads stored Jira rows and custom inputs without a Jira request.
+    - Jira fields are read-only. Custom column operations and `saveRowInputs` use stable column IDs and `issue:<id>` row keys.
+    - Refresh updates Jira values/display order, preserves continuing inputs, removes departed issues and their inputs, and adds new issues with blank inputs.
   - Justification:
+    - Stable issue IDs prevent sorting or refresh from attaching custom values to another issue.
 
 ### 2.4 Sprint Capacity Planning
 
@@ -482,8 +500,8 @@
 - Backend:
   - Status: ❌ Not implemented.
     - No sprint-specific toolbar or data-update workflow.
-  - How:
-  - Justification:
+  - How: Sprint listing, row refresh, Available Hours and custom-column resolvers now exist; the toolbar still needs frontend wiring.
+  - Justification: Backend calls are ready, but the toolbar is not a backend-rendered surface.
 
 #### 2.4.2 Sprint Capacity Planning worksheet
 
@@ -505,10 +523,11 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No planning creation workflow; creation currently accepts only Blank Grid.
-  - How:
-  - Justification:
+  - Status: ❌ Partly implemented.
+    - Creation/config, paginated sprint selection and issue retrieval, allocation aggregation, row persistence/loading, manual inputs, refresh reconciliation and manual custom columns are implemented and covered by local tests.
+    - Custom formulas remain pending D5. Unattended sync remains feature #6. Hosted Jira/SQL verification is outstanding.
+  - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing createSheet/getSheet/refreshSheet calls dispatch to the template path. `createSheet` fetches the sprint from Jira before inserting the sheet, so a Jira error creates no sheet; if storing the rows fails afterwards, the empty sheet stays and Refresh fills it. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Frontend integration and derived capacity calculations remain frontend work; this branch changes the backend only.
+  - Justification: Manual custom values are supported while formula semantics remain unresolved; incomplete estimates are flagged and never presented as confirmed zero-work capacity.
 
 ### 2.5 Import CSV
 
@@ -525,10 +544,10 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - Import creation/persistence is not implemented; target behaviour reuses shared saving and cell-level Jira-query operations.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (shared cell backend).
+    - Imported sheets use existing saving and cell-level Jira-query operations; frontend toolbar integration remains separate.
+  - How: Import persistence is now implemented through `importCsv`; frontend toolbar integration remains separate.
+  - Justification: The imported sheet uses the ordinary cell model and the existing Blank Grid editing/query path.
 
 #### 2.5.2 Imported worksheet
 
@@ -548,10 +567,11 @@
   - Justification:
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No Import CSV creation workflow exists; current creation accepts only Blank Grid.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (local tests; hosted Forge verification pending).
+    - `importCsv` accepts frontend-parsed CSV cells, validates before writing, persists values/scalar types/formulas/supported formatting, and publishes a new independent `import_csv` sheet only after all batches complete.
+    - Failed imports clean staged data; cleanup failures return an explicit error. CSV parsing and the chooser are not changed by this backend-only work.
+  - How: `services/importCsv.ts`, `resolvers/importCsv.ts`, `repositories/importCsv.ts`, and bulk insertion in `repositories/cells.ts`; API types in `shared/api.ts` and `openapi.yaml`.
+  - Justification: Existing cell validation, name allocation and editing paths are reused. Numeric meaning is stored in the existing `value_type` column, while identifiers such as `00123` remain text. No JQL or Jira sync metadata is introduced during import.
 
 ## 3. Worksheet tabs
 

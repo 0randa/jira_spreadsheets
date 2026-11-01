@@ -39,6 +39,214 @@ tags:
     description: Re-run JQL cells, in `src/resolvers/refresh.ts`
 
 paths:
+  /importCsv:
+    post:
+      tags: [Sheet]
+      operationId: importCsv
+      summary: Persist a frontend-parsed CSV as a new independent worksheet
+      description: |
+        `invoke("importCsv", { fileName, cells })`. CSV only; file parsing belongs
+        to the caller. Validate the entire payload before creation. The parsed
+        JSON payload must be at most 400 KiB, with unique positions inside the
+        200 × 26 grid. Text is preserved verbatim; no automatic numeric or formula
+        detection is performed. Jira cells are rejected. All cell chunks must save
+        before the new import_csv sheet is published. On an ordinary persistence
+        failure, cleanup is attempted and an error response is returned. Validation
+        failures reject the invoke call. An uncertain transport response requires
+        reconciling listSheets before retrying creation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportCsvRequest'
+      responses:
+        "200":
+          description: Completed import or explicit persistence/cleanup failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportCsvResponse'
+        default:
+          $ref: '#/components/responses/Failed'
+  /listSprints:
+    post:
+      tags: [Jira]
+      operationId: listSprints
+      summary: List unique sprints from the current project's Scrum boards
+      responses:
+        "200":
+          description: All visible sprints, deduplicated by ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sprints]
+                properties:
+                  sprints:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SprintOption'
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /setFromJiraFilter:
+    post:
+      tags: [Sheet]
+      operationId: setFromJiraFilter
+      summary: Validate and replace a From Jira sheet's saved filter and rows
+      description: |
+        Project-scoped Jira search completes before data writes. A changed JQL
+        clears all custom row values, including overlapping issues; column
+        definitions remain. When values exist, confirmed must be true.
+        SQL reconciliation is retryable and non-atomic. Jira failures preserve
+        the saved filter, rows and inputs. The same JQL preserves custom values.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, jql, editorMode]
+              properties:
+                sheetId:
+                  type: string
+                jql:
+                  type: string
+                  maxLength: 32767
+                editorMode:
+                  type: string
+                  enum: [basic, raw]
+                confirmed:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Saved filter and reconciled row count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rowCount, changed]
+                properties:
+                  rowCount:
+                    type: integer
+                  changed:
+                    type: boolean
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /saveRowInputs:
+    post:
+      tags: [Sheet]
+      operationId: saveRowInputs
+      summary: Save only changed Available Hours or custom input values
+      description: Sprint Capacity and From Jira custom columns. Null clears a value. Formula and JQL kinds are unsupported.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, inputs]
+              properties:
+                sheetId:
+                  type: string
+                inputs:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    $ref: '#/components/schemas/RowInput'
+      responses:
+        "200":
+          description: Every requested write completed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [saved]
+                properties:
+                  saved:
+                    type: integer
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /addCustomColumn:
+    post:
+      tags: [Sheet]
+      operationId: addCustomColumn
+      summary: Add a manual custom column with a stable server-generated ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, name]
+              properties:
+                sheetId:
+                  type: string
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+      responses:
+        "200":
+          $ref: '#/components/responses/CustomColumns'
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /renameCustomColumn:
+    post:
+      tags: [Sheet]
+      operationId: renameCustomColumn
+      summary: Rename a custom column while keeping its ID and values
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, columnKey, name]
+              properties:
+                sheetId:
+                  type: string
+                columnKey:
+                  type: string
+                  pattern: '^custom:[A-Za-z0-9-]{1,120}$'
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+      responses:
+        "200":
+          $ref: '#/components/responses/CustomColumns'
+        default:
+          $ref: '#/components/responses/Failed'
+
+  /deleteCustomColumn:
+    post:
+      tags: [Sheet]
+      operationId: deleteCustomColumn
+      summary: Delete a custom column and its inputs on this sheet; safe to retry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, columnKey]
+              properties:
+                sheetId:
+                  type: string
+                columnKey:
+                  type: string
+                  pattern: '^custom:[A-Za-z0-9-]{1,120}$'
+      responses:
+        "200":
+          $ref: '#/components/responses/CustomColumns'
+        default:
+          $ref: '#/components/responses/Failed'
   /ping:
     post:
       tags: [Helpers]
@@ -111,8 +319,11 @@ paths:
         The backend picks the name, "Sheet N", where N keeps counting up
         per project and is never reused, even after a delete. Tab names are
         unique within a project. Jira-backed sheets require configuration, stored
-        in `sheets.config_json`. Creation stores metadata/settings only; Jira row
-        generation and CSV cell import are separate workflows.
+        in `sheets.config_json`. A `from_jira` sheet fetches visible project issues
+        before creation and fills its stored rows. A `sprint_capacity` sheet fetches its sprint
+        from Jira before it is created and stores the assignee rows, so a Jira
+        error (including a consent prompt) creates no sheet. Other types store
+        metadata/settings only; CSV cell import is a separate workflow.
       requestBody:
         required: true
         content:
@@ -290,6 +501,118 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /deleteColumns:
+    post:
+      tags: [Sheet]
+      operationId: deleteColumns
+      summary: Delete columns and move the cells after them left
+      description: |
+        `invoke("deleteColumns", { sheetId, startCol, count })`.
+
+        Deletes columns `startCol` to `startCol + count - 1` (0-based) and
+        moves every cell right of them left by `count`, keeping formatting.
+        Formula references move too: `=E1` becomes `=D1` after deleting C,
+        a range across the deleted columns shrinks, and a reference into
+        them becomes `#REF!`.
+
+        Fails with `Sheet not found.`, `Columns can only be deleted on Blank
+        and Import CSV sheets.` or `Choose columns inside the grid.`.
+        Saved column widths move left the same way.
+        The writes aren't atomic, so on a failure reload with `getSheet` and
+        **don't retry**: a retry would delete another column.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteColumnsRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              startCol: 2
+              count: 1
+      responses:
+        "200":
+          description: The whole sheet after the delete, the same as getSheet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /deleteRows:
+    post:
+      tags: [Sheet]
+      operationId: deleteRows
+      summary: Delete rows and move the cells below them up
+      description: |
+        `invoke("deleteRows", { sheetId, startRow, count })`.
+
+        Deletes rows `startRow` to `startRow + count - 1` (0-based) and
+        moves every cell below them up by `count`, keeping formatting.
+        Formula references move too: `=A5` becomes `=A4` after deleting
+        row 3, a range across the deleted rows shrinks, and a reference into
+        them becomes `#REF!`.
+
+        Fails with `Sheet not found.`, `Rows can only be deleted on Blank
+        and Import CSV sheets.` or `Choose rows inside the grid.`.
+        The writes aren't atomic, so on a failure reload with `getSheet` and
+        **don't retry**: a retry would delete another row.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteRowsRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              startRow: 2
+              count: 1
+      responses:
+        "200":
+          description: The whole sheet after the delete, the same as getSheet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /saveSheetLayout:
+    post:
+      tags: [Sheet]
+      operationId: saveSheetLayout
+      summary: Save column widths
+      description: |
+        `invoke("saveSheetLayout", { sheetId, columnWidths })`.
+
+        Send only the columns that changed. The widths are merged into the
+        sheet, so other columns' widths and the sheet's settings are kept.
+        `null` puts a column back to the default width. Works on every
+        sheet type. On the same column the last save wins.
+
+        Fails with `Sheet not found.`, `Choose columns inside the grid.` or
+        `Column widths must be whole numbers from 24 to 1000.`, and nothing
+        is saved.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveSheetLayoutRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              columnWidths: { "2": 240, "3": null }
+      responses:
+        "200":
+          description: Every saved width on the sheet, other people's too
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaveSheetLayoutResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
   /runQuery:
     post:
       tags: [Jira]
@@ -410,6 +733,18 @@ paths:
 
 components:
   responses:
+    CustomColumns:
+      description: Updated column definitions; sprint configuration is preserved
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [customColumns]
+            properties:
+              customColumns:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CustomColumn'
     Failed:
       description: |
         The call failed and the `invoke` promise rejects with an `Error`.
@@ -421,6 +756,153 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    ImportCsvRequest:
+      type: object
+      required: [fileName, cells]
+      properties:
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '\.[cC][sS][vV]$'
+          example: report.csv
+        cells:
+          type: array
+          maxItems: 5200
+          items:
+            $ref: '#/components/schemas/ImportCellInput'
+
+    ImportCellInput:
+      description: |
+        Ordinary validated cell content and supported formatting. Manual values
+        default to valueType text. Choose number explicitly for finite numeric
+        text; identifiers such as 00123 must remain text. Formula expressions
+        are stored only when explicitly marked formula. No JQL cells or Jira
+        metadata are accepted. Empty unformatted cells need not be sent.
+      oneOf:
+        - allOf:
+            - $ref: '#/components/schemas/ManualInput'
+            - type: object
+              properties:
+                valueType:
+                  type: string
+                  enum: [text, number]
+                  default: text
+        - allOf:
+            - $ref: '#/components/schemas/FormulaInput'
+            - type: object
+              properties:
+                valueType:
+                  not: {}
+        - allOf:
+            - $ref: '#/components/schemas/EmptyInput'
+            - type: object
+              properties:
+                valueType:
+                  not: {}
+        - allOf:
+            - $ref: '#/components/schemas/StyleOnlyInput'
+            - type: object
+              properties:
+                kind:
+                  not: {}
+                value:
+                  not: {}
+                valueType:
+                  not: {}
+
+    ImportCsvResponse:
+      oneOf:
+        - type: object
+          required: [sheet, importedCells]
+          properties:
+            sheet:
+              $ref: '#/components/schemas/SheetSummary'
+            importedCells:
+              type: integer
+              minimum: 0
+              maximum: 5200
+              description: Persisted nonempty or explicitly formatted cells
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [code, message]
+              properties:
+                code:
+                  type: string
+                  enum: [IMPORT_FAILED, IMPORT_CLEANUP_INCOMPLETE]
+                message:
+                  type: string
+                sheetId:
+                  type: string
+                  description: Server-generated ID for administrative cleanup when cleanup remains incomplete
+    SprintOption:
+      type: object
+      required: [id, name, state]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        state:
+          type: string
+          enum: [future, active, closed]
+
+    CustomColumn:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          pattern: '^custom:[A-Za-z0-9-]{1,120}$'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+
+    RowInputValue:
+      description: Text or a finite number; null clears. Available Hours accepts non-negative numbers only.
+      oneOf:
+        - type: string
+          nullable: true
+          maxLength: 32767
+        - type: number
+
+    RowInput:
+      type: object
+      required: [rowKey, columnKey, value]
+      properties:
+        rowKey:
+          type: string
+        columnKey:
+          type: string
+        value:
+          $ref: '#/components/schemas/RowInputValue'
+
+    SprintCapacityRow:
+      type: object
+      required: [rowKey, jiraValues, inputs]
+      properties:
+        rowKey:
+          type: string
+        jiraValues:
+          type: object
+          required: [name, allocatedHours, hasMissingEstimates]
+          properties:
+            name:
+              type: string
+            allocatedHours:
+              type: number
+              description: Sum of known estimates in hours; incomplete when hasMissingEstimates is true.
+            hasMissingEstimates:
+              type: boolean
+        inputs:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/RowInputValue'
     Error:
       type: object
       description: What the rejected `invoke` gives you. Forge may wrap `message`.
@@ -484,6 +966,11 @@ components:
         - updatedBy
         - updatedAt
       properties:
+        valueType:
+          type: string
+          nullable: true
+          enum: [text, number, null]
+          description: Optional stored scalar metadata; content remains a string
         sheetId:
           type: string
           format: uuid
@@ -580,13 +1067,26 @@ components:
       allOf:
         - $ref: "#/components/schemas/CellBase"
         - type: object
-          required: [kind, value]
+          required: [kind, value, result, syncedAt]
           properties:
             kind:
               type: string
               enum: [jql]
             value:
               $ref: "#/components/schemas/JqlValue"
+            result:
+              type: number
+              nullable: true
+              description: >
+                Jira's last saved answer to the query, shared by everyone.
+                Null until one is saved, and cleared when the cell's content
+                changes
+              example: 53
+            syncedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: When result was last fetched from Jira
 
     EmptyCell:
       allOf:
@@ -658,6 +1158,77 @@ components:
           type: string
           format: uuid
 
+    DeleteColumnsRequest:
+      type: object
+      required: [sheetId, startCol, count]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        startCol:
+          type: integer
+          minimum: 0
+          maximum: 25
+          description: First column to delete, 0-based
+        count:
+          type: integer
+          minimum: 1
+          maximum: 26
+          description: How many columns, with startCol + count at most 26
+
+    DeleteRowsRequest:
+      type: object
+      required: [sheetId, startRow, count]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        startRow:
+          type: integer
+          minimum: 0
+          maximum: 199
+          description: First row to delete, 0-based
+        count:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: How many rows, with startRow + count at most 200
+
+    ColumnWidths:
+      type: object
+      description: |
+        Column index ("0" = A, up to "25") to width in pixels. Unlisted
+        columns use the default width.
+      additionalProperties:
+        type: integer
+        minimum: 24
+        maximum: 1000
+      example: { "0": 240, "2": 80 }
+
+    SaveSheetLayoutRequest:
+      type: object
+      required: [sheetId, columnWidths]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        columnWidths:
+          type: object
+          minProperties: 1
+          description: Only the changed columns. `null` resets one to the default.
+          additionalProperties:
+            type: integer
+            minimum: 24
+            maximum: 1000
+            nullable: true
+
+    SaveSheetLayoutResponse:
+      type: object
+      required: [columnWidths]
+      properties:
+        columnWidths:
+          $ref: "#/components/schemas/ColumnWidths"
+
     SheetSummary:
       type: object
       required: [id, name, type, order]
@@ -680,6 +1251,11 @@ components:
       type: object
       required: [sprintId]
       properties:
+        customColumns:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CustomColumn'
         sprintId:
           type: integer
           minimum: 1
@@ -698,10 +1274,47 @@ components:
           type: string
           enum: [basic, raw]
           default: basic
+        customColumns:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CustomColumn'
+
+    FromJiraRow:
+      type: object
+      required: [rowKey, jiraValues, inputs]
+      properties:
+        rowKey:
+          type: string
+          description: Immutable issue identity as issue:<Jira issue ID>.
+        jiraValues:
+          type: object
+          required: [issueId, key, summary, status, assignee, issueType, priority]
+          properties:
+            issueId:
+              type: string
+            key:
+              type: string
+            summary:
+              type: string
+            status:
+              type: string
+            assignee:
+              type: string
+              nullable: true
+            issueType:
+              type: string
+            priority:
+              type: string
+              nullable: true
+        inputs:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/RowInputValue'
 
     GetSheetResponse:
       type: object
-      required: [sheet, cells]
+      required: [sheet, columnWidths, cells]
       properties:
         sheet:
           $ref: "#/components/schemas/SheetSummary"
@@ -710,10 +1323,25 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SprintCapacityConfig"
             - $ref: "#/components/schemas/FromJiraConfig"
+        columnWidths:
+          $ref: "#/components/schemas/ColumnWidths"
         cells:
           type: array
           items:
             $ref: "#/components/schemas/Cell"
+        rows:
+          type: array
+          description: Present for Sprint Capacity and From Jira. Template sheets return cells as an empty array.
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/SprintCapacityRow'
+              - $ref: '#/components/schemas/FromJiraRow'
+        lastSyncedAt:
+          type: string
+          nullable: true
+        jiraChangedAt:
+          type: string
+          nullable: true
 
     CellInput:
       description: |
@@ -852,6 +1480,12 @@ components:
               enum: [jql]
             value:
               $ref: "#/components/schemas/JqlValue"
+            result:
+              type: number
+              description: >
+                The runQuery value for this query, saved as the cell's shared
+                result. Must be finite. Left out, the cell saves with no result
+              example: 53
 
     EmptyInput:
       allOf:
@@ -980,6 +1614,15 @@ components:
       type: object
       required: [results]
       properties:
+        template:
+          type: object
+          description: Present after a successful Sprint Capacity or From Jira rebuild. Template failures reject the call.
+          required: [rowCount, changed]
+          properties:
+            rowCount:
+              type: integer
+            changed:
+              type: boolean
         results:
           type: array
           items:
