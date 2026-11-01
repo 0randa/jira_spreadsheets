@@ -3,7 +3,7 @@ import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type { CellChange, ChangeSource } from 'handsontable'
 import { registerAllModules } from 'handsontable/registry'
-import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react'
+import { forwardRef, useImperativeHandle, useEffect, useRef, useMemo } from 'react'
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState } from './cellState'
@@ -17,6 +17,10 @@ import 'handsontable/styles/ht-theme-main.min.css'
 import './SpreadsheetGrid.css'
 import type Handsontable from 'handsontable'
 
+// Hyperformula:
+import { HyperFormula } from 'hyperformula';
+// import 'handsontable/dist/handsontable.full.min.css';
+
 registerAllModules()
 
 type Props = {
@@ -28,9 +32,20 @@ type Props = {
   onChange: (changes: CellChange[] | null, source: ChangeSource) => void
 }
 
+// const hyperformulaInstance = HyperFormula.buildEmpty({
+//   // licenseKey: 'gpl-v3',
+//   licenseKey: 'internal-use-in-handsontable',
+// });
+
 export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
+
+    const hyperformulaInstance = useMemo(() => {
+      return HyperFormula.buildEmpty({
+        licenseKey: 'internal-use-in-handsontable',
+      });
+    }, []);
 
     // undo functionality
     const undo = () => {
@@ -122,6 +137,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         afterSelection={(rowIdx, colIdx) => {
           if (rowIdx >= 0 && colIdx >= 0) onSelection({ rowIdx, colIdx })
         }}
+        formulas={{engine: hyperformulaInstance}}
       />
     )
   },

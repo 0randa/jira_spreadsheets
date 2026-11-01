@@ -91,7 +91,7 @@ export type CellWrite = {
   kind: "manual" | "formula" | "jql";
   value: string;
   // jql only, the result the frontend already got
-  result?: number;
+  result?: number | null;
 };
 
 export type CellPosition = { rowIdx: number; colIdx: number };

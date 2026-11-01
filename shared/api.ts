@@ -114,7 +114,7 @@ export type CellInput =
   | (CellInputBase & { kind: "manual"; value: string })
   | (CellInputBase & { kind: "formula"; value: string })
   // result is the runQuery value, saved for everyone. left out means none yet
-  | (CellInputBase & { kind: "jql"; value: JqlCellValue; result?: number })
+  | (CellInputBase & { kind: "jql"; value: JqlCellValue; result?: number | null })
   | (CellInputBase & { kind: "empty"; value: null })
   | (CellInputBase & { kind?: undefined; value?: undefined });
 
