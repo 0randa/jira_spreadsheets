@@ -90,11 +90,35 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         try {
           const text = await navigator.clipboard.readText()
           if (text) hot.getPlugin('copyPaste').paste(text)
-        } catch {
-          // Permission denied or insecure context: Ctrl+V still works
+          return
+        } catch (e) {
+          console.warn('Clipboard read blocked, using in-app clipboard', e)
+        }
+        const start = hot.getSelectedRangeLast()?.getTopStartCorner()
+        if (start?.row != null && start?.col != null) {
+          pasteInternal(start.row, start.col)
         }
       },
     }), [])
+
+    const pasteInternal = (row: number, col: number) => {
+      const hot = hotRef.current?.hotInstance
+      if (!cells || !hot || !internalClip) return false
+      const next: CellSnapshot[] = []
+      let lastRow = row
+      let lastCol = col
+      internalClip.cells.forEach((line, i) => line.forEach((snap, j) => {
+        const rowIdx = row + i
+        const colIdx = col + j
+        if (rowIdx >= ROW_COUNT || colIdx >= COL_COUNT) return
+        lastRow = Math.max(lastRow, rowIdx)
+        lastCol = Math.max(lastCol, colIdx)
+        next.push(moveTo(snap, { rowIdx, colIdx }))
+      }))
+      cells.apply(next)
+      hot.selectCell(row, col, lastRow, lastCol)
+      return true
+    }
 
     useEffect(() => {
       hotRef.current?.hotInstance?.render()
@@ -147,24 +171,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         beforeCopy={(values, ranges) => remember(values, ranges)}
         beforeCut={(values, ranges) => remember(values, ranges)}
         beforePaste={(pasted, ranges) => {
-          const hot = hotRef.current?.hotInstance
-          if (!cells || !hot || !internalClip || !ranges.length) return
-          if (!sameValues(internalClip.values, pasted)) return
+          if (!internalClip || !ranges.length || !sameValues(internalClip.values, pasted)) return
           const { row, col } = topLeft(ranges)
-          const next: CellSnapshot[] = []
-          let lastRow = row
-          let lastCol = col
-          internalClip.cells.forEach((line, i) => line.forEach((snap, j) => {
-            const rowIdx = row + i
-            const colIdx = col + j
-            if (rowIdx >= ROW_COUNT || colIdx >= COL_COUNT) return // clip at grid edge
-            lastRow = Math.max(lastRow, rowIdx)
-            lastCol = Math.max(lastCol, colIdx)
-            next.push(moveTo(snap, { rowIdx, colIdx }))
-          }))
-          cells.apply(next)
-          hot.selectCell(row, col, lastRow, lastCol)
-          return false // we've handled it, skip Handsontable's own paste
+          if (pasteInternal(row, col)) return false
         }}
       />
     )
