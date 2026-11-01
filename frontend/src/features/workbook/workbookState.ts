@@ -1,4 +1,4 @@
-import type { Cell, SheetSummary } from '../../../../shared/api'
+import type { Cell, SheetSummary, CreateSheetRequest, GetSheetResponse } from '../../../../shared/api'
 import { createSheet, getSheet, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { createCellState } from '@/features/grid/cellState'
@@ -16,6 +16,8 @@ export type SheetLoad =
   | { state: 'loading' }
   | { state: 'error'; message: string }
   | { state: 'ready'; grid: string[][]; cells: Cell[]; sheet: SheetSummary }
+  | { state: 'ready'; template: GetSheetResponse; sheet: SheetSummary }
+
 export type WorksheetSession = {
   id: string
   load: SheetLoad
@@ -66,6 +68,15 @@ export function createWorkbookState() {
       const response = await getSheet(session.id)
       if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session || state.deletionErrors[session.id]) return
       if (response.sheet.id !== session.id) throw new Error('The server returned a different worksheet.')
+      if (response.rows) {
+        session.load = {
+          state: 'ready',
+          template: response,
+          sheet: state.sheets.find(sheet => sheet.id === session.id) ?? response.sheet,
+        }
+        publish()
+        return
+      }
       const { data, jql } = cellsToGrid(response.cells)
       const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
       const cells = createCellState(data, jql, queue)
@@ -155,11 +166,32 @@ export function createWorkbookState() {
     return sheets.find(sheet => sheet.id === id)
   }
   const uncertainRenames = new Set<string>()
+  const create = async (request: CreateSheetRequest) => {
+    if (!alive || state.state !== 'ready' || state.creating || state.mutating || state.needsReconcile) return
+    const generationAtStart = generation
+    publish({ creating: true, createError: '' })
+    try {
+      const { sheet } = await createSheet(request)
+      if (!alive || generationAtStart !== generation) return
+      const sheets = [...state.sheets.filter(item => item.id !== sheet.id), sheet].sort((a, b) => a.order - b.order)
+      publish({ sheets, activeId: sheet.id, isChoosing: false, creating: false })
+      ensureSession(sheet.id)
+    } catch {
+      if (!alive || generationAtStart !== generation) return
+      publish({ creating: false, needsReconcile: true,
+        createError: 'Could not confirm worksheet creation. Check the reloaded tabs before trying again.' })
+      await reconcile()
+    }
+  }
+
   return {
     getSnapshot: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     getSession: (id: string | null) => id ? sessions.get(id) ?? null : null,
     getSessions: () => [...sessions.values()],
+    createBlank: () => create({ type: 'blank' }),
+    createSprint: (sprintId: number) =>
+      create({ type: 'sprint_capacity', config: { sprintId } }),
     start() { if (!alive) { alive = true; void list() } },
     retryList: list,
     retryLoad(id: string) {
@@ -180,23 +212,6 @@ export function createWorkbookState() {
     openChooser() { if (state.state === 'ready' && !state.creating && !state.mutating) publish({ isChoosing: true, createError: state.needsReconcile ? state.createError : '' }) },
     closeChooser() { if (state.activeId && !state.creating && !state.mutating) publish({ isChoosing: false }) },
     reconcile,
-    async createBlank() {
-      if (!alive || state.state !== 'ready' || state.creating || state.mutating || state.needsReconcile) return
-      const generationAtStart = generation
-      publish({ creating: true, createError: '' })
-      try {
-        const { sheet } = await createSheet({ type: 'blank' })
-        if (!alive || generationAtStart !== generation) return
-        const sheets = [...state.sheets.filter(item => item.id !== sheet.id), sheet].sort((a, b) => a.order - b.order)
-        publish({ sheets, activeId: sheet.id, isChoosing: false, creating: false })
-        ensureSession(sheet.id)
-      } catch {
-        if (!alive || generationAtStart !== generation) return
-        publish({ creating: false, needsReconcile: true,
-          createError: 'Could not confirm worksheet creation. Check the reloaded tabs before trying again.' })
-        await reconcile()
-      }
-    },
     async rename(id: string, input: string): Promise<RenameFailure | null> {
       if (!alive || state.mutating || state.creating || state.deletionErrors[id]) return { kind: 'error', message: 'Finish the current worksheet operation first.' }
       const name = input.trim()

@@ -33,17 +33,18 @@ export function WorkbookShell() {
   const selectedCellRef = useRef<CellPosition | null>(null)
   useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
-  const data = sheet.load.state === 'ready' ? sheet.load.grid : null
+  const data = sheet.load.state === 'ready' && 'grid' in sheet.load ? sheet.load.grid : null
+  const template = sheet.load.state === 'ready' && 'template' in sheet.load ? sheet.load.template : null
   const cellFormatting = useMemo(() => {
     const formatting = new Map<string, CellFormatting>()
-    if (sheet.load.state === 'ready') {
-      for (const cell of sheet.load.cells) {
-        formatting.set(cellKey(cell.rowIdx, cell.colIdx), {
-          isBold: cell.isBold,
-          isItalic: cell.isItalic,
-        })
+      if (sheet.load.state === 'ready' && 'cells' in sheet.load) {
+        for (const cell of sheet.load.cells) {
+          formatting.set(cellKey(cell.rowIdx, cell.colIdx), {
+            isBold: cell.isBold,
+            isItalic: cell.isItalic,
+          })
+        }
       }
-    }
     for (const [key, value] of formatOverridesBySheet[session?.id ?? ''] ?? []) {
       formatting.set(key, value)
     }
@@ -157,9 +158,16 @@ export function WorkbookShell() {
                 workbook.selectCell(session.id, position)
               }} />}
           </div>
-          {workspace.state === 'ready' && isChoosing && <WorksheetChooser
-            onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}
-            isPending={workspace.creating || workspace.mutating} creationBlocked={workspace.needsReconcile} />}
+          {
+          workspace.state === 'ready' && isChoosing && 
+          <WorksheetChooser
+            onBack={activeSheet ? openSheet : undefined} 
+            onCreateBlank={workbook.createBlank} 
+            onCreateSprint={workbook.createSprint}
+            isPending={workspace.creating || workspace.mutating} 
+            creationBlocked={workspace.needsReconcile} 
+          />
+          }
         </div>
         {workspace.sheets.length > 0 && <WorksheetTabs sheet={activeSheet} worksheets={workspace.sheets}
           isChoosing={isChoosing} isDisabled={workspace.creating || workspace.mutating} onOpenSheet={openSheet}

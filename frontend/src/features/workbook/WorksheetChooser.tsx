@@ -31,11 +31,18 @@ const cardStyles = xcss({
 type Props = {
   onBack?: () => void
   onCreateBlank?: () => void
+  onCreateSprint?: (sprintId: number) => void
   isPending?: boolean
   creationBlocked?: boolean
 }
 
-export function WorksheetChooser({ onBack, onCreateBlank, isPending = false, creationBlocked = false }: Props) {
+export function WorksheetChooser({
+  onBack,
+  onCreateBlank,
+  onCreateSprint,
+  isPending = false,
+  creationBlocked = false,
+}: Props) {
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -76,7 +83,15 @@ export function WorksheetChooser({ onBack, onCreateBlank, isPending = false, cre
                 data-card-colour={option.colour}
                 aria-label={option.name}
                 aria-describedby={`worksheet-description-${option.id}`}
-                onClick={() => option.id === 'blank' && onCreateBlank ? onCreateBlank() : setUnavailable(option.name)}
+                onClick={() => {
+                  if (option.id === 'blank' && onCreateBlank) {
+                    onCreateBlank()
+                  } else if (option.id === 'sprint' && onCreateSprint) {
+                    onCreateSprint(1) // change later
+                  } else {
+                    setUnavailable(option.name)
+                  }
+                }}
               >
                 <span className={`${styles.preview} ${styles[option.colour]}`} aria-hidden="true">
                   {Array.from({ length: 9 }, (_, index) => <span key={index} />)}
