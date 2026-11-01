@@ -5,12 +5,14 @@ import { createCellState } from '@/features/grid/cellState'
 import type { CellState } from '@/features/grid/cellState'
 import { cellsToGrid } from '@/features/grid/grid'
 import { createSaveQueue, SAVED_STATUS } from '@/features/grid/saveQueue'
-import type { SaveQueue, SaveStatus } from '@/features/grid/saveQueue'
+import type { SaveHandle, SaveStatus } from '@/features/grid/saveQueue'
 import type { CellPosition } from '@/features/grid/types'
 import { createQueryController } from '@/features/jira-query/useCellQuery'
 import type { QueryController } from '@/features/jira-query/useCellQuery'
 import { createRefreshController } from '@/features/grid/useSheetSync'
 import type { RefreshController } from '@/features/grid/useSheetSync'
+import { createCapacityState } from '@/features/capacity/capacityState'
+import type { CapacityState } from '@/features/capacity/capacityState'
 
 export type SheetLoad =
   | { state: 'loading' }
@@ -22,7 +24,8 @@ export type WorksheetSession = {
   id: string
   load: SheetLoad
   cells: CellState | null
-  queue: SaveQueue | null
+  queue: SaveHandle | null
+  capacity: CapacityState | null
   saveStatus: SaveStatus
   selection: CellPosition | null
   query: QueryController | null
@@ -69,6 +72,10 @@ export function createWorkbookState() {
       if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session || state.deletionErrors[session.id]) return
       if (response.sheet.id !== session.id) throw new Error('The server returned a different worksheet.')
       if (response.rows) {
+        const capacity = createCapacityState(session.id, response)
+        session.capacity = capacity
+        session.queue = capacity.queue
+        session.cleanup.push(capacity.queue.onChange(status => { session.saveStatus = status; publish() }))
         session.load = {
           state: 'ready',
           template: response,
@@ -102,7 +109,7 @@ export function createWorkbookState() {
   const ensureSession = (id: string) => {
     if (sessions.has(id) || state.deletionErrors[id]) return
     const session: WorksheetSession = { id, load: { state: 'loading' }, cells: null, queue: null,
-      saveStatus: SAVED_STATUS, selection: null, query: null, sync: null, cleanup: [] }
+      saveStatus: SAVED_STATUS, selection: null, query: null, sync: null, cleanup: [], capacity: null }
     sessions.set(id, session)
     void load(session)
   }
@@ -142,6 +149,7 @@ export function createWorkbookState() {
     session.query?.dispose()
     session.sync?.dispose()
     session.cells?.dispose()
+    session.capacity?.dispose()
     sessions.delete(id)
   }
   const remove = (id: string) => {
