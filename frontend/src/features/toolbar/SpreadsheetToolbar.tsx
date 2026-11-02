@@ -27,9 +27,10 @@ type Props = {
   queryControl: ReactNode
   onCopy: () => void
   onPaste: () => void
+  isCapacity?: boolean
 }
 
-export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryControl, onCopy, onPaste }: Props) {
+export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryControl, onCopy, onPaste, isCapacity=false }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
 
   const toggleFormatting = (formatting: keyof CellFormatting) => {
@@ -43,8 +44,8 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryCont
       <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" />
       <IconButton appearance="subtle" icon={CopyIconExp} label="Copy" onClick={onCopy} />
       <IconButton appearance="subtle" icon={PasteIcon} label="Paste" onClick={onPaste}/>
-      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold')} />
-      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic')} />
+      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold')} isDisabled={isCapacity}/>
+      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic')} isDisabled={isCapacity}/>
 
       <div className={styles.fontSize}>
         <Select
@@ -54,6 +55,7 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryCont
           spacing="compact"
           isSearchable={false}
           menuPortalTarget={document.body}
+          isDisabled={isCapacity}
           styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
           onChange={(option) => {
             if (option) console.log('Font size:', option.value)
@@ -61,7 +63,7 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryCont
         />
       </div>
       <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Font colour">
+        <Button appearance="subtle" aria-label="Font colour" isDisabled={isCapacity}>
           <img src={fontColour} alt="" width={15} height={15} />
         </Button>
       </div>
@@ -71,7 +73,7 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, queryCont
         onClose={() => setSumOpen(false)}
         content={() => <div style={{ padding: token('space.200') }}>Content</div>}
         trigger={(triggerProps) => (
-          <Button {...triggerProps} aria-label="Sum" isSelected={sumOpen} onClick={() => setSumOpen(!sumOpen)}>
+          <Button {...triggerProps} aria-label="Sum" isSelected={sumOpen} isDisabled={isCapacity} onClick={() => setSumOpen(!sumOpen)}>
             <img src={sum} alt="" width={10} height={15} />
           </Button>
         )}

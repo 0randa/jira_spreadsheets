@@ -13,6 +13,7 @@ import { createRefreshController } from '@/features/grid/useSheetSync'
 import type { RefreshController } from '@/features/grid/useSheetSync'
 import { createCapacityState } from '@/features/capacity/capacityState'
 import type { CapacityState } from '@/features/capacity/capacityState'
+import { createCapacityRefreshController } from '@/features/capacity/capacitySync'
 
 export type SheetLoad =
   | { state: 'loading' }
@@ -75,7 +76,11 @@ export function createWorkbookState() {
         const capacity = createCapacityState(session.id, response)
         session.capacity = capacity
         session.queue = capacity.queue
-        session.cleanup.push(capacity.queue.onChange(status => { session.saveStatus = status; publish() }))
+        session.sync = createCapacityRefreshController(session.id, capacity)
+        session.cleanup.push(
+          capacity.queue.onChange(status => { session.saveStatus = status; publish() }),
+          session.sync.subscribe(publish),
+        )
         session.load = {
           state: 'ready',
           template: response,

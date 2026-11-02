@@ -65,7 +65,11 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, isPend
     setSprints(null)
     setSprintError('')
     listSprints().then(
-      response => { if (!cancelled) setSprints(response.sprints) },
+      response => { 
+        if (!cancelled) setSprints(response.sprints) 
+        const active = response.sprints.find(sprint => sprint.state === 'active')
+        if (active) setChoice({ label: active.name, value: active.id })
+        },
       (error: unknown) => { if (!cancelled) setSprintError(error instanceof Error ? error.message : 'Could not load sprints.') },
     )
     return () => { cancelled = true }
@@ -105,23 +109,32 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, isPend
               : 'Pick a template, import a CSV file, or start from scratch.'}
         </p>
         {pickingSprint && (
-          <div style={{ width: 'min(360px, 100%)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {sprintError && <div role="alert">Couldn't load sprints: {sprintError}</div>}
-            {!sprints && !sprintError && <div role="status">Loading sprints…</div>}
-            {sprints?.length === 0 && <div role="status">No sprints found for this project's Scrum boards.</div>}
-            {sprints && sprints.length > 0 && (
-              <Select
-                aria-label="Sprint"
-                placeholder="Select a sprint"
-                options={sprintGroups(sprints)}
-                value={choice}
-                isDisabled={isPending}
-                menuPortalTarget={document.body}
-                styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
-                onChange={(option) => setChoice(option as SprintChoice | null)}
-              />
+          <div className={styles.sprintPicker}>
+            {sprintError && (
+              <p role="alert" className={`${styles.pickerMessage} ${styles.pickerError}`}>
+                Couldn't load sprints: {sprintError}
+              </p>
             )}
-            <Button appearance="primary" isDisabled={!choice || isPending}
+            {!sprints && !sprintError && <p role="status" className={styles.pickerMessage}>Loading sprints…</p>}
+            {sprints?.length === 0 && (
+              <p role="status" className={styles.pickerMessage}>No sprints found for this project's Scrum boards.</p>
+            )}
+            {sprints && sprints.length > 0 && (
+              <>
+                <label htmlFor="sprint-select" className={styles.pickerLabel}>Sprint</label>
+                <Select
+                  inputId="sprint-select"
+                  placeholder="Select a sprint"
+                  options={sprintGroups(sprints)}
+                  value={choice}
+                  isDisabled={isPending}
+                  menuPortalTarget={document.body}
+                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
+                  onChange={(option) => setChoice(option as SprintChoice | null)}
+                />
+              </>
+            )}
+            <Button appearance="primary" shouldFitContainer isDisabled={!choice || isPending}
               onClick={() => { if (choice) onCreateSprint?.(choice.value) }}>
               Create sheet
             </Button>

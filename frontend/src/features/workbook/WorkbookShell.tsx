@@ -18,7 +18,7 @@ import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
 import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
-import { CapacityGrid } from '@/features/capacity/capacityGrid'
+import { CapacityGrid, type CapacityGridHandle } from '@/features/capacity/capacityGrid'
 
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
@@ -31,6 +31,7 @@ export function WorkbookShell() {
   const sheet = useSheet(session, workbook)
   const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
   const gridRef = useRef<SpreadsheetGridHandle>(null)
+  const capacityRef = useRef<CapacityGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
   useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
@@ -67,7 +68,8 @@ export function WorkbookShell() {
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
   const isChoosing = workspace.isChoosing
   const blocked = Boolean(session && workspace.deletionErrors[session.id])
-  const toolbarDisabled = isChoosing || !data || workspace.creating || workspace.mutating || blocked
+  const ready = Boolean(data || session?.capacity)
+  const toolbarDisabled = isChoosing || !ready || workspace.creating || workspace.mutating || blocked
   const dialogSheet = workspace.sheets.find(item => item.id === deleteId)
   const openDelete = (id: string) => {
     setDeleteError('')
@@ -77,8 +79,10 @@ export function WorkbookShell() {
   const navigate = (action: () => void) => {
     if (workspace.creating || workspace.mutating) return
     gridRef.current?.commitEdit()
+    capacityRef.current?.commitEdit()
     action()
   }
+  const activeGrid = () => (session?.capacity ? capacityRef.current : gridRef.current)
   const exportSheet = async (format: ExportFormat) => {
     const grid = gridRef.current
     if (!grid?.isReady()) return
@@ -100,7 +104,9 @@ export function WorkbookShell() {
   return (
     <>
       <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
-        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} onExport={format => void exportSheet(format)}
+        isRefreshing={sync.isRefreshing} 
+        onRefresh={() => { capacityRef.current?.commitEdit(); return sync.refresh() }}
+        onExport={format => void exportSheet(format)}
         isDisabled={toolbarDisabled}
         status={<>
           {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
@@ -138,15 +144,25 @@ export function WorkbookShell() {
       <div className={styles.workbook}>
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
-          <SpreadsheetToolbar 
-            onCopy={() => gridRef.current?.copy()}
-            onPaste={() => void gridRef.current?.paste()}
-            selectedCell={selectedCellRef} 
-            onToggleFormatting={toggleFormatting} 
+          <SpreadsheetToolbar
+            isCapacity={Boolean(session?.capacity)}
+            onCopy={() => activeGrid()?.copy()}
+            onPaste={() => void activeGrid()?.paste()}
+            selectedCell={selectedCellRef}
+            onToggleFormatting={toggleFormatting}
             queryControl={
-              <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
-                onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
-                isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
+              session?.capacity
+                ? null
+                : (
+                  <CellQueryDialog
+                    key={session?.id ?? 'empty'}
+                    value={query.filter}
+                    onChange={query.handleFilterChange}
+                    onRunJql={query.handleRunJql}
+                    isApplying={query.filterResult?.state === 'loading'}
+                    onApply={query.handleApplyFilter}
+                  />
+                )
             }
           />
         </div>
@@ -166,9 +182,12 @@ export function WorkbookShell() {
                 workbook.selectCell(session.id, position)
               }} 
             />}
-
               {session?.capacity && (
-                <CapacityGrid key={session.id} capacity={session.capacity} />
+                <CapacityGrid
+                  key={session.id}
+                  ref={capacityRef}
+                  capacity={session.capacity}
+                />
               )}
           </div>
           {
