@@ -18,6 +18,7 @@ import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
 import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
+import { CapacityGrid } from '@/features/capacity/capacityGrid'
 
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
@@ -34,7 +35,8 @@ export function WorkbookShell() {
   useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
   const data = sheet.load.state === 'ready' && 'grid' in sheet.load ? sheet.load.grid : null
-  const template = sheet.load.state === 'ready' && 'template' in sheet.load ? sheet.load.template : null
+
+  
   const cellFormatting = useMemo(() => {
     const formatting = new Map<string, CellFormatting>()
       if (sheet.load.state === 'ready' && 'cells' in sheet.load) {
@@ -151,12 +153,23 @@ export function WorkbookShell() {
         <div id="worksheet-content" className={styles.content}>
           <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
             ref={element => { if (element) element.inert = isChoosing || blocked || workspace.mutating }}>
-            {data && session && sheet.load.state === 'ready' && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cellFormatting={cellFormatting} cells={sheet.cells}
-              selectedCell={session.selection} onChange={sheet.onAfterChange}
+            {data && session && sheet.load.state === 'ready' && <SpreadsheetGrid 
+              key={session.id} 
+              ref={gridRef} 
+              data={data} 
+              cellFormatting={cellFormatting} 
+              cells={sheet.cells}
+              selectedCell={session.selection} 
+              onChange={sheet.onAfterChange}
               onSelection={position => {
                 selectedCellRef.current = position
                 workbook.selectCell(session.id, position)
-              }} />}
+              }} 
+            />}
+
+              {session?.capacity && (
+                <CapacityGrid key={session.id} capacity={session.capacity} />
+              )}
           </div>
           {
           workspace.state === 'ready' && isChoosing && 

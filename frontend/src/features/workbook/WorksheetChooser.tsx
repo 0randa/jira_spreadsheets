@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import Button from '@atlaskit/button/default/button'
+import Select from '@atlaskit/select'
 import { ArrowLeftIcon } from './icons'
 import { Pressable, xcss } from '@atlaskit/primitives'
+import { listSprints } from '@/api/capacity'
+import type { SprintOption } from '../../../../shared/api'
 import styles from './WorksheetChooser.module.css'
 
 // Keep the copy and preview colours together for easy UI refinement.
@@ -27,6 +30,16 @@ const cardStyles = xcss({
   borderRadius: 'radius.large',
   ':active': { backgroundColor: 'elevation.surface.pressed' },
 })
+type SprintChoice = { label: string; value: number }
+
+const sprintGroups = (sprints: SprintOption[]) =>
+  (['active', 'future', 'closed'] as const)
+    .map(state => ({
+      label: state[0].toUpperCase() + state.slice(1),
+      options: sprints.filter(sprint => sprint.state === state)
+        .map(sprint => ({ label: sprint.name, value: sprint.id })),
+    }))
+    .filter(group => group.options.length > 0)
 
 type Props = {
   onBack?: () => void
@@ -36,19 +49,35 @@ type Props = {
   creationBlocked?: boolean
 }
 
-export function WorksheetChooser({
-  onBack,
-  onCreateBlank,
-  onCreateSprint,
-  isPending = false,
-  creationBlocked = false,
-}: Props) {
+export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, isPending = false, creationBlocked = false }: Props) {
   const [unavailable, setUnavailable] = useState<string | null>(null)
+  const [pickingSprint, setPickingSprint] = useState(false)
+  const [sprints, setSprints] = useState<SprintOption[] | null>(null)
+  const [sprintError, setSprintError] = useState('')
+  const [choice, setChoice] = useState<SprintChoice | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
-  useEffect(() => { headingRef.current?.focus() }, [unavailable])
+  useEffect(() => { headingRef.current?.focus() }, [unavailable, pickingSprint])
 
-  const back = () => { if (!isPending) { if (unavailable) setUnavailable(null); else onBack?.() } }
+  useEffect(() => {
+    if (!pickingSprint) return
+    let cancelled = false
+    setSprints(null)
+    setSprintError('')
+    listSprints().then(
+      response => { if (!cancelled) setSprints(response.sprints) },
+      (error: unknown) => { if (!cancelled) setSprintError(error instanceof Error ? error.message : 'Could not load sprints.') },
+    )
+    return () => { cancelled = true }
+  }, [pickingSprint])
+
+  const back = () => {
+    if (isPending) return
+    if (unavailable) setUnavailable(null)
+    else if (pickingSprint) setPickingSprint(false)
+    else onBack?.()
+  }
+  const showCards = !unavailable && !pickingSprint
 
   return (
     <section
@@ -61,36 +90,57 @@ export function WorksheetChooser({
         }
       }}
     >
-      {(unavailable || onBack) && <div className={styles.back}>
+      {(unavailable || pickingSprint || onBack) && <div className={styles.back}>
         <Button isDisabled={isPending} appearance="subtle" iconBefore={ArrowLeftIcon} onClick={back}>Back</Button>
       </div>}
       <div className={styles.content}>
         <h2 id="worksheet-chooser-heading" ref={headingRef} tabIndex={-1} className={styles.heading}>
-          {unavailable ? 'Not yet available' : 'Start your spreadsheet'}
+          {unavailable ? 'Not yet available' : pickingSprint ? 'Choose a sprint' : 'Start your spreadsheet'}
         </h2>
         <p className={styles.description}>
           {unavailable
             ? `${unavailable} creation is not yet available. Your existing worksheet is unchanged.`
-            : 'Pick a template, import a CSV file, or start from scratch.'}
+            : pickingSprint
+              ? 'The sprint is locked to this sheet. To plan another sprint, create another sheet.'
+              : 'Pick a template, import a CSV file, or start from scratch.'}
         </p>
-        {!unavailable && (
+        {pickingSprint && (
+          <div style={{ width: 'min(360px, 100%)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {sprintError && <div role="alert">Couldn't load sprints: {sprintError}</div>}
+            {!sprints && !sprintError && <div role="status">Loading sprints…</div>}
+            {sprints?.length === 0 && <div role="status">No sprints found for this project's Scrum boards.</div>}
+            {sprints && sprints.length > 0 && (
+              <Select
+                aria-label="Sprint"
+                placeholder="Select a sprint"
+                options={sprintGroups(sprints)}
+                value={choice}
+                isDisabled={isPending}
+                menuPortalTarget={document.body}
+                styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
+                onChange={(option) => setChoice(option as SprintChoice | null)}
+              />
+            )}
+            <Button appearance="primary" isDisabled={!choice || isPending}
+              onClick={() => { if (choice) onCreateSprint?.(choice.value) }}>
+              Create sheet
+            </Button>
+          </div>
+        )}
+        {showCards && (
           <div className={styles.cards}>
             {worksheetOptions.map((option) => (
               <Pressable
                 key={option.id}
-                isDisabled={isPending || (option.id === 'blank' && creationBlocked)}
+                isDisabled={isPending || (creationBlocked && (option.id === 'blank' || option.id === 'sprint'))}
                 xcss={cardStyles}
                 data-card-colour={option.colour}
                 aria-label={option.name}
                 aria-describedby={`worksheet-description-${option.id}`}
                 onClick={() => {
-                  if (option.id === 'blank' && onCreateBlank) {
-                    onCreateBlank()
-                  } else if (option.id === 'sprint' && onCreateSprint) {
-                    onCreateSprint(1) // change later
-                  } else {
-                    setUnavailable(option.name)
-                  }
+                  if (option.id === 'blank' && onCreateBlank) onCreateBlank()
+                  else if (option.id === 'sprint' && onCreateSprint) { setChoice(null); setPickingSprint(true) }
+                  else setUnavailable(option.name)
                 }}
               >
                 <span className={`${styles.preview} ${styles[option.colour]}`} aria-hidden="true">
