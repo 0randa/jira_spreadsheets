@@ -158,6 +158,9 @@ export const refreshProjectSheet = async (
     return { results: [], template };
   }
 
+  // noted before asking jira, so a run that started later always wins
+  const startedAt = new Date();
+
   // raw rows keep each query's stored text for the stale-write check
   const rows = (await repo.listCells(sheetId)).filter(
     (row) => row.kind === "jql",
@@ -199,7 +202,7 @@ export const refreshProjectSheet = async (
     };
     return [save];
   });
-  if (saves.length > 0) await repo.saveResults(sheetId, saves);
+  if (saves.length > 0) await repo.saveResults(sheetId, saves, startedAt);
 
   return response;
 };

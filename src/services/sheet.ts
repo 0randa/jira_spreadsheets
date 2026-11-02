@@ -142,7 +142,11 @@ export type SheetRepo = {
     sheetId: string,
     patch: Record<string, number | null>,
   ) => Promise<void>;
-  saveResults: (sheetId: string, saves: ResultSave[]) => Promise<void>;
+  saveResults: (
+    sheetId: string,
+    saves: ResultSave[],
+    startedAt: Date,
+  ) => Promise<void>;
 };
 
 const CREATE_RETRIES = 5;
