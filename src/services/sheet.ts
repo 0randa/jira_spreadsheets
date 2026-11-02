@@ -142,10 +142,17 @@ export type SheetRepo = {
     sheetId: string,
     patch: Record<string, number | null>,
   ) => Promise<void>;
+  // returns how many changed results were saved
   saveResults: (
     sheetId: string,
     saves: ResultSave[],
     startedAt: Date,
+  ) => Promise<number>;
+  markJiraSync: (
+    sheetId: string,
+    startedAt: Date,
+    changed: boolean,
+    complete: boolean,
   ) => Promise<void>;
 };
 
@@ -756,6 +763,8 @@ export const loadSheet = async (
     ...(sheet.config === undefined ? {} : { config: sheet.config }),
     columnWidths: sheet.columnWidths ?? {},
     cells: rows.map((row) => rowToCell(sheet.id, row)),
+    lastSyncedAt: sheet.lastSyncedAt ?? null,
+    jiraChangedAt: sheet.jiraChangedAt ?? null,
   };
 };
 

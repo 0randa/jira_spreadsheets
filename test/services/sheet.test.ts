@@ -148,7 +148,8 @@ const fakeRepo = () => {
       }
       sheet.columnWidths = widths;
     },
-    saveResults: async () => {},
+    saveResults: async () => 0,
+    markJiraSync: async () => {},
     formatCells: async (sheetId, positions, format, accountId) => {
       calls.formats++;
       const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
@@ -339,6 +340,25 @@ test("loading by sheetId opens that tab's cells", async () => {
   assert.equal(second.cells.length, 1);
   assert.equal(first.sheet.name, "Sheet 1");
   assert.equal(first.cells.length, 0);
+});
+
+test("a blank sheet loads its last checked and jira change times", async () => {
+  const { repo, sheets } = fakeRepo();
+  const id = await newSheet(repo);
+  const fresh = await loadSheet("10000", repo, id);
+  Object.assign(sheets.find((sheet) => sheet.id === id)!, {
+    lastSyncedAt: "2026-11-02 10:00:00.000",
+    jiraChangedAt: "2026-11-02 09:00:00.000",
+  });
+
+  const synced = await loadSheet("10000", repo, id);
+
+  // never refreshed yet
+  expect(fresh).toMatchObject({ lastSyncedAt: null, jiraChangedAt: null });
+  expect(synced).toMatchObject({
+    lastSyncedAt: "2026-11-02 10:00:00.000",
+    jiraChangedAt: "2026-11-02 09:00:00.000",
+  });
 });
 
 test("From Jira sheets load row storage and reject ordinary cell writes", async () => {

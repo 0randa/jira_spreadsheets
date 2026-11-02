@@ -14,6 +14,7 @@ import {
   updateSheetName,
   removeSheetData,
   saveColumnWidths,
+  markJiraSync,
 } from "../../src/repositories/sheets";
 
 const sheet: SheetRow = {
@@ -155,6 +156,26 @@ test("column widths merge into config_json in one bound statement", async () => 
     '{"columnWidths":{"2":240,"3":null}}',
     "s1",
   );
+});
+
+test.each([
+  [true, true, 1, 1],
+  [false, false, 0, 0],
+])("a cell refresh marks the sheet in one bound statement (changed %s, complete %s)", async (changed, complete, changedFlag, completeFlag) => {
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  await markJiraSync("s1", new Date("2026-11-02T10:00:09.123Z"), changed, complete);
+
+  const sent = String(prepare.mock.calls[0][0]).replace(/\s+/g, " ");
+  expect(prepare).toHaveBeenCalledTimes(1);
+  // a change moves jira_changed_at, otherwise it keeps its value
+  expect(sent).toContain("jira_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jira_changed_at)");
+  // last checked only on a full run, and never back to an older start
+  expect(sent).toContain("last_synced_at = IF( ? = 1 AND (last_synced_at IS NULL OR last_synced_at < ?), ?, last_synced_at)");
+  expect(sent).toContain("updated_at = updated_at");
+  expect(sent).toContain("WHERE id = ?");
+  const started = "2026-11-02 10:00:09.123";
+  expect(bindParams).toHaveBeenCalledWith(changedFlag, completeFlag, started, started, "s1");
 });
 
 test("a blank sheet with only widths loads them and no config", async () => {

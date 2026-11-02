@@ -123,12 +123,16 @@ export const importFixture = () => {
     // like the real one, only cells still holding the query that ran
     saveResults: async (sheetId, saves) => {
       const stored = cells.get(sheetId);
+      let changed = 0;
       for (const save of saves) {
         const row = stored?.get(positionKey(save));
         if (row?.kind !== "jql" || row.value !== save.value) continue;
         row.cachedResult = String(save.result);
+        if (save.changed) changed++;
       }
+      return changed;
     },
+    markJiraSync: async () => {},
     insertImportedCells: async (sheetId, writes, accountId) => {
       events.push("cells");
       stage(sheetId, writes, accountId);

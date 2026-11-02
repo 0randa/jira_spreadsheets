@@ -1339,9 +1339,11 @@ components:
         lastSyncedAt:
           type: string
           nullable: true
+          description: When every Jira part of the sheet last refreshed ok. Null until the first full refresh.
         jiraChangedAt:
           type: string
           nullable: true
+          description: When the sheet's saved Jira data last changed. Manual edits never move it.
 
     CellInput:
       description: |

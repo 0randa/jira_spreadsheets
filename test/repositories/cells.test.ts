@@ -155,9 +155,26 @@ test("saving results skips cells a later run already saved, but not new ones", a
 });
 
 test("saving no results sends nothing", async () => {
-  await saveResults("s1", [], startedAt);
+  await expect(saveResults("s1", [], startedAt)).resolves.toBe(0);
 
   expect(prepare).not.toHaveBeenCalled();
+});
+
+test("saving results counts only changed results the database wrote", async () => {
+  execute
+    .mockResolvedValueOnce({ rows: { affectedRows: 1 } })
+    // skipped by a guard, the query changed or a newer run won
+    .mockResolvedValueOnce({ rows: { affectedRows: 0 } })
+    // written, but the number was the same
+    .mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  const changed = await saveResults("s1", [
+    { rowIdx: 0, colIdx: 0, value: "a", result: 1, changed: true },
+    { rowIdx: 1, colIdx: 0, value: "b", result: 2, changed: true },
+    { rowIdx: 2, colIdx: 0, value: "c", result: 3, changed: false },
+  ], startedAt);
+
+  expect(changed).toBe(1);
 });
 
 test("deleting columns only moves col_idx, so a moved jql cell keeps its result", async () => {

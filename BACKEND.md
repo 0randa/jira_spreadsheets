@@ -408,6 +408,7 @@ Backend cell updates are replacements of one stored cell state, not independent 
 - Stale Jira work for an old JQL definition must not repopulate a cell after its kind/query has changed.
 - A JQL save with `result` stores it with both timestamps set to now; any other content write (manual, formula, JQL without `result`, clear) sets all three cache columns to NULL.
 - Refresh saves each ok JQL result (`saveResults`) only where the cell still holds the same stored query text it ran, and only if its saved result came from a run that started earlier (or it has none). `jql_last_synced_at` is set to the run's start time, i.e. how old the Jira answer is, so an older run that finishes last can't overwrite a newer result. `jql_changed_at` moves only when the number differs, and `updated_at` stays put. A failed cell keeps its last saved result, and a failed save fails the refresh.
+- After saving, a cell refresh records itself on the sheet (`markJiraSync`). `sheets.jira_changed_at` moves only if at least one changed result was actually written, so a run whose writes all lost to the guards records no change. `sheets.last_synced_at` moves to the run's start only if every JQL cell refreshed ok, and never back to an older start. A sheet with no JQL cells writes neither.
 - Persist supported scalar type information consistently through `value_type`.
 
 ### 6.2 Multi-step writes and reconciliation
