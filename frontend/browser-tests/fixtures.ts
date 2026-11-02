@@ -115,7 +115,7 @@ export async function rawQuery(page: Page, jql: string) {
   await page.getByLabel('JQL query', { exact: true }).fill(jql)
   await page.getByLabel('Metric', { exact: false }).click()
   await page.getByText('Count of work items', { exact: true }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Insert', exact: true }).click()
 }
 
 export async function undo(page: Page) {

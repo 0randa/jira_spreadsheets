@@ -62,8 +62,8 @@ export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {},
 // offered in the Basic filter's metric dropdown
 export const METRIC_OPTIONS: { label: string; value: Metric }[] = [
   { label: 'Count of work items', value: 'count' },
-  { label: 'Time taken', value: 'timeSpent' },
   { label: 'Story points', value: 'storyPoints' },
+  { label: 'Time taken', value: 'timeSpent' },
 ]
 
 /** How many fields have something ticked, shown on the Filter button. */

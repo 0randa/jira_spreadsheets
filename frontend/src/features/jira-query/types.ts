@@ -22,7 +22,7 @@ export type FilterProps = {
   onChange: (next: FilterState) => void
 }
 
-export const METRIC_REQUIRED = 'Select a metric before saving.'
+export const METRIC_REQUIRED = 'Select a metric before inserting.'
 
 export type QueryTab = 'basic' | 'jql'
 

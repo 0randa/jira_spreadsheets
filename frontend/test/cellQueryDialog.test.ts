@@ -59,52 +59,52 @@ const doneFilter: FilterState = {
   ...countFilter, selected: { status: [{ label: 'Done', value: 'Done' }] },
 }
 
-test('Basic Save submits with or without additional criteria', () => {
+test('Basic Insert submits with or without additional criteria', () => {
   const { buttons, onApply, onRunJql, props } = openDialog(countFilter)
-  expect(buttons('Save')[0].props.disabled).toBe(false)
-  act(() => buttons('Save')[0].props.onClick())
+  expect(buttons('Insert')[0].props.disabled).toBe(false)
+  act(() => buttons('Insert')[0].props.onClick())
   expect(onApply).toHaveBeenCalledOnce()
   act(() => renderer!.update(createElement(CellQueryDialog, { ...props, value: doneFilter })))
-  expect(buttons('Save')[0].props.disabled).toBe(false)
-  act(() => buttons('Save')[0].props.onClick())
+  expect(buttons('Insert')[0].props.disabled).toBe(false)
+  act(() => buttons('Insert')[0].props.onClick())
   expect(onApply).toHaveBeenCalledTimes(2)
   expect(onRunJql).not.toHaveBeenCalled()
 })
 
-test('Basic Save without a metric shows an error instead of submitting', () => {
+test('Basic Insert without a metric shows an error instead of submitting', () => {
   const { root, buttons, onApply, props } = openDialog()
   const metricError = () => root.findByType(BasicFilter).props.metricError
   expect(metricError()).toBeUndefined()
-  act(() => buttons('Save')[0].props.onClick())
+  act(() => buttons('Insert')[0].props.onClick())
   expect(onApply).not.toHaveBeenCalled()
   expect(metricError()).toBe(METRIC_REQUIRED)
   act(() => renderer!.update(createElement(CellQueryDialog, { ...props, value: countFilter })))
   expect(metricError()).toBeUndefined()
-  act(() => buttons('Save')[0].props.onClick())
+  act(() => buttons('Insert')[0].props.onClick())
   expect(onApply).toHaveBeenCalledOnce()
 })
 
-test('Basic Save remains disabled while applying', () => {
+test('Basic Insert remains disabled while applying', () => {
   const { buttons } = openDialog(doneFilter, true)
-  expect(buttons('Saving...')[0].props.disabled).toBe(true)
+  expect(buttons('Inserting...')[0].props.disabled).toBe(true)
 })
 
-test('JQL tab Save runs only its raw query with the selected metric', async () => {
+test('JQL tab Insert runs only its raw query with the selected metric', async () => {
   const { root, buttons, onApply, onRunJql } = openDialog(doneFilter)
   act(() => buttons('JQL')[0].props.onClick())
   expect(buttons('Cancel')).toHaveLength(1)
-  expect(buttons('Save')[0].props.disabled).toBe(true)
+  expect(buttons('Insert')[0].props.disabled).toBe(true)
   act(() => root.findByType('textarea').props.onChange({ target: { value: 'status = Done' } }))
-  await act(async () => { await buttons('Save')[0].props.onClick() })
+  await act(async () => { await buttons('Insert')[0].props.onClick() })
   expect(onRunJql).toHaveBeenCalledWith('status = Done', 'count')
   expect(onApply).not.toHaveBeenCalled()
 })
 
-test('JQL tab Save without a metric shows an error instead of running', async () => {
+test('JQL tab Insert without a metric shows an error instead of running', async () => {
   const { root, buttons, onRunJql } = openDialog()
   act(() => buttons('JQL')[0].props.onClick())
   act(() => root.findByType('textarea').props.onChange({ target: { value: 'status = Done' } }))
-  await act(async () => { await buttons('Save')[0].props.onClick() })
+  await act(async () => { await buttons('Insert')[0].props.onClick() })
   expect(onRunJql).not.toHaveBeenCalled()
   expect(root.findByType(MetricSelect).props.error).toBe(METRIC_REQUIRED)
 })
@@ -114,6 +114,6 @@ test('JQL tab shows the error from a failed run', async () => {
   onRunJql.mockRejectedValueOnce(new Error('Bad JQL'))
   act(() => buttons('JQL')[0].props.onClick())
   act(() => root.findByType('textarea').props.onChange({ target: { value: 'nope' } }))
-  await act(async () => { await buttons('Save')[0].props.onClick() })
+  await act(async () => { await buttons('Insert')[0].props.onClick() })
   expect(root.findByProps({ role: 'alert' }).children).toContain('Bad JQL')
 })

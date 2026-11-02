@@ -31,10 +31,8 @@ export const CellQueryDialog = ({
 }: Props) => {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<QueryTab>('basic')
-  // shown after a Save attempt without a metric; disappears once one is picked
   const [triedSave, setTriedSave] = useState(false)
   const metricError = triedSave && !value.metric ? METRIC_REQUIRED : undefined
-  // the JQL tab's query lives here so the footer Save can run it
   const [jql, setJql] = useState('')
   const [jqlError, setJqlError] = useState<string | null>(null)
   const [isRunningJql, setIsRunningJql] = useState(false)
@@ -127,7 +125,7 @@ export const CellQueryDialog = ({
               isDisabled={isSaving || (tab === 'jql' && !jql.trim())}
               onClick={save}
             >
-              {isSaving ? 'Saving...' : 'Save'}
+              {isSaving ? 'Inserting...' : 'Insert'}
             </Button>
           </div>
         </div>
