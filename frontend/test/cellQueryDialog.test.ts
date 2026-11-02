@@ -13,6 +13,7 @@ import type { FilterState } from '@/features/jira-query/types'
 // Frontend UI: the dialog whose tab-specific actions are tested
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { BasicFilter } from '@/features/jira-query/BasicFilter'
+import { MetricSelect } from '@/features/jira-query/MetricSelect'
 
 // Exercise the actual dialog, tab switching, and JQL editor without Atlaskit's DOM dependencies.
 vi.mock('@atlaskit/button/default/button', () => ({
@@ -23,6 +24,7 @@ vi.mock('@atlaskit/button/default/button', () => ({
   }>(({ children, isDisabled, onClick }, ref) => createElement('button', { ref, disabled: isDisabled, onClick }, children)),
 }))
 vi.mock('@/features/jira-query/BasicFilter', () => ({ BasicFilter: () => null }))
+vi.mock('@/features/jira-query/MetricSelect', () => ({ MetricSelect: () => null }))
 vi.mock('@/features/workbook/icons', () => ({ FilterIconExp: () => null }))
 vi.mock('@atlaskit/button/filter-button', () => vi.importMock('@atlaskit/button/default/button'))
 
@@ -39,7 +41,7 @@ afterEach(() => {
 
 function openDialog(value: FilterState = EMPTY_FILTER, isApplying = false) {
   const onApply = vi.fn()
-  const onRunJql = vi.fn(async () => {})
+  const onRunJql = vi.fn(async (_jql: string, _metric: string) => {})
   const props = { value, onChange: vi.fn(), onRunJql, onApply, isApplying }
   act(() => {
     renderer = create(createElement(CellQueryDialog, props))
@@ -87,15 +89,31 @@ test('Basic Save remains disabled while applying', () => {
   expect(buttons('Saving...')[0].props.disabled).toBe(true)
 })
 
-test('JQL tab has no Basic Save and runs only its raw query', async () => {
+test('JQL tab Save runs only its raw query with the selected metric', async () => {
   const { root, buttons, onApply, onRunJql } = openDialog(doneFilter)
   act(() => buttons('JQL')[0].props.onClick())
-  expect(buttons('Save')).toHaveLength(0)
-  expect(buttons('Run query')[0].props.disabled).toBe(true)
+  expect(buttons('Cancel')).toHaveLength(1)
+  expect(buttons('Save')[0].props.disabled).toBe(true)
   act(() => root.findByType('textarea').props.onChange({ target: { value: 'status = Done' } }))
-  await act(async () => { await buttons('Run query')[0].props.onClick() })
-  expect(onRunJql).toHaveBeenCalledWith('status = Done')
+  await act(async () => { await buttons('Save')[0].props.onClick() })
+  expect(onRunJql).toHaveBeenCalledWith('status = Done', 'count')
   expect(onApply).not.toHaveBeenCalled()
-  act(() => buttons('Basic')[0].props.onClick())
-  expect(buttons('Save')).toHaveLength(1)
+})
+
+test('JQL tab Save without a metric shows an error instead of running', async () => {
+  const { root, buttons, onRunJql } = openDialog()
+  act(() => buttons('JQL')[0].props.onClick())
+  act(() => root.findByType('textarea').props.onChange({ target: { value: 'status = Done' } }))
+  await act(async () => { await buttons('Save')[0].props.onClick() })
+  expect(onRunJql).not.toHaveBeenCalled()
+  expect(root.findByType(MetricSelect).props.error).toBe(METRIC_REQUIRED)
+})
+
+test('JQL tab shows the error from a failed run', async () => {
+  const { root, buttons, onRunJql } = openDialog(countFilter)
+  onRunJql.mockRejectedValueOnce(new Error('Bad JQL'))
+  act(() => buttons('JQL')[0].props.onClick())
+  act(() => root.findByType('textarea').props.onChange({ target: { value: 'nope' } }))
+  await act(async () => { await buttons('Save')[0].props.onClick() })
+  expect(root.findByProps({ role: 'alert' }).children).toContain('Bad JQL')
 })

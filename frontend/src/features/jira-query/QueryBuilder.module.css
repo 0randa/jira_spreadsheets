@@ -385,8 +385,10 @@
   outline-offset: 1px;
 }
 
-.filterJqlActions {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 4px;
+.filterJqlMetric {
+  width: 220px;
+}
+
+.filterJqlMetric .filterMetric {
+  margin-top: 0;
 }

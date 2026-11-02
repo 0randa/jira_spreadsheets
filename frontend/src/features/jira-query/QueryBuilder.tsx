@@ -1,13 +1,11 @@
 import { useId, useRef } from 'react'
-// Local frontend types: filter state, query callbacks, and the active tab
 import type { FilterProps, JqlEditorProps, QueryTab } from './types'
 
-// Local UI components: Basic filters, header icons, and the raw JQL editor
 import { BasicFilter } from './BasicFilter'
 import { FilterIcon } from './FilterIcon'
 import { JqlEditor } from './JqlEditor'
+import { MetricSelect } from './MetricSelect'
 
-// Local styles: tab navigation and the query panel
 import styles from './QueryBuilder.module.css'
 
 type Props = FilterProps & JqlEditorProps & {
@@ -19,7 +17,10 @@ type Props = FilterProps & JqlEditorProps & {
 export const QueryBuilder = ({
   value,
   onChange,
-  onRunJql,
+  jql,
+  onJqlChange,
+  error,
+  isRunning,
   tab,
   onTabChange,
   metricError,
@@ -70,7 +71,18 @@ export const QueryBuilder = ({
         {tab === 'basic' && <BasicFilter value={value} onChange={onChange} metricError={metricError} />}
       </div>
       <div className={styles.tabPanel} id={`${id}-jql-panel`} role="tabpanel" aria-labelledby={`${id}-jql-tab`} hidden={tab !== 'jql'}>
-        {tab === 'jql' && <JqlEditor onRunJql={onRunJql} />}
+        {tab === 'jql' && (
+          <div className={styles.filterJql}>
+            <JqlEditor jql={jql} onJqlChange={onJqlChange} error={error} isRunning={isRunning} />
+            <div className={styles.filterJqlMetric}>
+              <MetricSelect
+                value={value.metric}
+                onChange={(metric) => onChange({ ...value, metric })}
+                error={metricError}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

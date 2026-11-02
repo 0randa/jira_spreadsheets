@@ -7,7 +7,7 @@ import type { CellState, CellTicket } from '@/features/grid/cellState'
 import { EMPTY_FILTER } from './fields'
 import { buildFilterJql } from './jql'
 import { METRIC_REQUIRED } from './types'
-import type { FilterState } from './types'
+import type { FilterState, Metric } from './types'
 
 type FilterResult =
   | { state: 'loading' }
@@ -40,10 +40,11 @@ export function createQueryController(cells: CellState) {
       if (basicTicket) cells.cancelQuery(basicTicket)
       update({ ...state, filter: next, filterResult: null })
     },
-    async run(position: CellPosition, raw?: string) {
+    async run(position: CellPosition, raw?: string, rawMetric?: Metric) {
       const basic = raw === undefined
       const jql = raw ?? buildFilterJql(state.filter) // made into JQL
-      const metric = basic ? state.filter.metric : 'count'
+      const metric = basic ? state.filter.metric : rawMetric
+      if (!basic && !metric) throw new Error(METRIC_REQUIRED)
       if (!metric) { error(METRIC_REQUIRED); return }
 
       if (!basic && !jql.trim()) throw new Error('Enter a JQL query before running it.')
@@ -111,13 +112,13 @@ export const useCellQuery = (
 
       await controller.run(selected) // the actual logic for basic filter
     },
-    handleRunJql: async (jql: string) => {
+    handleRunJql: async (jql: string, metric: Metric) => {
       if (!jql.trim()) throw new Error('Enter a JQL query before running it.')
       if (!gridRef.current?.isReady() || !controller) throw new Error('The spreadsheet is not ready yet.')
       const selected = selectedCellRef.current
       if (!selected) throw new Error('Please select a destination cell in the spreadsheet before running your query.')
       gridRef.current.commitEdit()
-      await controller.run(selected, jql)
+      await controller.run(selected, jql, metric)
     },
   }
 }

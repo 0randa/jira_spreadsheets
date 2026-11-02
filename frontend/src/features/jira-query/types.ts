@@ -26,6 +26,13 @@ export const METRIC_REQUIRED = 'Select a metric before saving.'
 
 export type QueryTab = 'basic' | 'jql'
 
+export type RunJqlProps = {
+  onRunJql: (jql: string, metric: Metric) => Promise<void>
+}
+
 export type JqlEditorProps = {
-  onRunJql: (jql: string) => Promise<void>
+  jql: string
+  onJqlChange: (jql: string) => void
+  error: string | null
+  isRunning: boolean
 }

@@ -127,7 +127,7 @@ test('late queries save to their detached originating worksheet and respect newe
   vi.mocked(runQuery).mockReturnValue(request.promise)
   const store = await open()
   const first = store.getSession('s1')!
-  const operation = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  const operation = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done', 'count')
   store.select('s2')
   await tick()
   request.resolve({ metric: 'count', value: 9, approximate: true })
@@ -137,7 +137,7 @@ test('late queries save to their detached originating worksheet and respect newe
   expect(store.getSession('s2')!.query!.getSnapshot().filterResult).toBeNull()
   const late = deferred<RunQueryResponse>()
   vi.mocked(runQuery).mockReturnValue(late.promise)
-  const next = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Todo')
+  const next = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Todo', 'count')
   first.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'newer' }, display: 'newer' }])
   late.resolve({ metric: 'count', value: 17, approximate: true })
   await next
@@ -183,7 +183,7 @@ test('unmount invalidates pending loads and query writes; StrictMode restart can
   expect(store.getSession('s1')!.load.state).toBe('ready')
   const query = deferred<RunQueryResponse>()
   vi.mocked(runQuery).mockReturnValue(query.promise)
-  const operation = store.getSession('s1')!.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  const operation = store.getSession('s1')!.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done', 'count')
   store.dispose()
   query.resolve({ metric: 'count', value: 5, approximate: true })
   await operation
@@ -307,7 +307,7 @@ test('deleted sessions ignore late loads, queries and refreshes', async () => {
   const refresh = deferred<Awaited<ReturnType<typeof refreshSheet>>>()
   vi.mocked(runQuery).mockReturnValue(query.promise)
   vi.mocked(refreshSheet).mockReturnValue(refresh.promise)
-  const querying = session.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  const querying = session.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done', 'count')
   const refreshing = session.sync!.refresh()
   await tick()
   const load = deferred<GetSheetResponse>()

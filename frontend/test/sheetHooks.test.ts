@@ -204,7 +204,7 @@ test.each(['', ' \n\t '])('blank raw JQL %j cannot run a query or change a cell'
   const cells = cellState(grid, enqueue)
   const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
 
-  await expect(hook.current.handleRunJql(jql)).rejects.toThrow('Enter a JQL query before running it.')
+  await expect(hook.current.handleRunJql(jql, 'count')).rejects.toThrow('Enter a JQL query before running it.')
   expect(runQuery).not.toHaveBeenCalled()
   expect(grid.current.writeCell).not.toHaveBeenCalled()
   expect(enqueue).not.toHaveBeenCalled()
@@ -219,11 +219,11 @@ test('both query paths require a selected cell; raw queries use the same explici
   const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
   await act(async () => { await hook.current.handleApplyFilter() })
   expect(hook.current.filterResult).toEqual({ state: 'error', message: 'Select a spreadsheet cell first.' })
-  await expect(hook.current.handleRunJql('status = Done')).rejects.toThrow('select a destination cell')
+  await expect(hook.current.handleRunJql('status = Done', 'count')).rejects.toThrow('select a destination cell')
   expect(runQuery).not.toHaveBeenCalled()
 
   selected.current = { rowIdx: 3, colIdx: 4 }
-  await act(async () => { await hook.current.handleRunJql('status = Done') })
+  await act(async () => { await hook.current.handleRunJql('status = Done', 'count') })
   expect(runQuery).toHaveBeenCalledWith({ metric: 'count', jql: 'status = Done' })
   expect(grid.current.writeCell).toHaveBeenCalledWith(selected.current, '11', 'jql-result')
   expect(enqueue).toHaveBeenCalledWith([
