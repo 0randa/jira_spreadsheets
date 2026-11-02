@@ -118,6 +118,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
           const formatting = cellFormatting.get(cellKey(row, col))
           const classes = [
             selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
+            cells?.snapshot({ rowIdx: row, colIdx: col })?.input.kind === 'jql' && 'cell-jql',
             formatting?.isBold && 'cell-bold',
             formatting?.isItalic && 'cell-italic',
             formatting?.isStrikethrough && 'cell-strikethrough',
