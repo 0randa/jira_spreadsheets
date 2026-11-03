@@ -119,5 +119,5 @@ test('JQL tab shows the error from a failed run', async () => {
   const alert = root.findByType(JqlError)
   expect(alert.props.message).toBe('Bad JQL')
   expect(alert.findByProps({ role: 'alert' }).findAllByType('span').map(span => span.children[0]))
-    .toEqual(['JQL error', 'Bad JQL'])
+    .toEqual(['JQL error:', 'Bad JQL'])
 })

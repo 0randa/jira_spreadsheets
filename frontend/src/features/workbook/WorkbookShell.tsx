@@ -162,8 +162,8 @@ export function WorkbookShell() {
           <SheetStatus load={sheet.load} saveStatus={sheet.saveStatus} hasDraft={hasDraft}
             retryLoad={sheet.retryLoad} retrySave={blocked ? () => {} : sheet.retrySave} refreshMessage={sync.refreshMessage}
             filterLoading={query.filterResult?.state === 'loading'}
-            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : query.rawError} />
-          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.query?.getSnapshot().rawError || item.sync?.getSnapshot().refreshMessage)).map(item => {
+            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null} />
+          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.sync?.getSnapshot().refreshMessage)).map(item => {
             const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
             return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
               {name}: {item.saveStatus.error ? 'Changes not saved.' : 'A Jira operation failed.'}
