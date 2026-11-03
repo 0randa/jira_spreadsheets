@@ -118,7 +118,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells or rebuild Jira-backed template rows |
 | `setFromJiraFilter` | `{ sheetId, jql, editorMode, confirmed? }` | Validate and save a From Jira filter, reconciling rows and clearing custom values on deliberate replacement |
 | `saveRowInputs` | `{ sheetId, inputs }` | Save template custom values; Sprint Capacity also accepts Available Hours |
-| `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | `{ sheetId, name?, columnKey? }` | Manage stable custom column definitions and values on either Jira-backed template |
+| `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | `{ sheetId, name?, columnKey?, position? }` | Manage stable custom column definitions and values on either Jira-backed template. `position` (add only) is the index among custom columns; omitted appends |
 
 If an `invoke` fails, its promise rejects. Forge may wrap error messages, so callers should not depend on exact wrapper text.
 

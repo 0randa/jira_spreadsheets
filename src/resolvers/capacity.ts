@@ -66,11 +66,11 @@ export const saveRowInputs = async (req: Request) => {
 
 /**
  * Adds a custom column.
- * frontend calls: invoke("addCustomColumn", { sheetId, name })
+ * frontend calls: invoke("addCustomColumn", { sheetId, name, position? })
  *
  * @param req the request forge passes in
  * @returns { customColumns } every column after the add
- * @throws if the name is invalid or the sheet is busy
+ * @throws if the name or position is invalid, or the sheet is busy
  */
 export const addCustomColumn = async (req: Request) => {
   const { projectId, sheetId, payload } = await contextFor(req);
@@ -79,6 +79,7 @@ export const addCustomColumn = async (req: Request) => {
     sheetId,
     payload.name,
     repo,
+    payload.position,
   );
   await notifySheet(projectId, sheetId, "cell_changed");
   return response;

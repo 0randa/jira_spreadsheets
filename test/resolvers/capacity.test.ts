@@ -95,6 +95,7 @@ test("slices 5/7/8: mutations forward changed data with trusted project and user
     request({
       sheetId: "s1",
       name: "Notes",
+      position: 0,
     }),
   );
   expect(handlers.addProjectCustomColumn).toHaveBeenCalledWith(
@@ -102,6 +103,7 @@ test("slices 5/7/8: mutations forward changed data with trusted project and user
     "s1",
     "Notes",
     expect.any(Object),
+    0,
   );
   await renameCustomColumn(
     request({
