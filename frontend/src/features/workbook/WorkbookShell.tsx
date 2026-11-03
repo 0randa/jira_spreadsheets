@@ -205,6 +205,7 @@ export function WorkbookShell() {
               onSelection={position => {
                 selectedCellRef.current = position
                 workbook.selectCell(session.id, position)
+                query.handleCellSelect(position)
               }} />}
           </div>
           {workspace.state === 'ready' && isChoosing && <WorksheetChooser

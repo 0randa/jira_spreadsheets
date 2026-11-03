@@ -66,8 +66,6 @@ export const METRIC_OPTIONS: { label: string; value: Metric }[] = [
   { label: 'Time taken', value: 'timeSpent' },
 ]
 
-/** How many fields have something ticked, shown on the Filter button. */
-// TODO: Change this to count active fields in a specified cell
-// each cell should have its own FilterState
+// how many fields have something ticked
 export const countActiveFields = ({ fields, selected }: FilterState) =>
   fields.filter((field) => (selected[field]?.length ?? 0) > 0).length

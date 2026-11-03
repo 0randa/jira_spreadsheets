@@ -1,6 +1,6 @@
 // Local filter definitions: turn selected options into JQL clauses
-import { FIELD_CONFIG } from './fields'
-import type { FilterField, FilterState } from './types'
+import { DEFAULT_FIELDS, FIELD_CONFIG } from './fields'
+import type { FilterField, FilterOption, FilterState, Metric } from './types'
 
 const quote = (value: string) =>
   `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
@@ -26,3 +26,60 @@ export const buildFilterJql = ({ fields, selected }: FilterState): string =>
       return [`${field} IN (${values.join(', ')})`]
     })
     .join(' AND ')
+
+/**
+ * The reverse of buildFilterJql: reads a JQL string back into a FilterState so
+ * a cell's filters can be ticked again. null when the JQL isn't in the shape
+ * buildFilterJql makes.
+ */
+export const parseFilterJql = (
+  jql: string,
+  metric: Metric | null = null,
+): FilterState | null => {
+  const fields: FilterField[] = [...DEFAULT_FIELDS]
+  const selected: FilterState['selected'] = {}
+  let index = 0
+  const skipSpace = () => { while (jql[index] === ' ') index++ }
+  const take = (text: string) => {
+    if (!jql.startsWith(text, index)) return false
+    index += text.length
+    return true
+  }
+  const readValue = (field: FilterField): FilterOption | null => {
+    if (jql[index] === '"') {
+      let value = ''
+      index++
+      while (index < jql.length && jql[index] !== '"') {
+        if (jql[index] === '\\') index++
+        value += jql[index++] ?? ''
+      }
+      if (!take('"')) return null
+      return { value, label: value }
+    }
+    const pin = FIELD_CONFIG[field].pinned.find((option) => take(option.value))
+    return pin ? { ...pin } : null
+  }
+
+  skipSpace()
+  if (index === jql.length) return { fields, selected, metric }
+  do {
+    skipSpace()
+    const field = (Object.keys(FIELD_CONFIG) as FilterField[])
+      .find((name) => take(`${name} IN (`))
+    if (!field || selected[field]) return null
+    const options: FilterOption[] = []
+    do {
+      skipSpace()
+      const option = readValue(field)
+      if (!option) return null
+      options.push(option)
+      skipSpace()
+    } while (take(','))
+    if (!take(')')) return null
+    selected[field] = options
+    if (!fields.includes(field)) fields.push(field)
+    skipSpace()
+  } while (take('AND '))
+
+  return index === jql.length ? { fields, selected, metric } : null
+}
