@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CellChange, ChangeSource } from 'handsontable'
 import Button from '@atlaskit/button/default/button'
 import { cellKey } from '@/features/grid/types'
 import { downloadCsv, downloadPdf } from '@/features/import-export/exportSheet'
@@ -100,6 +101,22 @@ export function WorkbookShell() {
   }
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
+  // the grid is memoised, so hand it stable callbacks that call the latest handlers
+  const gridEvents = useRef<{ onChange: typeof sheet.onAfterChange; onSelection: (position: CellPosition) => void }>(
+    { onChange: sheet.onAfterChange, onSelection: () => {} })
+  useEffect(() => {
+    gridEvents.current = {
+      onChange: sheet.onAfterChange,
+      onSelection: position => {
+        selectedCellRef.current = position
+        if (session) workbook.selectCell(session.id, position)
+        query.handleCellSelect(position)
+      },
+    }
+  })
+  const onGridChange = useCallback((changes: CellChange[] | null, source: ChangeSource) =>
+    gridEvents.current.onChange(changes, source), [])
+  const onGridSelection = useCallback((position: CellPosition) => gridEvents.current.onSelection(position), [])
   const isChoosing = workspace.isChoosing
   const blocked = Boolean(session && workspace.deletionErrors[session.id])
   const toolbarDisabled = isChoosing || !data || workspace.creating || workspace.mutating || blocked
@@ -216,12 +233,7 @@ export function WorkbookShell() {
           <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
             ref={element => { if (element) element.inert = isChoosing || blocked || workspace.mutating }}>
             {data && session && sheet.load.state === 'ready' && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cellFormatting={cellFormatting} cells={sheet.cells}
-              selectedCell={session.selection} onChange={sheet.onAfterChange}
-              onSelection={position => {
-                selectedCellRef.current = position
-                workbook.selectCell(session.id, position)
-                query.handleCellSelect(position)
-              }} />}
+              selectedCell={session.selection} onChange={onGridChange} onSelection={onGridSelection} />}
           </div>
           {workspace.state === 'ready' && isChoosing && <WorksheetChooser
             onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}
