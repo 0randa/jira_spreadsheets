@@ -1,7 +1,7 @@
 // React and Handsontable: render the grid and expose a small imperative handle
 import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
-import type { CellChange, ChangeSource } from 'handsontable'
+import type { CellChange, CellProperties, ChangeSource, HotInstance } from 'handsontable'
 import { registerAllModules } from 'handsontable/registry'
 import { forwardRef, useImperativeHandle, useEffect, useRef, useMemo } from 'react'
 
@@ -15,7 +15,7 @@ import type { CellFormatting, CellPosition, SpreadsheetGridHandle } from './type
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import './SpreadsheetGrid.css'
-import type Handsontable from 'handsontable'
+import Handsontable from 'handsontable'
 
 // Hyperformula:
 import { HyperFormula } from 'hyperformula';
@@ -82,6 +82,14 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
       })
     }, [cells])
 
+    const applyStyle = (td: HTMLTableCellElement, formatting: CellFormatting | undefined) => {
+      td.style.fontWeight = formatting?.isBold ? 'bold' : ''
+      td.style.fontStyle = formatting?.isItalic ? 'italic' : ''
+      td.style.textDecoration = formatting?.isStrikethrough ? 'line-through' : ''
+      td.style.fontFamily = formatting?.fontFamily ?? ''
+      td.style.fontSize = formatting?.fontSize ? `${formatting.fontSize}px` : ''
+    }
+
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hotRef.current?.hotInstance),
       commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
@@ -114,19 +122,30 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         height="100%"
         colWidths="120px"
         licenseKey="non-commercial-and-evaluation"
+        // cells={() => {
+        //   return {
+        //     renderer: (instance: HotInstance, td: HTMLTableCellElement, row: number, col: number, prop: string | number, value: unknown, cellProperties: CellProperties) => {
+        //       Handsontable.renderers.TextRenderer(
+        //         instance, td, row, col, prop, value, cellProperties,
+        //       )
+        //       applyStyle(td)
+        //     }
+        //   }
+        // }}
         cells={(row, col) => {
           const formatting = cellFormatting.get(cellKey(row, col))
-          const classes = [
-            selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
-            formatting?.isBold && 'cell-bold',
-            formatting?.isItalic && 'cell-italic',
-            formatting?.isStrikethrough && 'cell-strikethrough',
-            formatting?.fontFamily === "Arial" && 'cell-arial',
-            formatting?.fontFamily === "Georgia" && 'cell-georgia',
-            formatting?.fontSize != null && `cell-font-size-${formatting.fontSize}`,
-          ].filter(Boolean)
-
-          return { className: classes.join(' ') }
+          return {
+            className:
+              selectedCell?.rowIdx === row && selectedCell?.colIdx === col
+                ? 'query-target-cell'
+                : '',
+            renderer: (instance: HotInstance, td: HTMLTableCellElement, row: number, col: number, prop: string | number, value: unknown, cellProperties: CellProperties) => {
+              Handsontable.renderers.TextRenderer(
+                instance, td, row, col, prop, value, cellProperties,
+              )
+              applyStyle(td, formatting)
+            },
+          }
         }}
         beforeUndoStackChange={(_actions, source) => {
           if (cells && source && managedHistorySources.has(source)) return false
