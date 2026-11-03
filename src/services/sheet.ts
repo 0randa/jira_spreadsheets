@@ -14,6 +14,7 @@ import type {
   GetSheetResponse,
   HAlign,
   ListSheetsResponse,
+  MarkSheetSeenResponse,
   SaveCellResult,
   SaveCellsResponse,
   SaveSheetLayoutResponse,
@@ -91,7 +92,7 @@ export type CellWrite = {
   kind: "manual" | "formula" | "jql";
   value: string;
   // jql only, the result the frontend already got
-  result?: number;
+  result?: number | null;
 };
 
 export type CellPosition = { rowIdx: number; colIdx: number };
@@ -142,7 +143,20 @@ export type SheetRepo = {
     sheetId: string,
     patch: Record<string, number | null>,
   ) => Promise<void>;
-  saveResults: (sheetId: string, saves: ResultSave[]) => Promise<void>;
+  // returns how many changed results were saved
+  saveResults: (
+    sheetId: string,
+    saves: ResultSave[],
+    startedAt: Date,
+  ) => Promise<number>;
+  markJiraSync: (
+    sheetId: string,
+    startedAt: Date,
+    changed: boolean,
+    complete: boolean,
+  ) => Promise<void>;
+  readLastSeen: (sheetId: string, accountId: string) => Promise<string | null>;
+  markSeen: (sheetId: string, accountId: string) => Promise<void>;
 };
 
 const CREATE_RETRIES = 5;
@@ -171,9 +185,9 @@ export const rowToCell = (sheetId: string, row: CellRow): Cell => {
     colIdx: row.colIdx,
     isBold: row.isBold,
     isItalic: row.isItalic,
+    isStrikethrough: row.isStrikethrough,
     fontSize: row.fontSize,
     fontColor: row.fontColor,
-    isStrikethrough: row.isStrikethrough,
     fillColor: row.fillColor,
     hAlign: row.hAlign,
     fontFamily: row.fontFamily,
@@ -691,11 +705,15 @@ export const addSheet = async (
 
 /**
  * Loads a sheet and all its filled cells.
+ * also says when the viewer last saw it, read before anything marks
+ * this visit, so the frontend can tell if jira changed while they were away
  *
  * @param projectId the project from forge's context
  * @param repo where sheets and cells are stored
  * @param sheetId the tab to load
- * @returns { sheet, columnWidths, cells }
+ * @param templates row storage, needed for template sheets
+ * @param accountId the viewer from forge's context, null means no last visit
+ * @returns { sheet, columnWidths, cells, lastSyncedAt, jiraChangedAt, lastSeenAt }
  * @throws if the sheet isn't in this project
  */
 export const loadSheet = async (
@@ -703,8 +721,14 @@ export const loadSheet = async (
   repo: SheetRepo,
   sheetId: string,
   templates?: CapacityReadRepo<JiraRow>,
+  accountId: string | null = null,
 ): Promise<GetSheetResponse> => {
   const sheet = await findProjectSheet(projectId, sheetId, repo);
+  const times = {
+    lastSyncedAt: sheet.lastSyncedAt ?? null,
+    jiraChangedAt: sheet.jiraChangedAt ?? null,
+    lastSeenAt: accountId ? await repo.readLastSeen(sheetId, accountId) : null,
+  };
 
   if (sheet.type === "sprint_capacity" || sheet.type === "from_jira") {
     if (!templates) {
@@ -740,8 +764,7 @@ export const loadSheet = async (
       columnWidths: sheet.columnWidths ?? {},
       cells: [],
       rows: capacityRows,
-      lastSyncedAt: sheet.lastSyncedAt ?? null,
-      jiraChangedAt: sheet.jiraChangedAt ?? null,
+      ...times,
     };
   }
 
@@ -752,7 +775,31 @@ export const loadSheet = async (
     ...(sheet.config === undefined ? {} : { config: sheet.config }),
     columnWidths: sheet.columnWidths ?? {},
     cells: rows.map((row) => rowToCell(sheet.id, row)),
+    ...times,
   };
+};
+
+/**
+ * Records that the viewer has seen the sheet as it is now.
+ * the frontend calls this after the sheet is on screen,
+ * never before, or a change would count as seen without being shown
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the viewer from forge's context
+ * @param sheetId the sheet from the payload
+ * @param repo where sheets and visits are stored
+ * @returns { ok: true }, also when there's no user to record
+ * @throws if the sheet isn't this project's
+ */
+export const markProjectSheetSeen = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  repo: SheetRepo,
+): Promise<MarkSheetSeenResponse> => {
+  await findProjectSheet(projectId, sheetId, repo);
+  if (accountId) await repo.markSeen(sheetId, accountId);
+  return { ok: true };
 };
 
 /**
@@ -977,7 +1024,7 @@ const deleteSheetLines = async (
   }
   await repo.touchSheet(sheetId);
 
-  return loadSheet(projectId, repo, sheetId);
+  return loadSheet(projectId, repo, sheetId, undefined, accountId);
 };
 
 /**

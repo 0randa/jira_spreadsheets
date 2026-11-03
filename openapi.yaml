@@ -37,6 +37,8 @@ tags:
     description: Count Jira issues, in `src/resolvers/query.ts` and `host.ts`
   - name: Refresh
     description: Re-run JQL cells, in `src/resolvers/refresh.ts`
+  - name: Realtime
+    description: Live change events, in `src/resolvers/realtime.ts`
 
 paths:
   /importCsv:
@@ -455,6 +457,39 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /markSheetSeen:
+    post:
+      tags: [Sheet]
+      operationId: markSheetSeen
+      summary: Record that this viewer has seen the sheet
+      description: |
+        `invoke("markSheetSeen", { sheetId })`.
+
+        Call it **after** the sheet is on screen, and again after showing a
+        live Jira update. The user comes from Forge's context, never the
+        payload. Safe to repeat. Fails with `Sheet not found.` if the sheet
+        isn't this project's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetIdRequest"
+      responses:
+        "200":
+          description: The visit is saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    enum: [true]
+        default:
+          $ref: "#/components/responses/Failed"
+
   /saveCells:
     post:
       tags: [Sheet]
@@ -728,6 +763,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RefreshSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /getRealtimeToken:
+    post:
+      tags: [Realtime]
+      operationId: getRealtimeToken
+      summary: Get a token to listen for changes to this project's sheets
+      description: |
+        `invoke("getRealtimeToken")`, then
+        `realtime.subscribeGlobal(channel, onEvent, { token })`.
+
+        The project comes from Forge's context. The token can only
+        subscribe, and only to this project's channel. Ask again before
+        `expiresAt`. Each event is a `SheetEvent` with ids only; refetch the
+        sheet with `getSheet`.
+      responses:
+        "200":
+          description: A subscribe-only token for the project's channel
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channel, token, expiresAt]
+                properties:
+                  channel:
+                    type: string
+                    example: "sheets:10000"
+                  token:
+                    type: string
+                  expiresAt:
+                    type: integer
+                    description: Epoch seconds
         default:
           $ref: "#/components/responses/Failed"
 
@@ -1339,9 +1407,18 @@ components:
         lastSyncedAt:
           type: string
           nullable: true
+          description: When every Jira part of the sheet last refreshed ok. Null until the first full refresh.
         jiraChangedAt:
           type: string
           nullable: true
+          description: When the sheet's saved Jira data last changed. Manual edits never move it.
+        lastSeenAt:
+          type: string
+          nullable: true
+          description: |
+            This viewer's previous visit, read before anything is written.
+            Null on a first visit. Show "Updated since your last visit"
+            when `jiraChangedAt` is later, then call `markSheetSeen`.
 
     CellInput:
       description: |

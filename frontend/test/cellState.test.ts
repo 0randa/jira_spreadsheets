@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { createCellState } from '@/features/grid/cellState'
+import { cellsToSnapshots, createCellState } from '@/features/grid/cellState'
 import { createSaveQueue } from '@/features/grid/saveQueue'
 import type { CellInput, SaveCellsResponse } from '@/features/grid/types'
 
@@ -67,4 +67,91 @@ test('new queries, edits and disposal invalidate old tickets; refresh never supe
   const fourth = state.beginQuery(position)
   state.dispose()
   expect(state.finishQuery(fourth, query, 40)).toBe(false)
+})
+
+const base = {
+  sheetId: 's1', isBold: false, isItalic: false, fontSize: null, fontColor: null, isStrikethrough: false,
+  fillColor: null, hAlign: null, fontFamily: null, borders: null, updatedBy: null, updatedAt: '',
+}
+const manualCell = (rowIdx: number, colIdx: number, value: string) => ({ ...base, rowIdx, colIdx, kind: 'manual' as const, value })
+const at = (rowIdx: number, colIdx: number) => (cell: { input: CellInput }) =>
+  cell.input.rowIdx === rowIdx && cell.input.colIdx === colIdx
+function remoteSetup() {
+  const save = vi.fn(async (inputs: CellInput[]) => ok(inputs))
+  const queue = createSaveQueue(save)
+  const state = createCellState([['a', 'b']], new Map(), queue)
+  const write = vi.fn()
+  const record = vi.fn()
+  let editing: { rowIdx: number; colIdx: number } | null = null
+  state.attach({ write, record, isEditing: p => p.rowIdx === editing?.rowIdx && p.colIdx === editing?.colIdx })
+  return { state, write, record, save, edit: (p: typeof editing) => { editing = p } }
+}
+
+test('cellsToSnapshots covers every cell and shows saved jql results', () => {
+  const snapshots = cellsToSnapshots([
+    manualCell(0, 0, 'x'),
+    { ...base, rowIdx: 0, colIdx: 1, kind: 'jql', value: query, result: 53, syncedAt: null },
+    { ...base, rowIdx: 0, colIdx: 2, kind: 'jql', value: query, result: null, syncedAt: null },
+  ])
+  expect(snapshots).toHaveLength(200 * 26)
+  expect(snapshots.find(at(0, 0))).toEqual({ display: 'x', input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'x' } })
+  expect(snapshots.find(at(0, 1))?.display).toBe('53')
+  expect(snapshots.find(at(0, 2))?.display).toBe('JQL: ')
+  expect(snapshots.find(at(1, 0))?.input.kind).toBe('empty')
+})
+
+test('remote cells land without being saved again or recorded for undo', async () => {
+  const { state, write, record, save } = remoteSetup()
+  const seen = await state.prepareRemote()
+  state.remote(seen, cellsToSnapshots([manualCell(0, 0, 'new')]).filter(cell => cell.input.rowIdx === 0 && cell.input.colIdx < 2))
+  expect(state.snapshot(position)?.display).toBe('new')
+  // b was cleared remotely
+  expect(state.snapshot({ rowIdx: 0, colIdx: 1 })?.input.kind).toBe('empty')
+  expect(write).toHaveBeenCalledOnce()
+  expect(write.mock.calls[0][1]).toBe('refresh')
+  expect(record).not.toHaveBeenCalled()
+  expect(save).not.toHaveBeenCalled()
+})
+
+test('unchanged remote cells write nothing', async () => {
+  const { state, write } = remoteSetup()
+  state.remote(await state.prepareRemote(), [
+    { display: 'a', input: { ...position, kind: 'manual', value: 'a' } },
+  ])
+  expect(write).not.toHaveBeenCalled()
+})
+
+test('a cell edited, queried or being typed in here keeps the local value', async () => {
+  const { state } = remoteSetup()
+  const seen = await state.prepareRemote()
+  state.apply([{ input: { ...position, kind: 'manual', value: 'mine' }, display: 'mine' }])
+  state.beginQuery({ rowIdx: 0, colIdx: 1 })
+  state.remote(seen, [
+    { display: 'theirs', input: { ...position, kind: 'manual', value: 'theirs' } },
+    { display: 'theirs', input: { rowIdx: 0, colIdx: 1, kind: 'manual', value: 'theirs' } },
+  ])
+  expect(state.snapshot(position)?.display).toBe('mine')
+  expect(state.snapshot({ rowIdx: 0, colIdx: 1 })?.display).toBe('b')
+
+  const fresh = remoteSetup()
+  fresh.edit(position)
+  fresh.state.remote(await fresh.state.prepareRemote(), [
+    { display: 'theirs', input: { ...position, kind: 'manual', value: 'theirs' } },
+  ])
+  expect(fresh.state.snapshot(position)?.display).toBe('a')
+})
+
+test('prepareRemote waits for our own pending saves first', async () => {
+  const resolves: ((response: SaveCellsResponse) => void)[] = []
+  const queue = createSaveQueue(() => new Promise(resolve => resolves.push(resolve)))
+  const state = createCellState([['a']], new Map(), queue)
+  const input: CellInput = { ...position, kind: 'manual', value: 'mine' }
+  state.apply([{ input, display: 'mine' }])
+  let ready = false
+  const seen = state.prepareRemote().then(value => { ready = true; return value })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(ready).toBe(false)
+  resolves[0](ok([input]))
+  await seen
+  expect(ready).toBe(true)
 })

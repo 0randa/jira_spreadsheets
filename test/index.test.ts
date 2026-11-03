@@ -13,6 +13,7 @@ vi.mock("@forge/resolver", () => ({
   },
 }));
 vi.mock("@forge/api", () => ({ default: {}, route: () => "" }));
+vi.mock("@forge/realtime", () => ({}));
 vi.mock("@forge/sql", () => {
   const runner = { enqueue: () => runner, run: async () => [] };
   return { sql: {}, migrationRunner: runner };
@@ -26,6 +27,7 @@ test("every resolver file is registered, including the newest ones", () => {
     "saveRowInputs",
     "setFromJiraFilter",
     "importCsv",
+    "getRealtimeToken",
   ]) {
     expect(defined.has(name), name).toBe(true);
   }

@@ -2,10 +2,38 @@
   box-shadow: inset 0 0 0 1px #1642e6 !important;
 }
 
-.spreadsheet-grid .cell-bold {
+/* .spreadsheet-grid .cell-bold {
   font-weight: bold !important;
 }
 
 .spreadsheet-grid .cell-italic {
   font-style: italic !important;
 }
+
+.spreadsheet-grid .cell-strikethrough {
+  text-decoration: line-through !important;
+}
+
+.spreadsheet-grid .cell-arial {
+  font-family: Arial, Helvetica, sans-serif !important;
+}
+
+.spreadsheet-grid .cell-georgia {
+  font-family: Georgia, 'Times New Roman', Times, serif !important;
+}
+
+.spreadsheet-grid td {
+  font-size: 14px !important;
+} */
+
+/* temporary implementation, will find a better implementation after completing all other functionalities for toolbar */
+/* .spreadsheet-grid .cell-font-size-8 { font-size: 8px !important; }
+.spreadsheet-grid .cell-font-size-9 { font-size: 9px !important; }
+.spreadsheet-grid .cell-font-size-10 { font-size: 10px !important; }
+.spreadsheet-grid .cell-font-size-11 { font-size: 11px !important; }
+.spreadsheet-grid .cell-font-size-12 { font-size: 12px !important; }
+.spreadsheet-grid .cell-font-size-14 { font-size: 14px !important; }
+.spreadsheet-grid .cell-font-size-16 { font-size: 16px !important; }
+.spreadsheet-grid .cell-font-size-18 { font-size: 18px !important; }
+.spreadsheet-grid .cell-font-size-24 { font-size: 24px !important; }
+.spreadsheet-grid .cell-font-size-36 { font-size: 36px !important; } */

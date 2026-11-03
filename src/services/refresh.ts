@@ -110,6 +110,7 @@ export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
  * @param repo where sheets and cells are stored
  * @param jira the jira calls to use, as the viewing user
  * @param rethrow errors that should fail the whole refresh, e.g. consent
+ * @param notify tells open viewers, called once the saved results changed
  * @returns one result per jql cell, ok or with an error message
  * @throws whatever rethrow says yes to, if saving fails,
  *   or if the sheet isn't this project's
@@ -125,6 +126,7 @@ export const refreshProjectSheet = async (
     searchIssues: (jql: string) => Promise<CapacityIssue[]>;
   },
   fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
+  notify?: (sheetId: string) => Promise<void>,
 ): Promise<RefreshSheetResponse> => {
   const sheet = await repo.findSheet(sheetId);
 
@@ -157,6 +159,9 @@ export const refreshProjectSheet = async (
 
     return { results: [], template };
   }
+
+  // noted before asking jira, so a run that started later always wins
+  const startedAt = new Date();
 
   // raw rows keep each query's stored text for the stale-write check
   const rows = (await repo.listCells(sheetId)).filter(
@@ -199,7 +204,18 @@ export const refreshProjectSheet = async (
     };
     return [save];
   });
-  if (saves.length > 0) await repo.saveResults(sheetId, saves);
+  const changed =
+    saves.length > 0 && (await repo.saveResults(sheetId, saves, startedAt)) > 0;
+
+  // the sheet's own times, so a returning user's banner sees cell changes.
+  // last checked only counts if no cell failed
+  if (rows.length > 0) {
+    const complete = response.results.every((result) => result.ok);
+    await repo.markJiraSync(sheetId, startedAt, changed, complete);
+  }
+
+  // after everything's saved, so viewers refetch the new numbers
+  if (changed) await notify?.(sheetId);
 
   return response;
 };
@@ -217,6 +233,7 @@ export const refreshProjectSheet = async (
  * @param jira the jira calls to use, as the app
  * @param capacity the sprint capacity repo and search, as the app
  * @param fromJira the From Jira repo and search, as the app
+ * @param notify tells open viewers when a sheet's saved results changed
  * @throws the first sheet's error, once every sheet has been tried
  */
 export const refreshProject = async (
@@ -228,6 +245,7 @@ export const refreshProject = async (
     searchIssues: (jql: string) => Promise<CapacityIssue[]>;
   },
   fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
+  notify?: (sheetId: string) => Promise<void>,
 ): Promise<void> => {
   const errors: unknown[] = [];
 
@@ -242,6 +260,7 @@ export const refreshProject = async (
         undefined,
         capacity,
         fromJira,
+        notify,
       );
     } catch (err) {
       errors.push(err);

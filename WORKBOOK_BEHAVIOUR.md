@@ -129,7 +129,7 @@
 - Frontend:
   - Status: ✅ Implemented.
     - Mocked integration and browser regression coverage exist; hosted Jira verification is pending.
-    - Periodic polling and merging other users' edits are not implemented.
+    - Other users' edits merge live (§1.4); periodic polling is not implemented.
   - How:
     - [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx) receives refresh callbacks and state from `WorkbookShell`.
     - Show "Refreshing..." during the request; disable Refresh while refreshing, choosing a worksheet or worksheet work is blocked.
@@ -174,18 +174,29 @@
   - Apply this to Jira-derived cells/rows in Blank Grid, Import CSV, From Jira and Sprint Capacity according to each worksheet model.
   - Import CSV values themselves are not Jira-backed; only JQL cells added after import participate in Jira synchronisation.
   - On return, notify the relevant user of changes since their last visit.
+  - While a Blank Grid or Import CSV worksheet is open, other users' saved edits and changed Jira results appear without reloading.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - Manual/on-open refresh exists; notifications of changes since the last visit do not.
+  - Status: ❌ Partly implemented.
+    - Live edits are merged into loaded Blank Grid and Import CSV sessions. Formatting, column widths, tab changes and template worksheets still need a reload.
+    - Notifications of changes since the last visit are not implemented.
+    - Not yet checked on a hosted Forge environment.
   - How:
+    - `workbookState` gets a subscribe-only token (`getRealtimeToken`) and subscribes to the project's channel; it renews before the token expires.
+    - An event names a sheet. If that session is loaded, wait for its own saves, refetch it with `getSheet`, and write only cells nobody has touched locally since.
+    - Remote writes are not saved again and are not added to undo.
   - Justification:
+    - Events carry ids only, so data is always read back through the checked `getSheet` resolver.
+    - Revision checks keep a late refetch from overwriting a newer local edit.
 
 - Backend:
   - Status: ❌ Partly implemented.
     - Jira issue, worklog and sprint changes queue a refresh of the project's sheets about 10 seconds later, even with every sheet closed.
-    - That refresh saves Sprint Capacity rows and the JQL results in every sheet. An older run that finishes last can still overwrite a newer result (time guard not built).
-    - Per-user notification tracking is missing (#7). Not yet checked on a hosted Forge environment.
+    - That refresh saves Sprint Capacity rows and the JQL results in every sheet. When two refreshes overlap, a cell keeps the result from the run that started last.
+    - Each sheet records when its saved Jira data last changed. Manual edits never move that time.
+    - Each user's last visit is tracked per sheet. Opening a sheet returns their previous visit, and the frontend records the new one after showing it. A first visit has no previous one.
+    - After saving, changed sheets are announced on the project's Realtime channel (`cell_changed` for edits and row/column deletes, `jira_changed` for changed results). A failed announcement doesn't fail the save.
+    - Not yet checked on a hosted Forge environment.
   - How:
     - A Forge trigger reads the project from the event (sprint events look up the Sprint Capacity sheets for that sprint) and pushes it to the `project-refresh` queue with a 10-second delay, one run per project at a time.
     - The queue consumer refreshes every sheet in the project through the same service as manual Refresh, asking Jira as the app.

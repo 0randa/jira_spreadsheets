@@ -46,7 +46,7 @@ export type CellBase = {
   isStrikethrough: boolean;
   fillColor: string | null;
   hAlign: HAlign | null;
-  fontFamily: string | null;
+  fontFamily: string | null | undefined;
   borders: CellBorders | null;
   updatedBy: string | null;
   updatedAt: string;
@@ -114,7 +114,7 @@ export type CellInput =
   | (CellInputBase & { kind: "manual"; value: string })
   | (CellInputBase & { kind: "formula"; value: string })
   // result is the runQuery value, saved for everyone. left out means none yet
-  | (CellInputBase & { kind: "jql"; value: JqlCellValue; result?: number })
+  | (CellInputBase & { kind: "jql"; value: JqlCellValue; result?: number | null })
   | (CellInputBase & { kind: "empty"; value: null })
   | (CellInputBase & { kind?: undefined; value?: undefined });
 
@@ -275,8 +275,30 @@ export type GetSheetResponse = {
   columnWidths: ColumnWidths; // {} when none are saved
   cells: Cell[];
   rows?: (SprintCapacityRow | FromJiraRow)[];
-  lastSyncedAt?: string | null;
-  jiraChangedAt?: string | null;
+  // the backend always sends these three
+  lastSyncedAt?: string | null; // every jira part last refreshed ok
+  jiraChangedAt?: string | null; // saved jira data last changed
+  // this viewer's previous visit, read before markSheetSeen. null on a first
+  // visit. show "updated since your last visit" when jiraChangedAt is later
+  lastSeenAt?: string | null;
+};
+
+// invoke("markSheetSeen", payload), after the sheet is on screen
+export type MarkSheetSeenRequest = { sheetId: string };
+export type MarkSheetSeenResponse = { ok: true };
+
+// invoke("getRealtimeToken"), then subscribeGlobal(channel, cb, { token }).
+// expiresAt is in epoch seconds, ask again before it
+export type RealtimeTokenResponse = {
+  channel: string;
+  token: string;
+  expiresAt: number;
+};
+
+// what arrives on the channel after a save. ids only, refetch the sheet
+export type SheetEvent = {
+  type: "cell_changed" | "jira_changed";
+  sheetId: string;
 };
 
 // invoke("saveCells", payload)
