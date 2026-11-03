@@ -28,4 +28,6 @@ export type QueryTab = 'basic' | 'jql'
 
 export type JqlEditorProps = {
   onRunJql: (jql: string) => Promise<void>
+  // what the JQL box starts with, e.g. a sheet's saved filter
+  initialJql?: string
 }
