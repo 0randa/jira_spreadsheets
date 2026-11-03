@@ -4,12 +4,14 @@ import { listSheets, createSheet, getSheet, renameSheet, deleteSheet } from '@/a
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
+import { subscribeSheetEvents } from '@/api/realtime'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SheetSummary } from '../../shared/api'
 
 vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
+vi.mock('@/api/realtime', () => ({ subscribeSheetEvents: vi.fn() }))
 const sheets: SheetSummary[] = [1, 2].map(n => ({ id: `s${n}`, name: `Sheet ${n}`, type: 'blank', order: n - 1 }))
 const stores: ReturnType<typeof createWorkbookState>[] = []
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
@@ -32,6 +34,7 @@ beforeEach(() => {
   vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [] }))
   vi.mocked(saveCells).mockImplementation(async (_id, cells) => ({ results: cells.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) }))
   vi.mocked(refreshSheet).mockResolvedValue({ results: [] })
+  vi.mocked(subscribeSheetEvents).mockImplementation(async () => ({ unsubscribe: vi.fn(async () => {}), expiresAt: Date.now() / 1000 + 3600 }))
 })
 afterEach(() => { stores.splice(0).forEach(store => store.dispose()) })
 
@@ -324,4 +327,58 @@ test('deleted sessions ignore late loads, queries and refreshes', async () => {
   expect(saveCells).not.toHaveBeenCalled()
   expect(store.getSessions()).toEqual([])
   expect(store.getSnapshot().sheets).toEqual([])
+})
+
+const manual = (value: string): GetSheetResponse => ({
+  sheet: sheets[0], columnWidths: {},
+  cells: [{ sheetId: 's1', rowIdx: 0, colIdx: 0, kind: 'manual', value, isBold: false, isItalic: false, fontSize: null,
+    fontColor: null, isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
+    updatedBy: null, updatedAt: '' }],
+})
+const events = () => vi.mocked(subscribeSheetEvents).mock.calls[0]
+
+test('a live event refetches that loaded sheet and shows the other viewer\'s cell', async () => {
+  const store = await open()
+  expect(subscribeSheetEvents).toHaveBeenCalledOnce()
+  vi.mocked(getSheet).mockResolvedValueOnce(manual('theirs'))
+  events()[0]({ type: 'cell_changed', sheetId: 's1' })
+  await tick()
+  expect(getSheet).toHaveBeenCalledTimes(2)
+  expect(store.getSession('s1')?.cells?.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('theirs')
+  expect(saveCells).not.toHaveBeenCalled()
+})
+
+test('events for sheets that are not loaded are ignored', async () => {
+  await open()
+  events()[0]({ type: 'jira_changed', sheetId: 's2' })
+  events()[0]({ type: 'cell_changed', sheetId: 'other' })
+  await tick()
+  expect(getSheet).toHaveBeenCalledExactlyOnceWith('s1')
+})
+
+test('events during a refetch run it once more, not once each', async () => {
+  await open()
+  const first = deferred<GetSheetResponse>()
+  vi.mocked(getSheet).mockReturnValueOnce(first.promise)
+  for (let i = 0; i < 3; i++) events()[0]({ type: 'cell_changed', sheetId: 's1' })
+  await tick()
+  first.resolve(manual('a'))
+  await tick()
+  // the load, the first run, and one rerun for the events that came in during it
+  expect(getSheet).toHaveBeenCalledTimes(3)
+})
+
+test('a lost subscription resubscribes and catches up loaded sheets; closing unsubscribes', async () => {
+  const store = await open()
+  const first = await vi.mocked(subscribeSheetEvents).mock.results[0].value
+  vi.mocked(getSheet).mockResolvedValueOnce(manual('missed'))
+  events()[1]()
+  await tick()
+  expect(first.unsubscribe).toHaveBeenCalledOnce()
+  expect(subscribeSheetEvents).toHaveBeenCalledTimes(2)
+  expect(store.getSession('s1')?.cells?.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('missed')
+
+  const second = await vi.mocked(subscribeSheetEvents).mock.results[1].value
+  store.dispose()
+  expect(second.unsubscribe).toHaveBeenCalledOnce()
 })

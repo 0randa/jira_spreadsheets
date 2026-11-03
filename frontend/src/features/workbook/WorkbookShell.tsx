@@ -19,6 +19,7 @@ import { WorkbookHeader } from './WorkbookHeader'
 import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
 import { CapacityGrid, type CapacityGridHandle } from '@/features/capacity/capacityGrid'
+import { saveCells } from '@/api/cells'
 
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
@@ -35,34 +36,72 @@ export function WorkbookShell() {
   const selectedCellRef = useRef<CellPosition | null>(null)
   useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
-  const data = sheet.load.state === 'ready' && 'grid' in sheet.load ? sheet.load.grid : null
+  const data = sheet.load.state === 'ready' && 'grid' in sheet.load
+    ? sheet.load.grid
+    : null
 
-  
   const cellFormatting = useMemo(() => {
     const formatting = new Map<string, CellFormatting>()
-      if (sheet.load.state === 'ready' && 'cells' in sheet.load) {
-        for (const cell of sheet.load.cells) {
-          formatting.set(cellKey(cell.rowIdx, cell.colIdx), {
-            isBold: cell.isBold,
-            isItalic: cell.isItalic,
-          })
-        }
+
+    if (sheet.load.state === 'ready' && 'cells' in sheet.load) {
+      for (const cell of sheet.load.cells) {
+        formatting.set(cellKey(cell.rowIdx, cell.colIdx), {
+          isBold: cell.isBold,
+          isItalic: cell.isItalic,
+          isStrikethrough: cell.isStrikethrough,
+          fontFamily: cell.fontFamily ?? 'Arial',
+          fontSize: cell.fontSize,
+        })
       }
+    }
+
     for (const [key, value] of formatOverridesBySheet[session?.id ?? ''] ?? []) {
       formatting.set(key, value)
     }
+
     return formatting
   }, [sheet.load, session?.id, formatOverridesBySheet])
-  const toggleFormatting = (position: CellPosition, property: keyof CellFormatting) => {
+  
+  const toggleFormatting = (position: CellPosition, property: keyof CellFormatting, font: string | null, fontSize: number | null) => {
     if (!session) return
     const key = cellKey(position.rowIdx, position.colIdx)
-    const current = cellFormatting.get(key) ?? { isBold: false, isItalic: false }
-    const next = { ...current, [property]: !current[property] }
-    setFormatOverridesBySheet(previous => {
-      const sheetOverrides = new Map(previous[session.id] ?? [])
-      sheetOverrides.set(key, next)
-      return { ...previous, [session.id]: sheetOverrides }
-    })
+
+    if (sheet.load.state === 'ready' && 'cells' in sheet.load) {
+      const cells = sheet.load.cells;
+      const cell = cells.find(cell => cell.rowIdx == position.rowIdx && cell.colIdx == position.colIdx);
+      // let current;
+
+      const current = cellFormatting.get(key) ?? { isBold: false, isItalic: false, isStrikethrough: false, fontFamily: cell?.fontFamily, fontSize: cell?.fontSize }
+      
+      let next: CellFormatting;
+      if (property === 'fontFamily') {
+        next = { ...current, [property]: font }
+      } else if (property === 'fontSize') {
+        next = { ...current, [property]: fontSize }
+      } else {
+        next = { ...current, [property]: !current[property] }
+      }
+      
+      // manages immediate update on the frontend
+      setFormatOverridesBySheet(previous => {
+        const sheetOverrides = new Map(previous[session.id] ?? [])
+        sheetOverrides.set(key, next)
+        return { ...previous, [session.id]: sheetOverrides }
+      })
+
+      // manages saving the cell to the backend to persist across reloads
+      if (cell) cell.isBold = Boolean(next.isBold);
+      if (cell) cell.isItalic = Boolean(next.isItalic);
+      if (cell) cell.isStrikethrough = Boolean(next.isStrikethrough);
+      if (cell) cell.fontFamily = next.fontFamily;
+      if (cell) cell.fontSize = next.fontSize ?? null;
+
+      const updatedCells = cells.map(c =>
+        c.rowIdx === cell?.rowIdx && c.colIdx === cell?.colIdx ? cell : c
+      )
+
+      saveCells(session.id, updatedCells);
+    }
   }
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
@@ -99,6 +138,22 @@ export function WorkbookShell() {
   const openSheet = () => {
     navigate(workbook.closeChooser)
     sheetButtonRef.current?.focus({ preventScroll: true })
+  }
+
+  const findSelectedFont = (position: CellPosition | null) => {
+    if (sheet.load.state === 'ready') {
+      const cells = sheet.load.cells;
+      const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
+      return cell?.fontFamily;
+    }
+  }
+
+  const findSelectedSize = (position: CellPosition | null) => {
+    if (sheet.load.state === 'ready') {
+      const cells = sheet.load.cells;
+      const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
+      return cell?.fontSize;
+    }
   }
 
   return (
@@ -145,25 +200,29 @@ export function WorkbookShell() {
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
           <SpreadsheetToolbar
-            isCapacity={Boolean(session?.capacity)}
-            onCopy={() => activeGrid()?.copy()}
-            onPaste={() => void activeGrid()?.paste()}
-            selectedCell={selectedCellRef}
-            onToggleFormatting={toggleFormatting}
-            queryControl={
-              session?.capacity
-                ? null
-                : (
-                  <CellQueryDialog
-                    key={session?.id ?? 'empty'}
-                    value={query.filter}
-                    onChange={query.handleFilterChange}
-                    onRunJql={query.handleRunJql}
-                    isApplying={query.filterResult?.state === 'loading'}
-                    onApply={query.handleApplyFilter}
-                  />
-                )
-            }
+              isCapacity={Boolean(session?.capacity)}
+              selectedCell={selectedCellRef}
+              onToggleFormatting={toggleFormatting}
+              onCopy={() => activeGrid()?.copy()}
+              onPaste={() => void activeGrid()?.paste()}
+              onUndo={() => gridRef.current?.undo()}
+              onRedo={() => gridRef.current?.redo()}
+              selectedFont={findSelectedFont}
+              selectedSize={findSelectedSize}
+              queryControl={
+                session?.capacity
+                  ? null
+                  : (
+                    <CellQueryDialog
+                      key={session?.id ?? 'empty'}
+                      value={query.filter}
+                      onChange={query.handleFilterChange}
+                      onRunJql={query.handleRunJql}
+                      isApplying={query.filterResult?.state === 'loading'}
+                      onApply={query.handleApplyFilter}
+                    />
+                  )
+              }
           />
         </div>
         <div id="worksheet-content" className={styles.content}>

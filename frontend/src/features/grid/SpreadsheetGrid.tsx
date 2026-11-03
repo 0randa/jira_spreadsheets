@@ -1,21 +1,29 @@
 // React and Handsontable: render the grid and expose a small imperative handle
 import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
-import type { CellChange, ChangeSource } from 'handsontable'
+import type { CellChange, CellProperties, ChangeSource, HotInstance } from 'handsontable'
 import { registerAllModules } from 'handsontable/registry'
-import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react'
+import { forwardRef, useImperativeHandle, useEffect, useRef, useMemo } from 'react'
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState, CellSnapshot } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
-import { COL_COUNT, ROW_COUNT } from './types'
-import { cellKey } from './types'
-import type { CellInput, CellFormatting, CellPosition, SpreadsheetGridHandle } from './types'
-
+import { COL_COUNT, ROW_COUNT, cellKey } from './types'
+import type {
+  CellInput,
+  CellFormatting,
+  CellPosition,
+  SpreadsheetGridHandle,
+} from './types'
 // Grid styles: preserve base CSS → theme CSS → local overrides
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import './SpreadsheetGrid.css'
+import Handsontable from 'handsontable'
+
+// Hyperformula:
+import { HyperFormula } from 'hyperformula';
+// import 'handsontable/dist/handsontable.full.min.css';
 
 type CopyRange = { startRow: number; startCol: number; endRow: number; endCol: number }
 
@@ -50,9 +58,36 @@ type Props = {
   onChange: (changes: CellChange[] | null, source: ChangeSource) => void
 }
 
+// const hyperformulaInstance = HyperFormula.buildEmpty({
+//   // licenseKey: 'gpl-v3',
+//   licenseKey: 'internal-use-in-handsontable',
+// });
+
 export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
+
+    const hyperformulaInstance = useMemo(() => {
+      return HyperFormula.buildEmpty({
+        licenseKey: 'internal-use-in-handsontable',
+      });
+    }, []);
+
+    // undo functionality
+    const undo = () => {
+      const hot = hotRef.current?.hotInstance
+      if (!hot) return
+      const plugin = hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo
+      if (plugin.isUndoAvailable()) plugin.undo()
+    }
+
+    // redo functionality
+    const redo = () => {
+      const hot = hotRef.current?.hotInstance
+      if (!hot) return
+      const plugin = hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo
+      if (plugin.isRedoAvailable()) plugin.redo()
+    }
 
     useEffect(() => {
       const hot = hotRef.current?.hotInstance
@@ -73,10 +108,20 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
       })
     }, [cells])
 
+    const applyStyle = (td: HTMLTableCellElement, formatting: CellFormatting | undefined) => {
+      td.style.fontWeight = formatting?.isBold ? 'bold' : ''
+      td.style.fontStyle = formatting?.isItalic ? 'italic' : ''
+      td.style.textDecoration = formatting?.isStrikethrough ? 'line-through' : ''
+      td.style.fontFamily = formatting?.fontFamily ?? ''
+      td.style.fontSize = formatting?.fontSize ? `${formatting.fontSize}px` : ''
+    }
+
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hotRef.current?.hotInstance),
       commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
       getData: () => hotRef.current?.hotInstance?.getData() ?? [],
+      undo,
+      redo,
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const hot = hotRef.current?.hotInstance
         if (!hot) throw new Error('Spreadsheet is not ready.')
@@ -150,19 +195,35 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         height="100%"
         colWidths="120px"
         licenseKey="non-commercial-and-evaluation"
+        // cells={() => {
+        //   return {
+        //     renderer: (instance: HotInstance, td: HTMLTableCellElement, row: number, col: number, prop: string | number, value: unknown, cellProperties: CellProperties) => {
+        //       Handsontable.renderers.TextRenderer(
+        //         instance, td, row, col, prop, value, cellProperties,
+        //       )
+        //       applyStyle(td)
+        //     }
+        //   }
+        // }}
         cells={(row, col) => {
           const formatting = cellFormatting.get(cellKey(row, col))
-          const classes = [
-            selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
-            formatting?.isBold && 'cell-bold',
-            formatting?.isItalic && 'cell-italic',
-          ].filter(Boolean)
-
-          return { className: classes.join(' ') }
+          return {
+            className:
+              selectedCell?.rowIdx === row && selectedCell?.colIdx === col
+                ? 'query-target-cell'
+                : '',
+            renderer: (instance: HotInstance, td: HTMLTableCellElement, row: number, col: number, prop: string | number, value: unknown, cellProperties: CellProperties) => {
+              Handsontable.renderers.TextRenderer(
+                instance, td, row, col, prop, value, cellProperties,
+              )
+              applyStyle(td, formatting)
+            },
+          }
         }}
         beforeUndoStackChange={(_actions, source) => {
           if (cells && source && managedHistorySources.has(source)) return false
         }}
+        undoRedo={true}
         afterBeginEditing={(row, col) => cells?.invalidate({ rowIdx: row, colIdx: col })}
         afterChange={onChange}
         afterSelection={(rowIdx, colIdx) => {
@@ -176,6 +237,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
           const { row, col } = topLeft(ranges)
           if (pasteInternal(row, col)) return false
         }}
+        formulas={{engine: hyperformulaInstance}}
       />
     )
   },

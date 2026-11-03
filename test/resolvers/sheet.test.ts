@@ -8,6 +8,10 @@ const {
   deleteSheetColumns,
   deleteSheetRows,
   ensureMigrated,
+  loadSheet,
+  markProjectSheetSeen,
+  notifySheet,
+  saveSheetCells,
   saveSheetLayout,
   searchCapacityIssues,
 } = vi.hoisted(() => ({
@@ -17,6 +21,10 @@ const {
   deleteSheetColumns: vi.fn(),
   deleteSheetRows: vi.fn(),
   ensureMigrated: vi.fn(),
+  loadSheet: vi.fn(),
+  markProjectSheetSeen: vi.fn(),
+  notifySheet: vi.fn(),
+  saveSheetCells: vi.fn(),
   saveSheetLayout: vi.fn(),
   searchCapacityIssues: vi.fn(),
 }));
@@ -24,12 +32,16 @@ vi.mock("../../src/services/sheet", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/services/sheet")>(),
   addSheet,
   deleteSheetColumns,
+  loadSheet,
+  markProjectSheetSeen,
+  saveSheetCells,
   saveSheetLayout,
   deleteSheetRows,
 }));
 vi.mock("../../src/services/capacity", () => ({ addCapacitySheet }));
 vi.mock("../../src/clients/jira", () => ({ searchCapacityIssues, searchFromJiraIssues: vi.fn() }));
 vi.mock("../../src/services/fromJira", () => ({ addFromJiraSheet }));
+vi.mock("../../src/clients/realtime", () => ({ notifySheet }));
 vi.mock("../../src/repositories/migrations", () => ({ ensureMigrated }));
 vi.mock("../../src/repositories/sheets", () => ({}));
 vi.mock("../../src/repositories/cells", () => ({}));
@@ -38,6 +50,9 @@ vi.mock("../../src/repositories/jiraRows", () => ({ listJiraRows: vi.fn() }));
 import {
   createSheet,
   deleteColumns,
+  getSheet,
+  markSheetSeen,
+  saveCells,
   saveSheetLayout as saveLayout,
   deleteRows,
 } from "../../src/resolvers/sheet";
@@ -96,6 +111,34 @@ test("deleting columns forwards the range with the trusted context", async () =>
   );
 });
 
+test("getSheet reads the last visit for the user in context", async () => {
+  const response = { sheet: { id: "s1" }, cells: [], lastSeenAt: null };
+  loadSheet.mockResolvedValueOnce(response);
+
+  expect(await getSheet(request({ sheetId: "s1", accountId: "other" })))
+    .toEqual(response);
+  expect(loadSheet).toHaveBeenCalledWith(
+    "10000", expect.any(Object), "s1", expect.any(Object), "abc",
+  );
+});
+
+test("marking seen uses the trusted project and user, not the payload", async () => {
+  markProjectSheetSeen.mockResolvedValueOnce({ ok: true });
+
+  expect(await markSheetSeen(request({
+    sheetId: "s1", projectId: "other", accountId: "other",
+  }))).toEqual({ ok: true });
+  expect(ensureMigrated).toHaveBeenCalledOnce();
+  expect(markProjectSheetSeen).toHaveBeenCalledWith(
+    "10000", "abc", "s1", expect.any(Object),
+  );
+});
+
+test("marking seen needs a sheetId", async () => {
+  await expect(markSheetSeen(request({}))).rejects.toThrow("sheetId is required.");
+  expect(markProjectSheetSeen).not.toHaveBeenCalled();
+});
+
 test("deleting columns needs a sheetId", async () => {
   await expect(deleteColumns(request({ startCol: 2, count: 1 })))
     .rejects.toThrow("sheetId is required.");
@@ -147,4 +190,45 @@ test("deleting rows needs a sheetId", async () => {
   await expect(deleteRows(request({ startRow: 4, count: 2 })))
     .rejects.toThrow("sheetId is required.");
   expect(deleteSheetRows).not.toHaveBeenCalled();
+});
+
+test("saving cells tells other viewers after the save", async () => {
+  const order: string[] = [];
+  saveSheetCells.mockImplementationOnce(async () => {
+    order.push("save");
+    return { results: [{ rowIdx: 0, colIdx: 0, ok: true }] };
+  });
+  notifySheet.mockImplementationOnce(async () => { order.push("notify"); });
+
+  await saveCells(request({ sheetId: "s1", cells: [] }));
+
+  expect(order).toEqual(["save", "notify"]);
+  expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "cell_changed");
+});
+
+test("saving cells stays quiet when nothing saved", async () => {
+  saveSheetCells.mockResolvedValueOnce({
+    results: [{ rowIdx: 0, colIdx: 0, ok: false, error: "Bad cell" }],
+  });
+  await saveCells(request({ sheetId: "s1", cells: [] }));
+
+  saveSheetCells.mockRejectedValueOnce(new Error("Database down"));
+  await expect(saveCells(request({ sheetId: "s1", cells: [] })))
+    .rejects.toThrow("Database down");
+
+  expect(notifySheet).not.toHaveBeenCalled();
+});
+
+test("deleting rows or columns tells other viewers, a failed delete doesn't", async () => {
+  deleteSheetColumns.mockResolvedValueOnce({ sheet: { id: "s1" }, cells: [] });
+  deleteSheetRows.mockResolvedValueOnce({ sheet: { id: "s1" }, cells: [] });
+  await deleteColumns(request({ sheetId: "s1", startCol: 2, count: 1 }));
+  await deleteRows(request({ sheetId: "s1", startRow: 4, count: 2 }));
+  expect(notifySheet).toHaveBeenCalledTimes(2);
+  expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "cell_changed");
+
+  deleteSheetRows.mockRejectedValueOnce(new Error("Bad range"));
+  await expect(deleteRows(request({ sheetId: "s1", startRow: 4, count: 2 })))
+    .rejects.toThrow("Bad range");
+  expect(notifySheet).toHaveBeenCalledTimes(2);
 });

@@ -10,6 +10,7 @@ import {
   deleteSheetRows,
   listProjectSheets,
   loadSheet,
+  markProjectSheetSeen,
   parseColumnWidths,
   readStoredLayout,
   parseCellInput,
@@ -47,6 +48,8 @@ const fakeRepo = () => {
   const sheets: SheetRow[] = [];
   const cells = new Map<string, Map<string, CellRow>>();
   const counters = new Map<string, number>();
+  // "sheetId:accountId" -> last visit
+  const seen = new Map<string, string>();
   const calls = {
     inserts: 0, touches: 0, upserts: 0, clears: 0, formats: 0, layouts: 0,
   };
@@ -148,7 +151,13 @@ const fakeRepo = () => {
       }
       sheet.columnWidths = widths;
     },
-    saveResults: async () => {},
+    saveResults: async () => 0,
+    markJiraSync: async () => {},
+    readLastSeen: async (sheetId, accountId) =>
+      seen.get(`${sheetId}:${accountId}`) ?? null,
+    markSeen: async (sheetId, accountId) => {
+      seen.set(`${sheetId}:${accountId}`, new Date().toISOString());
+    },
     formatCells: async (sheetId, positions, format, accountId) => {
       calls.formats++;
       const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
@@ -164,7 +173,7 @@ const fakeRepo = () => {
     },
   };
 
-  return { repo, sheets, counters, calls };
+  return { repo, sheets, counters, calls, seen };
 };
 
 // makes a blank tab and returns its id
@@ -339,6 +348,85 @@ test("loading by sheetId opens that tab's cells", async () => {
   assert.equal(second.cells.length, 1);
   assert.equal(first.sheet.name, "Sheet 1");
   assert.equal(first.cells.length, 0);
+});
+
+test("a blank sheet loads its last checked and jira change times", async () => {
+  const { repo, sheets } = fakeRepo();
+  const id = await newSheet(repo);
+  const fresh = await loadSheet("10000", repo, id);
+  Object.assign(sheets.find((sheet) => sheet.id === id)!, {
+    lastSyncedAt: "2026-11-02 10:00:00.000",
+    jiraChangedAt: "2026-11-02 09:00:00.000",
+  });
+
+  const synced = await loadSheet("10000", repo, id);
+
+  // never refreshed yet
+  expect(fresh).toMatchObject({ lastSyncedAt: null, jiraChangedAt: null });
+  expect(synced).toMatchObject({
+    lastSyncedAt: "2026-11-02 10:00:00.000",
+    jiraChangedAt: "2026-11-02 09:00:00.000",
+  });
+});
+
+test("a first visit has no last seen time, and loading never marks one", async () => {
+  const { repo, seen } = fakeRepo();
+  const id = await newSheet(repo);
+
+  const first = await loadSheet("10000", repo, id, undefined, "abc");
+  const again = await loadSheet("10000", repo, id, undefined, "abc");
+
+  // the frontend marks the visit itself, after showing the sheet
+  expect(first.lastSeenAt).toBeNull();
+  expect(again.lastSeenAt).toBeNull();
+  expect(seen.size).toBe(0);
+});
+
+test("a returning user gets their own previous visit, not someone else's", async () => {
+  const { repo, seen } = fakeRepo();
+  const id = await newSheet(repo);
+  seen.set(`${id}:abc`, "2026-11-02T09:00:00.000Z");
+  seen.set(`${id}:xyz`, "2026-11-02T11:00:00.000Z");
+
+  const loaded = await loadSheet("10000", repo, id, undefined, "abc");
+
+  expect(loaded.lastSeenAt).toBe("2026-11-02T09:00:00.000Z");
+});
+
+test("a load with no user has no last seen time", async () => {
+  const { repo, seen } = fakeRepo();
+  const id = await newSheet(repo);
+  seen.set(`${id}:abc`, "2026-11-02T09:00:00.000Z");
+
+  expect((await loadSheet("10000", repo, id)).lastSeenAt).toBeNull();
+});
+
+test("marking a sheet seen saves the visit for that user only", async () => {
+  const { repo, seen } = fakeRepo();
+  const id = await newSheet(repo);
+
+  expect(await markProjectSheetSeen("10000", "abc", id, repo)).toEqual({ ok: true });
+
+  expect([...seen.keys()]).toEqual([`${id}:abc`]);
+  const loaded = await loadSheet("10000", repo, id, undefined, "abc");
+  expect(loaded.lastSeenAt).toBe(seen.get(`${id}:abc`));
+});
+
+test("can't mark another project's sheet seen", async () => {
+  const { repo, seen } = fakeRepo();
+  const id = await newSheet(repo, "99999");
+
+  await expect(markProjectSheetSeen("10000", "abc", id, repo))
+    .rejects.toThrow("Sheet not found.");
+  expect(seen.size).toBe(0);
+});
+
+test("marking a sheet seen with no user saves nothing", async () => {
+  const { repo, seen } = fakeRepo();
+  const id = await newSheet(repo);
+
+  expect(await markProjectSheetSeen("10000", null, id, repo)).toEqual({ ok: true });
+  expect(seen.size).toBe(0);
 });
 
 test("From Jira sheets load row storage and reject ordinary cell writes", async () => {
@@ -528,7 +616,7 @@ test("rowToCell parses booleans and jql json from the database", () => {
     isItalic: false,
     fontSize: null,
     fontColor: null,
-    isStrikethrough: false,
+    isStrikethrough: true,
     fillColor: null,
     hAlign: null,
     fontFamily: null,
@@ -540,6 +628,7 @@ test("rowToCell parses booleans and jql json from the database", () => {
   });
 
   assert.equal(cell.kind, "jql");
+  assert.equal(cell.isStrikethrough, true);
   // saved before editorMode existed, so it opens in basic
   assert.deepStrictEqual(cell.value, {
     jql: "status = Done",

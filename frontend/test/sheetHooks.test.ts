@@ -57,6 +57,8 @@ const gridHandle = () => ({
   current: {
     isReady: vi.fn(() => true),
     commitEdit: vi.fn(),
+    undo: vi.fn(),
+    redo: vi.fn(),
     getData: vi.fn(() => []),
     copy: vi.fn(),
     paste: vi.fn().mockResolvedValue(undefined),

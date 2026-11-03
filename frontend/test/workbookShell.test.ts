@@ -30,6 +30,13 @@ vi.mock('@/features/workbook/icons', () => Object.fromEntries(
   ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
 ))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/undo', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/redo', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/copy', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/clipboard', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/text-bold', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/text-italic', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/filter', () => ({ default: () => null }))
 vi.mock('@atlaskit/popup/compositional/popup', () => ({
   Popup: ({ children }: { children: ReactNode }) => createElement('div', null, children),
 }))
@@ -85,14 +92,16 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
         { rowIdx: input.rowIdx, colIdx: input.colIdx }, display, source === 'refresh' ? 'refresh' : 'jql-result')),
       record: () => {},
     }), [cells])
-      useImperativeHandle(ref, () => ({
-        isReady: () => true,
-        commitEdit: () => {},
-        getData: () => [],
-        writeCell: grid.write,
-        copy: () => {},
-        paste: async () => {},
-      }), [])
+    useImperativeHandle(ref, () => ({
+      isReady: () => true,
+      commitEdit: () => {},
+      getData: () => [],
+      undo: () => {},
+      redo: () => {},
+      writeCell: grid.write,
+      copy: () => {},
+      paste: async () => {},
+    }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),
 }))

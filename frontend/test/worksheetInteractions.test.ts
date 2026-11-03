@@ -67,6 +67,13 @@ vi.mock('@/features/workbook/icons', () => Object.fromEntries(
   ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
 ))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/undo', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/redo', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/copy', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/clipboard', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/text-bold', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/text-italic', () => ({ default: () => null }))
+vi.mock('@atlaskit/icon/core/filter', () => ({ default: () => null }))
 vi.mock('@atlaskit/textfield', () => ({
   default: forwardRef<HTMLInputElement, Record<string, unknown>>((props, ref) => createElement('input', { ...props, ref })),
 }))
@@ -84,9 +91,17 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       return () => { grid.active-- }
     }, [])
     useImperativeHandle(ref, () => ({
-      isReady: () => true, writeCell: () => {}, getData: () => [],
-      commitEdit: () => { grid.pendingEdit?.(); grid.pendingEdit = null }, copy: () => {},
+      isReady: () => true,
+      writeCell: () => {},
+      getData: () => [],
+      commitEdit: () => {
+        grid.pendingEdit?.()
+        grid.pendingEdit = null
+      },
+      copy: () => {},
       paste: async () => {},
+      undo: () => {},
+      redo: () => {},
     }), [])
     return createElement('div', { ...props, 'data-testid': 'worksheet-grid' })
   }),
