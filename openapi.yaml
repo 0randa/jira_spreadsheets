@@ -455,6 +455,39 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /markSheetSeen:
+    post:
+      tags: [Sheet]
+      operationId: markSheetSeen
+      summary: Record that this viewer has seen the sheet
+      description: |
+        `invoke("markSheetSeen", { sheetId })`.
+
+        Call it **after** the sheet is on screen, and again after showing a
+        live Jira update. The user comes from Forge's context, never the
+        payload. Safe to repeat. Fails with `Sheet not found.` if the sheet
+        isn't this project's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetIdRequest"
+      responses:
+        "200":
+          description: The visit is saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    enum: [true]
+        default:
+          $ref: "#/components/responses/Failed"
+
   /saveCells:
     post:
       tags: [Sheet]
@@ -1339,9 +1372,18 @@ components:
         lastSyncedAt:
           type: string
           nullable: true
+          description: When every Jira part of the sheet last refreshed ok. Null until the first full refresh.
         jiraChangedAt:
           type: string
           nullable: true
+          description: When the sheet's saved Jira data last changed. Manual edits never move it.
+        lastSeenAt:
+          type: string
+          nullable: true
+          description: |
+            This viewer's previous visit, read before anything is written.
+            Null on a first visit. Show "Updated since your last visit"
+            when `jiraChangedAt` is later, then call `markSheetSeen`.
 
     CellInput:
       description: |

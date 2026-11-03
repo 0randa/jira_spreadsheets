@@ -8,6 +8,8 @@ const {
   deleteSheetColumns,
   deleteSheetRows,
   ensureMigrated,
+  loadSheet,
+  markProjectSheetSeen,
   saveSheetLayout,
   searchCapacityIssues,
 } = vi.hoisted(() => ({
@@ -17,6 +19,8 @@ const {
   deleteSheetColumns: vi.fn(),
   deleteSheetRows: vi.fn(),
   ensureMigrated: vi.fn(),
+  loadSheet: vi.fn(),
+  markProjectSheetSeen: vi.fn(),
   saveSheetLayout: vi.fn(),
   searchCapacityIssues: vi.fn(),
 }));
@@ -24,6 +28,8 @@ vi.mock("../../src/services/sheet", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/services/sheet")>(),
   addSheet,
   deleteSheetColumns,
+  loadSheet,
+  markProjectSheetSeen,
   saveSheetLayout,
   deleteSheetRows,
 }));
@@ -38,6 +44,8 @@ vi.mock("../../src/repositories/jiraRows", () => ({ listJiraRows: vi.fn() }));
 import {
   createSheet,
   deleteColumns,
+  getSheet,
+  markSheetSeen,
   saveSheetLayout as saveLayout,
   deleteRows,
 } from "../../src/resolvers/sheet";
@@ -94,6 +102,34 @@ test("deleting columns forwards the range with the trusted context", async () =>
   expect(deleteSheetColumns).toHaveBeenCalledWith(
     "10000", "abc", "s1", { startCol: 2, count: 1 }, expect.any(Object),
   );
+});
+
+test("getSheet reads the last visit for the user in context", async () => {
+  const response = { sheet: { id: "s1" }, cells: [], lastSeenAt: null };
+  loadSheet.mockResolvedValueOnce(response);
+
+  expect(await getSheet(request({ sheetId: "s1", accountId: "other" })))
+    .toEqual(response);
+  expect(loadSheet).toHaveBeenCalledWith(
+    "10000", expect.any(Object), "s1", expect.any(Object), "abc",
+  );
+});
+
+test("marking seen uses the trusted project and user, not the payload", async () => {
+  markProjectSheetSeen.mockResolvedValueOnce({ ok: true });
+
+  expect(await markSheetSeen(request({
+    sheetId: "s1", projectId: "other", accountId: "other",
+  }))).toEqual({ ok: true });
+  expect(ensureMigrated).toHaveBeenCalledOnce();
+  expect(markProjectSheetSeen).toHaveBeenCalledWith(
+    "10000", "abc", "s1", expect.any(Object),
+  );
+});
+
+test("marking seen needs a sheetId", async () => {
+  await expect(markSheetSeen(request({}))).rejects.toThrow("sheetId is required.");
+  expect(markProjectSheetSeen).not.toHaveBeenCalled();
 });
 
 test("deleting columns needs a sheetId", async () => {

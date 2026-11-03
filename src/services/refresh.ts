@@ -202,7 +202,15 @@ export const refreshProjectSheet = async (
     };
     return [save];
   });
-  if (saves.length > 0) await repo.saveResults(sheetId, saves, startedAt);
+  const changed =
+    saves.length > 0 && (await repo.saveResults(sheetId, saves, startedAt)) > 0;
+
+  // the sheet's own times, so a returning user's banner sees cell changes.
+  // last checked only counts if no cell failed
+  if (rows.length > 0) {
+    const complete = response.results.every((result) => result.ok);
+    await repo.markJiraSync(sheetId, startedAt, changed, complete);
+  }
 
   return response;
 };

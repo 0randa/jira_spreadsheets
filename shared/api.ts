@@ -275,9 +275,17 @@ export type GetSheetResponse = {
   columnWidths: ColumnWidths; // {} when none are saved
   cells: Cell[];
   rows?: (SprintCapacityRow | FromJiraRow)[];
-  lastSyncedAt?: string | null;
-  jiraChangedAt?: string | null;
+  // the backend always sends these three
+  lastSyncedAt?: string | null; // every jira part last refreshed ok
+  jiraChangedAt?: string | null; // saved jira data last changed
+  // this viewer's previous visit, read before markSheetSeen. null on a first
+  // visit. show "updated since your last visit" when jiraChangedAt is later
+  lastSeenAt?: string | null;
 };
+
+// invoke("markSheetSeen", payload), after the sheet is on screen
+export type MarkSheetSeenRequest = { sheetId: string };
+export type MarkSheetSeenResponse = { ok: true };
 
 // invoke("saveCells", payload)
 export type SaveCellsRequest = {

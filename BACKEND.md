@@ -105,7 +105,8 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `getContext` | none | Return trusted project/user context |
 | `listSheets` | none | Return worksheet metadata for the current project |
 | `createSheet` | `{ type, config? }` | Create worksheet metadata with validated settings |
-| `getSheet` | `{ sheetId }` | Load one project-owned worksheet and its stored cells |
+| `getSheet` | `{ sheetId }` | Load one project-owned worksheet and its stored cells, with `lastSyncedAt`, `jiraChangedAt` and the viewer's previous `lastSeenAt` |
+| `markSheetSeen` | `{ sheetId }` | Record that the context user has seen the worksheet; call after it is displayed |
 | `saveCells` | `{ sheetId, cells: CellInput[] }` | Validate and persist supported cell inputs; a JQL input may carry its `result` |
 | `renameSheet` | `{ sheetId, name }` | Rename project-owned worksheet metadata |
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
@@ -159,7 +160,7 @@ When these operations are implemented, add their exact request/reply types to `s
 | `cells` | ✅ Used | Sparse editable cells, JQL definitions/results and formatting fields |
 | `jira_rows` | ✅ Used | Jira-controlled rows for From Jira and Sprint Capacity |
 | `jira_row_inputs` | ✅ Used | User-entered values associated with stable Jira rows |
-| `sheet_user_state` | ❌ Planned | Per-user last-seen state for returning-user notifications |
+| `sheet_user_state` | ✅ Used | Per-user last-seen state for returning-user notifications |
 
 **Import type decision:** new runtime code should use `sheet_type = 'import_csv'`. Older schema/design comments that say `import_excel` are stale design terminology and must not be used to imply XLSX support. `sheet_type` is stored as text rather than a SQL enum, so accepting `import_csv` is primarily a shared-contract/validation change; add a migration only if a deployed constraint or existing persisted value actually requires one.
 
@@ -174,7 +175,7 @@ When these operations are implemented, add their exact request/reply types to `s
 - Worksheet positions are unique within a project through the `v3_008` `(project_id, sheet_order)` index.
 - `projects.next_sheet_number` is the project-local counter used when allocating default `Sheet N` names.
 - Relationships between the six tables are logical. The schema does not rely on foreign keys or cascade deletion.
-- Several fields are reserved for future functionality, including the `jira_rows` sync timestamps and `sheet_user_state`.
+- Several fields are reserved for future functionality, including the `jira_rows` sync timestamps.
 - A JQL cell's saved result lives in `cells.cached_result`, with `jql_last_synced_at` returned as `syncedAt`. Content writes replace or clear it (rules in §6.1), so a result never outlives the query that produced it.
 
 Feature rules that depend on these constraints, including creation concurrency and deletion recovery, belong in `WORKBOOK_BEHAVIOUR.md`.
@@ -408,6 +409,7 @@ Backend cell updates are replacements of one stored cell state, not independent 
 - Stale Jira work for an old JQL definition must not repopulate a cell after its kind/query has changed.
 - A JQL save with `result` stores it with both timestamps set to now; any other content write (manual, formula, JQL without `result`, clear) sets all three cache columns to NULL.
 - Refresh saves each ok JQL result (`saveResults`) only where the cell still holds the same stored query text it ran, and only if its saved result came from a run that started earlier (or it has none). `jql_last_synced_at` is set to the run's start time, i.e. how old the Jira answer is, so an older run that finishes last can't overwrite a newer result. `jql_changed_at` moves only when the number differs, and `updated_at` stays put. A failed cell keeps its last saved result, and a failed save fails the refresh.
+- After saving, a cell refresh records itself on the sheet (`markJiraSync`). `sheets.jira_changed_at` moves only if at least one changed result was actually written, so a run whose writes all lost to the guards records no change. `sheets.last_synced_at` moves to the run's start only if every JQL cell refreshed ok, and never back to an older start. A sheet with no JQL cells writes neither.
 - Persist supported scalar type information consistently through `value_type`.
 
 ### 6.2 Multi-step writes and reconciliation
@@ -848,6 +850,8 @@ Important ordering:
 4. only then advance that user's viewing baseline.
 
 Do not overwrite `last_seen_at` before making the comparison.
+
+`getSheet` only reads `last_seen_at` (null when the user has no row), so steps 1–3 happen in one call. `markSheetSeen` does step 4 with one `INSERT ... ON DUPLICATE KEY UPDATE`, so a retry is safe. Both take the user from Forge context; with no `accountId` nothing is read or written. `removeSheetData` deletes the sheet's rows.
 
 ### 7.6 When nobody is viewing the worksheet
 
