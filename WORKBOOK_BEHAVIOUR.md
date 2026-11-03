@@ -180,7 +180,7 @@
   - Status: ❌ Partly implemented.
     - Live edits are merged into loaded Blank Grid and Import CSV sessions. Formatting, column widths, tab changes and template worksheets still need a reload.
     - Notifications of changes since the last visit are not implemented.
-    - Not yet checked on a hosted Forge environment.
+    - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
   - How:
     - `workbookState` gets a subscribe-only token (`getRealtimeToken`) and subscribes to the project's channel; it renews before the token expires.
     - An event names a sheet. If that session is loaded, wait for its own saves, refetch it with `getSheet`, and write only cells nobody has touched locally since.

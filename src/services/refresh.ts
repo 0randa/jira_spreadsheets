@@ -142,6 +142,7 @@ export const refreshProjectSheet = async (
       fromJira.repo,
       fromJira.searchIssues,
     );
+    if (template.changed) await notify?.(sheetId);
     return { results: [], template };
   }
 
@@ -156,7 +157,7 @@ export const refreshProjectSheet = async (
       capacity.repo,
       capacity.searchIssues,
     );
-
+    if (template.changed) await notify?.(sheetId);
     return { results: [], template };
   }
 
