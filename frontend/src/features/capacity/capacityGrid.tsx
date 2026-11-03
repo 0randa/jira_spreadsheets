@@ -47,23 +47,97 @@ const rowValues = (row: SprintCapacityRow, customColumns: { id: string }[]) => {
 const nonNegative = (value: unknown, done: (valid: boolean) => void) =>
   done(value === null || value === '' || (Number.isFinite(Number(value)) && Number(value) >= 0))
 
+// Last in-app copy, used when the browser blocks reading the clipboard.
+// Module-level so it also works between capacity sheets.
+let copiedValues: string[][] | null = null
+
+const toTsv = (values: string[][]) =>
+  values
+    .map(row =>
+      row
+        .map(cell =>
+          /[\t\n\r"]/.test(cell)
+            ? `"${cell.replace(/"/g, '""')}"`
+            : cell
+        )
+        .join('\t')
+    )
+    .join('\n')
+
+const remember = (values: unknown[][]) => {
+  copiedValues = values.map(row =>
+    row.map(cell => String(cell ?? ''))
+  )
+}
+
 export const CapacityGrid = forwardRef<CapacityGridHandle, { capacity: CapacityState }>(
   function CapacityGrid({ capacity }, ref) {
     const hotRef = useRef<HotTableRef>(null)
     const snapshot = useSyncExternalStore(capacity.subscribe, capacity.getSnapshot)
 
     useImperativeHandle(ref, () => ({
-      commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
-      copy: () => { hotRef.current?.hotInstance?.getPlugin('copyPaste').copy() },
+      commitEdit: () =>
+        hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
+
+      copy: () => {
+        const hot = hotRef.current?.hotInstance
+        if (!hot) return
+
+        // Explicitly remember the selected cells before copying.
+        const ranges = hot.getSelected()
+
+        if (ranges?.length) {
+          const [startRow, startCol, endRow, endCol] = ranges[0]
+
+          const values = hot.getData(
+            Math.min(startRow, endRow),
+            Math.min(startCol, endCol),
+            Math.max(startRow, endRow),
+            Math.max(startCol, endCol),
+          )
+
+          remember(values)
+          console.log('[CapacityGrid] Copied values:', copiedValues)
+        } else {
+          console.warn('[CapacityGrid] Nothing selected to copy')
+        }
+
+        hot.getPlugin('copyPaste').copy()
+      },
+
       paste: async () => {
         const hot = hotRef.current?.hotInstance
         if (!hot) return
-        try {
-          const text = await navigator.clipboard.readText()
-          if (text) hot.getPlugin('copyPaste').paste(text)
-        } catch (error) {
-          console.warn('Clipboard read blocked, use Ctrl+V instead.', error)
+
+        const ranges = hot.getSelected()
+
+        if (!ranges?.length) {
+          console.warn('[CapacityGrid] No selected cell to paste into')
+          return
         }
+
+        // Prefer the last in-app copy.
+        let text = copiedValues ? toTsv(copiedValues) : ''
+
+        // Otherwise, try the system clipboard.
+        if (!text) {
+          try {
+            text = await navigator.clipboard.readText()
+          } catch {
+            console.warn('[CapacityGrid] Browser blocked clipboard reading')
+          }
+        }
+
+        console.log('[CapacityGrid] Pasting text:', JSON.stringify(text))
+        console.log('[CapacityGrid] Selected range:', ranges)
+
+        if (!text) {
+          console.warn('[CapacityGrid] No clipboard content available')
+          return
+        }
+
+        hot.listen()
+        hot.getPlugin('copyPaste').paste(text)
       },
     }), [])
 
@@ -113,7 +187,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, { capacity: CapacityS
     }
 
     const hasMissing = snapshot.rows.some(row => row.jiraValues.hasMissingEstimates)
-
+  
     return (
       <div className={styles.root}>
         <div className={styles.bar}>
@@ -152,6 +226,8 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, { capacity: CapacityS
               allowRemoveColumn={false}
               contextMenu={['copy']}
               afterChange={onChange}
+              beforeCopy={values => remember(values)}
+              beforeCut={values => remember(values)}
             />
           )}
         </div>

@@ -171,7 +171,7 @@ export function createWorkbookState() {
   }
   const updateMetadata = (sheet: SheetSummary) => {
     const session = sessions.get(sheet.id)
-    if (session?.load.state === 'ready') session.load = { ...session.load, sheet }
+    if (session?.load.state === 'ready' || session?.load.state === 'capacity-ready' ) session.load = { ...session.load, sheet }
     publish({ sheets: state.sheets.map(item => item.id === sheet.id ? sheet : item) })
   }
   // Reconcile only metadata for this operation: never replace retained cell sessions.

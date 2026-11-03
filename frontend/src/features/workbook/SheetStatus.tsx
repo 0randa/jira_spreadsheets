@@ -26,7 +26,7 @@ export function SheetStatus({
           Couldn't apply filter: {filterError}
         </div>
       )}
-      {load.state === 'ready' && (
+      {(load.state === 'ready' || load.state === 'capacity-ready') && (
         <div role="status" className={styles.status}>
           {saveStatus.saving ? 'Saving changes…' : saveStatus.error ? 'Changes not saved'
             : hasDraft || saveStatus.unsaved ? 'Unsaved changes' : 'All changes saved'}

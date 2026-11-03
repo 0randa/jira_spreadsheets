@@ -10,9 +10,24 @@ export type CapacitySnapshot = {
 }
 
 const fingerprint = (rows: SprintCapacityRow[], columns: CustomColumn[]) => JSON.stringify([
-  rows.map(row => [row.rowKey, row.jiraValues, Object.entries(row.inputs).sort(([a], [b]) => a.localeCompare(b))]),
+  rows.map(row => [
+    row.rowKey,
+    row.jiraValues,
+    Object.entries(row.inputs).filter(([, value]) => value !== null).sort(([a], [b]) => a.localeCompare(b)),
+  ]),
   columns,
 ])
+
+const withInputs = (row: SprintCapacityRow, inputs: RowInput[]): SprintCapacityRow => {
+  const mine = inputs.filter(input => input.rowKey === row.rowKey)
+  if (!mine.length) return row
+  const next = { ...row.inputs }
+  for (const { columnKey, value } of mine) {
+    if (value === null) delete next[columnKey]
+    else next[columnKey] = value
+  }
+  return { ...row, inputs: next }
+}
 
 export function createCapacityState(sheetId: string, response: GetSheetResponse) {
   const queue = createRowInputQueue(inputs => saveRowInputs(sheetId, inputs))
@@ -31,20 +46,15 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     setInputs(inputs: RowInput[]) {
       if (!inputs.length) return
-      const rows = snapshot.rows.map(row => {
-        const mine = inputs.filter(input => input.rowKey === row.rowKey)
-        if (!mine.length) return row
-        const next = { ...row.inputs }
-        for (const { columnKey, value } of mine) next[columnKey] = value
-        return { ...row, inputs: next }
-      })
-      snapshot = { ...snapshot, rows }
+      snapshot = { ...snapshot, rows: snapshot.rows.map(row => withInputs(row, inputs)) }
       emit()
       queue.enqueue(inputs)
     },
     applyServer(next: GetSheetResponse) {
-      const rows = (next.rows ?? []) as SprintCapacityRow[]
       const customColumns = next.config?.customColumns ?? []
+      // keep edits the server hasn't confirmed yet, so a refresh can't revert them on screen
+      const unsaved = queue.unsaved()
+      const rows = ((next.rows ?? []) as SprintCapacityRow[]).map(row => withInputs(row, unsaved))
       if (fingerprint(rows, customColumns) === fingerprint(snapshot.rows, snapshot.customColumns)) return
       snapshot = { ...snapshot, rows, customColumns, version: snapshot.version + 1 }
       queue.prune(new Set(rows.map(row => row.rowKey))) // drop queued edits for removed assignees
@@ -66,7 +76,7 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
       emit()
       if (text) noticeTimer = setTimeout(() => { snapshot = { ...snapshot, notice: '' }; emit() }, 5000)
     },
-    dispose() { clearTimeout(noticeTimer); listeners.clear() },
+    dispose() { clearTimeout(noticeTimer); queue.dispose(); listeners.clear() },
   }
 }
 export type CapacityState = ReturnType<typeof createCapacityState>

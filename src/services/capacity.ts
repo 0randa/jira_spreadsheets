@@ -24,6 +24,9 @@ import { isCustomColumnKey, parseColumnName } from "./capacityConfig";
 
 export type JiraRow = CapacityRow | Omit<FromJiraRow, "inputs">;
 
+const ACQUIRE_ATTEMPTS = 6;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export type CapacityReadRepo<R extends JiraRow = CapacityRow> = {
   listJiraRows: (sheetId: string) => Promise<R[]>;
   listRowInputs: (sheetId: string) => Promise<RowInput[]>;
@@ -99,7 +102,13 @@ export const mutateTemplate = async <T, R extends JiraRow>(
     token: crypto.randomUUID(),
   };
   if (!(await repo.acquireCapacityLease(lease))) {
-    throw new Error("Sheet is busy. Please retry.");
+    for (let attempt = 0; ; attempt++) {
+      if (await repo.acquireCapacityLease(lease)) break;
+      if (attempt >= ACQUIRE_ATTEMPTS - 1) {
+        throw new Error("Sheet is busy. Please retry.");
+      }
+      await sleep(150 * 2 ** attempt); // 150, 300, 600, 1200, 2400 ms
+    }
   }
   try {
     // Reload after claiming the lease: an earlier writer may have changed the columns.
@@ -203,25 +212,21 @@ export const rebuildJiraRows = async (
   repo: CapacityRepo,
   searchIssues: (jql: string) => Promise<CapacityIssue[]>,
 ): Promise<RebuildResult> => {
-  return mutateTemplate(
-    projectId,
-    sheetId,
-    repo,
-    async (_sheet, config, lease) => {
-      if (!("sprintId" in config)) {
-        throw new Error("This operation requires a Sprint Capacity sheet.");
-      }
-      // every Jira page succeeds before the first write
-      const rows = await fetchSprintCapacityRows(
-        projectId,
-        config.sprintId,
-        searchIssues,
-      );
-      return writeJiraRows(sheetId, rows, lease, repo, sameCapacity);
-    },
+  const sheet = await repo.findSheet(sheetId);
+  if (!sheet || sheet.projectId !== projectId) {
+    throw new Error("Sheet not found.");
+  }
+  const config = sheet.config;
+  if (sheet.type !== "sprint_capacity" || !config || !("sprintId" in config)) {
+    throw new Error("This operation requires a Sprint Capacity sheet.");
+  }
+  // Jira can take seconds, so fetch first: saves must not wait on it.
+  // Every Jira page succeeds before the first write.
+  const rows = await fetchSprintCapacityRows(projectId, config.sprintId, searchIssues);
+  return mutateTemplate(projectId, sheetId, repo, (_sheet, _config, lease) =>
+    writeJiraRows(sheetId, rows, lease, repo, sameCapacity),
   );
 };
-
 /**
  * Creates a Sprint Capacity sheet with its rows already filled.
  * Jira goes first, so a bad sprint or a consent prompt creates nothing,

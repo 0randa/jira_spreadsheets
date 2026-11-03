@@ -4,9 +4,15 @@ import type { SaveHandle, SaveStatus } from '@/features/grid/saveQueue'
 const SEP = '\u0000'
 const keyOf = ({ rowKey, columnKey }: RowInput) => `${rowKey}${SEP}${columnKey}`
 
+// transient failures (sheet busy, network) retry by themselves;
+// after the last delay the error is shown with a manual Retry button
+const RETRY_DELAYS = [1000, 2000, 4000, 8000]
+
 export type RowInputQueue = SaveHandle & {
   enqueue: (inputs: RowInput[]) => void
   prune: (liveRowKeys: ReadonlySet<string>) => void
+  unsaved: () => RowInput[]
+  dispose: () => void
 }
 
 export const createRowInputQueue = (
@@ -17,43 +23,67 @@ export const createRowInputQueue = (
   const listeners = new Set<(status: SaveStatus) => void>()
   let live: ReadonlySet<string> | null = null
   let inFlight = false
+  let batch: RowInput[] = []
+  let attempts = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let alive = true
 
   const notify = () => {
+    const waiting = timer !== undefined
     const status: SaveStatus = {
-      pending: inFlight || pending.size > 0,
-      saving: inFlight,
-      unsaved: inFlight || pending.size > 0 || failed.size > 0,
-      retryable: !inFlight && pending.size > 0,
+      pending: inFlight || waiting || pending.size > 0,
+      saving: inFlight || waiting,
+      unsaved: inFlight || waiting || pending.size > 0 || failed.size > 0,
+      retryable: !inFlight && !waiting && pending.size > 0,
       error: [...failed.values()].at(-1) ?? null,
     }
-    for (const listener of listeners) listener(status)
+    for (const listener of [...listeners]) listener(status)
   }
 
   const flush = () => {
-    if (inFlight || pending.size === 0) return
-    const batch = [...pending.values()]
+    if (!alive || inFlight || pending.size === 0) return
+    clearTimeout(timer)
+    timer = undefined
+    batch = [...pending.values()]
     pending.clear()
     inFlight = true
     notify()
     save(batch)
       .then(
-        () => { for (const input of batch) failed.delete(keyOf(input)); return true },
+        () => {
+          for (const input of batch) failed.delete(keyOf(input))
+          attempts = 0
+          return true
+        },
         (err: unknown) => {
           const message = err instanceof Error ? err.message : String(err)
           for (const input of batch) {
+            if (live && !live.has(input.rowKey)) continue // the row is gone, drop the edit
             const key = keyOf(input)
-            if (live && !live.has(input.rowKey)) { failed.delete(key); continue }
-            if (!pending.has(key)) pending.set(key, input) // newer edit wins
-            failed.set(key, message)
+            if (!pending.has(key)) pending.set(key, input) // a newer edit wins
+          }
+          if (attempts < RETRY_DELAYS.length) {
+            timer = setTimeout(() => { timer = undefined; flush() }, RETRY_DELAYS[attempts++])
+          } else {
+            for (const input of batch) {
+              const key = keyOf(input)
+              if (pending.has(key)) failed.set(key, message)
+            }
           }
           return false
         },
       )
-      .then(ok => { inFlight = false; notify(); if (ok) flush() })
+      .then(ok => {
+        inFlight = false
+        batch = []
+        notify()
+        if (ok) flush()
+      })
   }
 
   return {
     enqueue: inputs => {
+      if (!alive) return
       for (const input of inputs) pending.set(keyOf(input), input)
       if (inputs.length) flush()
     },
@@ -63,16 +93,19 @@ export const createRowInputQueue = (
       for (const key of failed.keys()) if (!liveRowKeys.has(key.split(SEP)[0])) failed.delete(key)
       notify()
     },
+    // edits the server hasn't confirmed yet, oldest first
+    unsaved: () => [...(inFlight ? batch : []), ...pending.values()],
     whenSaved: () => new Promise<void>((resolve, reject) => {
       const check = () => {
-        if (inFlight) return
+        if (inFlight || timer !== undefined) return
         if (failed.size) { listeners.delete(check); reject(new Error('Save changes successfully before refreshing.')); return }
         if (pending.size === 0) { listeners.delete(check); resolve() }
       }
       listeners.add(check)
       check()
     }),
-    retry: flush,
+    retry: () => { attempts = 0; flush() },
     onChange: listener => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    dispose: () => { alive = false; clearTimeout(timer); timer = undefined; listeners.clear() },
   }
 }

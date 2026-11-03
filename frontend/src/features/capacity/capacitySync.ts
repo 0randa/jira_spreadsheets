@@ -12,6 +12,7 @@ export function createCapacityRefreshController(sheetId: string, capacity: Capac
   let generation = 0
   const listeners = new Set<() => void>()
   const update = (next: typeof state) => {
+  
     if (!alive) return
     state = next
     listeners.forEach(listener => listener())
