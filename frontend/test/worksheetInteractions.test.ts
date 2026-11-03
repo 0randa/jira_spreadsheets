@@ -85,7 +85,8 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
     }, [])
     useImperativeHandle(ref, () => ({
       isReady: () => true, writeCell: () => {}, getData: () => [],
-      commitEdit: () => { grid.pendingEdit?.(); grid.pendingEdit = null },
+      commitEdit: () => { grid.pendingEdit?.(); grid.pendingEdit = null }, copy: () => {},
+      paste: async () => {},
     }), [])
     return createElement('div', { ...props, 'data-testid': 'worksheet-grid' })
   }),

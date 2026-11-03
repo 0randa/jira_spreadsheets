@@ -58,6 +58,8 @@ const gridHandle = () => ({
     isReady: vi.fn(() => true),
     commitEdit: vi.fn(),
     getData: vi.fn(() => []),
+    copy: vi.fn(),
+    paste: vi.fn().mockResolvedValue(undefined),
     writeCell: vi.fn<SpreadsheetGridHandle['writeCell']>(),
   },
 })

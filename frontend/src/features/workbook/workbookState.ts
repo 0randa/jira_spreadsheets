@@ -19,7 +19,7 @@ export type SheetLoad =
   | { state: 'loading' }
   | { state: 'error'; message: string }
   | { state: 'ready'; grid: string[][]; cells: Cell[]; sheet: SheetSummary }
-  | { state: 'ready'; template: GetSheetResponse; sheet: SheetSummary }
+  | { state: 'capacity-ready'; template: GetSheetResponse; sheet: SheetSummary }
 
 export type WorksheetSession = {
   id: string
@@ -82,7 +82,7 @@ export function createWorkbookState() {
           session.sync.subscribe(publish),
         )
         session.load = {
-          state: 'ready',
+          state: 'capacity-ready',
           template: response,
           sheet: state.sheets.find(sheet => sheet.id === session.id) ?? response.sheet,
         }
