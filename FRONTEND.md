@@ -196,7 +196,7 @@ Target capability split:
 Architecture rules:
 - Reuse the query-editor UI where practical, but dispatch cell-level and sheet-level query submission through different handlers/contracts.
 - Do not implement From Jira by routing its filter through `useCellQuery`; its filter replaces/reconciles a whole Jira-backed result set.
-- A `from_jira` session holds a `table` controller (`jira-table/tableState.ts`) instead of `cells`/`queue`/`query`/`sync`. `WorkbookShell` swaps in `JiraTableGrid` and `JiraTableToolbar` for it. The table's data array is rebuilt only when rows or columns change, so Handsontable keeps its in-place edits. Custom values save one batch at a time; filter, refresh and column operations wait for saves first. After any of them, or a live event, the table refetches `getSheet`; a live reload is dropped if the user typed or is typing since it started.
+- A `from_jira` session holds a `table` controller (`jira-table/tableState.ts`) instead of `cells`/`queue`/`query`/`sync`. `WorkbookShell` swaps in `JiraTableGrid` for it and keeps `SpreadsheetToolbar` with `canFormat={false}` and `SheetFilterControl` in the query slot. Column insert/delete live in the grid's right-click menu, which calls the table controller. The table's data array is rebuilt only when rows or columns change, so Handsontable keeps its in-place edits. Custom values save one batch at a time; filter, refresh and column operations wait for saves first. After any of them, or a live event, the table refetches `getSheet`; a live reload is dropped if the user typed or is typing since it started.
 - From Jira formulas are saved with references by stable key, `{{<column key>@<row key>}}` (column key `jira:<field>` or the custom column id; row key the issue's or `header` for the name row), and turned back into A1 references for the current layout on load (`jira-table/table.ts`). That keeps references on their issue across Jira reorders and inserted or deleted columns without rewriting saved values.
 - Sprint Capacity does not use the generic Jira Query action. Its Jira data comes from the saved sprint configuration.
 - Per-worksheet selection, query draft/pending state and async request identity stay with the worksheet session rather than the mounted toolbar.
@@ -224,7 +224,7 @@ CSV import ownership (planned):
 | `queries.ts` | `runQuery` | Jira query execution boundary |
 | `filters.ts` | `getFilterOptions` | Jira filter-option lookup |
 | `sync.ts` | `refreshSheet` | Worksheet refresh boundary |
-| `jiraSheets.ts` | `setFromJiraFilter`, `saveRowInputs`, `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | From Jira sheet filter, custom values and custom columns |
+| `jiraSheets.ts` | `setFromJiraFilter`, `saveRowInputs`, `addCustomColumn`, `deleteCustomColumn` | From Jira sheet filter, custom values and custom columns |
 | `realtime.ts` | `getRealtimeToken` | Subscribe-only token and `subscribeGlobal` for sheet-change events |
 | `host.ts` | `ping`, `getContext` | Helpers; not used by the current screen |
 
@@ -383,7 +383,7 @@ frontend/
 │   │   │
 │   │   ├── jira-table/                  # Behaviour specific to “From Jira” sheets
 │   │   │   ├── JiraTableGrid.tsx        # UI: Handsontable table; Jira columns read-only, custom columns editable
-│   │   │   ├── JiraTableToolbar.tsx     # UI: sheet-level filter, replacement confirm, custom-column dialogs
+│   │   │   ├── SheetFilterControl.tsx   # UI: sheet-level filter and replacement confirm, in the toolbar's query slot
 │   │   │   ├── table.ts                 # LOGIC: rows → display data, edits → row inputs keyed by issue
 │   │   │   └── tableState.ts            # STATE: session-owned rows, row-input saves, filter/refresh/remote reload
 │   │   │

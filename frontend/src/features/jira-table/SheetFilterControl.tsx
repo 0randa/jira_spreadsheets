@@ -1,0 +1,67 @@
+// Atlaskit and React: the From Jira sheet filter and its replace confirmation
+import Button from '@atlaskit/button/default/button'
+import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
+import { useState } from 'react'
+import type { EditorMode } from '../../../../shared/api'
+import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
+import { EMPTY_FILTER } from '@/features/jira-query/fields'
+import { buildFilterJql } from '@/features/jira-query/jql'
+import { hasCustomValues } from './table'
+import type { TableSnapshot, TableState } from './tableState'
+import { CONFIRM_NEEDED } from './tableState'
+
+type Props = {
+  table: TableState
+  snapshot: TableSnapshot
+}
+
+type Replacement = { jql: string; editorMode: EditorMode }
+
+/** The toolbar's Filter for a From Jira sheet. No Metric: the filter picks the whole issue set. */
+export function SheetFilterControl({ table, snapshot }: Props) {
+  const [filter, setFilter] = useState(EMPTY_FILTER)
+  const [replacement, setReplacement] = useState<Replacement | null>(null)
+  const busy = Boolean(snapshot.busy)
+
+  // ask first when the new filter would clear custom values; the backend checks again
+  const submit = async (jql: string, editorMode: EditorMode, confirmed = false) => {
+    if (!confirmed && jql !== snapshot.jql && hasCustomValues(snapshot.rows)) {
+      setReplacement({ jql, editorMode })
+      return
+    }
+    try {
+      await table.setFilter(jql, editorMode, confirmed)
+      setReplacement(null)
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith(CONFIRM_NEEDED)) setReplacement({ jql, editorMode })
+      else throw error
+    }
+  }
+
+  return (
+    <>
+      <CellQueryDialog value={filter} onChange={setFilter} showMetric={false}
+        initialJql={snapshot.editorMode === 'raw' ? snapshot.jql : ''}
+        isApplying={snapshot.busy === 'filter'}
+        onApply={() => { void submit(buildFilterJql(filter), 'basic').catch(() => {}) }}
+        onRunJql={jql => submit(jql, 'raw')} />
+
+      {replacement && (
+        <ModalDialog width="small" onClose={() => { if (!busy) setReplacement(null) }} shouldCloseOnOverlayClick={false}>
+          <ModalHeader><ModalTitle appearance="warning">Replace the filter?</ModalTitle></ModalHeader>
+          <ModalBody>
+            <p>Changing the filter clears every value in the custom columns. The columns themselves stay.</p>
+            {snapshot.message && <p role="alert">{snapshot.message}</p>}
+          </ModalBody>
+          <ModalFooter>
+            <Button appearance="subtle" isDisabled={busy} onClick={() => setReplacement(null)}>Cancel</Button>
+            <Button appearance="warning" isDisabled={busy}
+              onClick={() => { void submit(replacement.jql, replacement.editorMode, true).catch(() => {}) }}>
+              {busy ? 'Replacing…' : 'Clear values and replace'}
+            </Button>
+          </ModalFooter>
+        </ModalDialog>
+      )}
+    </>
+  )
+}

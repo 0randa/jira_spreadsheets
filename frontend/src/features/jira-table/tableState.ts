@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import type { CustomColumn, EditorMode, FromJiraConfig, FromJiraRow, GetSheetResponse, RowInput } from '../../../../shared/api'
-import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs, setFromJiraFilter } from '@/api/jiraSheets'
+import { addCustomColumn, deleteCustomColumn, saveRowInputs, setFromJiraFilter } from '@/api/jiraSheets'
 import { getSheet } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 import { SAVED_STATUS } from '@/features/grid/saveQueue'
 import type { SaveStatus } from '@/features/grid/saveQueue'
-import { rowsToData } from './table'
+import { nextColumnName, rowsToData } from './table'
 
 export type TableSnapshot = {
   rows: FromJiraRow[]
@@ -110,8 +110,6 @@ export function createTableState(sheetId: string, response: GetSheetResponse) {
       throw error
     }
   }
-  const columnsChanged = (customColumns: CustomColumn[]) =>
-    update({ customColumns, data: rowsToData(state.rows, customColumns) })
 
   return {
     getSnapshot: () => state,
@@ -140,20 +138,24 @@ export function createTableState(sheetId: string, response: GetSheetResponse) {
       await refreshSheet(sheetId)
       await reload()
     }).catch(() => {}),
-    addColumn: (name: string) => run('column', async () => {
-      columnsChanged((await addCustomColumn({ sheetId, name })).customColumns)
-    }),
-    renameColumn: (columnKey: string, name: string) => run('column', async () => {
-      columnsChanged((await renameCustomColumn({ sheetId, columnKey, name })).customColumns)
-    }),
-    deleteColumn: (columnKey: string) => run('column', async () => {
-      const { customColumns } = await deleteCustomColumn({ sheetId, columnKey })
-      for (const row of state.rows) {
-        const inputs = { ...row.inputs }
-        delete inputs[columnKey]
-        row.inputs = inputs
+    /** Inserts count new columns at position among the custom columns. Reloads even if one fails. */
+    insertColumns: (count: number, position: number) => run('column', async () => {
+      try {
+        let columns = state.customColumns
+        for (let i = 0; i < count; i++) {
+          columns = (await addCustomColumn({ sheetId, name: nextColumnName(columns), position: position + i })).customColumns
+        }
+      } finally {
+        await reload()
       }
-      columnsChanged(customColumns)
+    }),
+    /** Deletes these custom columns and their values. Reloads even if one fails. */
+    deleteColumns: (columnKeys: string[]) => run('column', async () => {
+      try {
+        for (const columnKey of columnKeys) await deleteCustomColumn({ sheetId, columnKey })
+      } finally {
+        await reload()
+      }
     }),
     /** Another viewer changed this sheet. Reload unless that would drop something typed here. */
     remote: () => reload(true).catch(() => { /* the next event or a manual refresh catches up */ }),

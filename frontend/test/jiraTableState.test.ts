@@ -6,7 +6,7 @@ import { getSheet } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 
 vi.mock('@/api/jiraSheets', () => ({ setFromJiraFilter: vi.fn(), saveRowInputs: vi.fn(), addCustomColumn: vi.fn(),
-  renameCustomColumn: vi.fn(), deleteCustomColumn: vi.fn() }))
+  deleteCustomColumn: vi.fn() }))
 vi.mock('@/api/sheets', () => ({ getSheet: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 
@@ -94,15 +94,29 @@ test('refresh failures keep the rows and show a message', async () => {
   expect(table.getSnapshot()).toMatchObject({ busy: '', message: 'Jira is down' })
 })
 
-test('columns: add rebuilds the data, delete drops that column\'s values', async () => {
-  vi.mocked(addCustomColumn).mockResolvedValue({ customColumns: [notes, { id: 'custom:e', name: 'Estimate' }] })
-  vi.mocked(deleteCustomColumn).mockResolvedValue({ customColumns: [{ id: 'custom:e', name: 'Estimate' }] })
+test('insert adds one named column per selected column at its position, then reloads', async () => {
+  const named = (...names: string[]) => names.map(name => ({ id: `custom:${name}`, name }))
+  vi.mocked(addCustomColumn)
+    .mockResolvedValueOnce({ customColumns: named('Column1', 'Notes') })
+    .mockResolvedValueOnce({ customColumns: named('Column1', 'Column2', 'Notes') })
+  vi.mocked(getSheet).mockResolvedValue(response([issue('1')]))
+  const table = createTableState('s1', { ...response([issue('1')]), config: { jql: '', customColumns: named('Notes') } })
+  await table.insertColumns(2, 0)
+  expect(vi.mocked(addCustomColumn).mock.calls.map(([payload]) => payload)).toEqual([
+    { sheetId: 's1', name: 'Column1', position: 0 },
+    { sheetId: 's1', name: 'Column2', position: 1 },
+  ])
+  expect(getSheet).toHaveBeenCalledOnce()
+})
+
+test('delete removes every selected column, and reloads even if one fails', async () => {
+  vi.mocked(deleteCustomColumn).mockResolvedValueOnce({ customColumns: [] }).mockRejectedValueOnce(new Error('Sheet is busy. Please retry.'))
+  vi.mocked(getSheet).mockResolvedValue(response([issue('1')]))
   const table = createTableState('s1', response([issue('1', { 'custom:n': 'hi' })]))
-  await table.addColumn('Estimate')
-  expect(table.getSnapshot().data[1].slice(6)).toEqual(['hi', ''])
-  await table.deleteColumn('custom:n')
-  expect(table.getSnapshot().data[1].slice(6)).toEqual([''])
-  expect(table.getSnapshot().rows[0].inputs).toEqual({})
+  await expect(table.deleteColumns(['custom:a', 'custom:b'])).rejects.toThrow('busy')
+  expect(vi.mocked(deleteCustomColumn).mock.calls.map(([payload]) => payload.columnKey)).toEqual(['custom:a', 'custom:b'])
+  expect(getSheet).toHaveBeenCalledOnce()
+  expect(table.getSnapshot()).toMatchObject({ busy: '', message: 'Sheet is busy. Please retry.' })
 })
 
 test('a remote change reloads, but never over a local edit made since it started', async () => {

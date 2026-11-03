@@ -32,9 +32,11 @@ type Props = {
   selectedFont: (position: CellPosition | null) => string | null | undefined
   selectedSize: (position: CellPosition | null) => number | null | undefined
   queryControl: ReactNode
+  // false on sheets that can't save formatting yet (From Jira); the format controls are greyed out
+  canFormat?: boolean
 }
 
-export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, onRedo, selectedFont, selectedSize, queryControl }: Props) {
+export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, onRedo, selectedFont, selectedSize, queryControl, canFormat = true }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
 
   const toggleFormatting = (formatting: keyof CellFormatting, font: string | null, fontSize: number | null) => {
@@ -69,12 +71,12 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, o
       <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" onClick={onRedo}/>
 
       {/* font family dropdown */}
-      <DropdownMenu trigger={selectedFont(selectedCell.current) ?? 'Arial'} shouldFitContainer>
+      {canFormat ? <DropdownMenu trigger={selectedFont(selectedCell.current) ?? 'Arial'} shouldFitContainer>
         <DropdownItemGroup >
           <DropdownItem onClick={() => setFont("Arial")}>Arial</DropdownItem>
           <DropdownItem onClick={() => setFont("Georgia")}>Georgia</DropdownItem>
         </DropdownItemGroup>
-      </DropdownMenu>
+      </DropdownMenu> : <Button isDisabled>Arial</Button>}
 
       {/* font size dropdown */}
       <Select
@@ -84,6 +86,7 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, o
         value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
         spacing="compact"
         isSearchable={true}
+        isDisabled={!canFormat}
         menuPortalTarget={document.body}
         // styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
         onChange={(option) => {
@@ -97,13 +100,13 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, o
       <IconButton appearance="subtle" icon={PasteIcon} label="Paste" />
 
       {/* bold, italics, and strikethrough buttons */}
-      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold', null, null)} />
-      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic', null, null)} />
-      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" onClick={() => toggleFormatting('isStrikethrough', null, null)} />
+      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" isDisabled={!canFormat} onClick={() => toggleFormatting('isBold', null, null)} />
+      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" isDisabled={!canFormat} onClick={() => toggleFormatting('isItalic', null, null)} />
+      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" isDisabled={!canFormat} onClick={() => toggleFormatting('isStrikethrough', null, null)} />
 
       {/* font colour button */}
       <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Font colour">
+        <Button appearance="subtle" aria-label="Font colour" isDisabled={!canFormat}>
           <img src={fontColour} alt="" width={15} height={15} />
         </Button>
       </div>

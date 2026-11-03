@@ -12,7 +12,7 @@ import { SpreadsheetGrid } from '@/features/grid/SpreadsheetGrid'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
 import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
-import { JiraTableToolbar } from '@/features/jira-table/JiraTableToolbar'
+import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
 import { useTable } from '@/features/jira-table/tableState'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
@@ -64,7 +64,8 @@ export function WorkbookShell() {
   }, [sheet.load, session?.id, formatOverridesBySheet])
   
   const toggleFormatting = (position: CellPosition, property: keyof CellFormatting, font: string | null, fontSize: number | null) => {
-    if (!session) return
+    // From Jira can't save formatting yet; its format controls are greyed out
+    if (!session || table) return
     const key = cellKey(position.rowIdx, position.colIdx)
 
     if (sheet.load.state === 'ready') {
@@ -198,21 +199,21 @@ export function WorkbookShell() {
       <div className={styles.workbook}>
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
-          {table && tableSnapshot ? <JiraTableToolbar key={session?.id} table={table} snapshot={tableSnapshot}
-            selectedColumn={session?.selection?.colIdx ?? null} /> : <SpreadsheetToolbar selectedCell={selectedCellRef} onToggleFormatting={toggleFormatting}
+          <SpreadsheetToolbar selectedCell={selectedCellRef} onToggleFormatting={toggleFormatting}
             onUndo={() => gridRef.current?.undo()} onRedo={() => gridRef.current?.redo()} selectedFont={(position: CellPosition | null) => findSelectedFont(position)} 
-            selectedSize={(position: CellPosition | null) => findSelectedSize(position)} queryControl={
-            <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
-              onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
-              isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
-          } />}
+            selectedSize={(position: CellPosition | null) => findSelectedSize(position)} canFormat={!table} queryControl={
+            table && tableSnapshot
+              ? <SheetFilterControl key={session?.id} table={table} snapshot={tableSnapshot} />
+              : <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
+                onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
+                isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
+          } />
         </div>
         <div id="worksheet-content" className={styles.content}>
           <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
             ref={element => { if (element) element.inert = isChoosing || blocked || workspace.mutating }}>
             {session && table && tableSnapshot && sheet.load.state === 'ready' && <JiraTableGrid key={session.id}
-              ref={gridRef} table={table} snapshot={tableSnapshot}
-              onSelectColumn={colIdx => workbook.selectCell(session.id, { rowIdx: 0, colIdx })} />}
+              ref={gridRef} table={table} snapshot={tableSnapshot} />}
             {data && session && !table && sheet.load.state === 'ready' && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cellFormatting={cellFormatting} cells={sheet.cells}
               selectedCell={session.selection} onChange={sheet.onAfterChange}
               onSelection={position => {

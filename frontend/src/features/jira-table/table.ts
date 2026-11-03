@@ -99,6 +99,14 @@ export const rowsToData = (rows: FromJiraRow[], customColumns: CustomColumn[]): 
   ])]
 }
 
+/** The first free "Column1", "Column2"… name, like a new column in an Excel table. */
+export const nextColumnName = (customColumns: CustomColumn[]) => {
+  const taken = new Set(customColumns.map(column => column.name))
+  let n = 1
+  while (taken.has(`Column${n}`)) n++
+  return `Column${n}`
+}
+
 /** The custom column a display column holds, or null for a Jira column. */
 export const customColumnAt = (customColumns: CustomColumn[], colIdx: number) =>
   customColumns[colIdx - JIRA_COLUMNS.length] ?? null

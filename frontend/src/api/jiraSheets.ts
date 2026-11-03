@@ -1,5 +1,5 @@
 import type {
-  AddCustomColumnRequest, CustomColumnsResponse, DeleteCustomColumnRequest, RenameCustomColumnRequest,
+  AddCustomColumnRequest, CustomColumnsResponse, DeleteCustomColumnRequest,
   SaveRowInputsRequest, SaveRowInputsResponse, SetFromJiraFilterRequest, SetFromJiraFilterResponse,
 } from '../../../shared/api'
 import { loadInvoke } from './bridge'
@@ -18,7 +18,7 @@ export const saveRowInputs = async (payload: SaveRowInputsRequest) => {
   throw new Error('Unexpected save response.')
 }
 
-const columnsCall = async (name: string, payload: AddCustomColumnRequest | RenameCustomColumnRequest | DeleteCustomColumnRequest) => {
+const columnsCall = async (name: string, payload: AddCustomColumnRequest | DeleteCustomColumnRequest) => {
   const invoke = await loadInvoke()
   const response = await invoke<CustomColumnsResponse>(name, payload)
   if ('customColumns' in response) return response
@@ -26,5 +26,4 @@ const columnsCall = async (name: string, payload: AddCustomColumnRequest | Renam
 }
 
 export const addCustomColumn = (payload: AddCustomColumnRequest) => columnsCall('addCustomColumn', payload)
-export const renameCustomColumn = (payload: RenameCustomColumnRequest) => columnsCall('renameCustomColumn', payload)
 export const deleteCustomColumn = (payload: DeleteCustomColumnRequest) => columnsCall('deleteCustomColumn', payload)

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { CellChange } from 'handsontable'
 import type { FromJiraRow } from '../../shared/api'
-import { changesToRowInputs, columnHeaders, hasCustomValues, rowsToData } from '@/features/jira-table/table'
+import { changesToRowInputs, columnHeaders, hasCustomValues, nextColumnName, rowsToData } from '@/features/jira-table/table'
 
 const issue = (id: string, inputs: FromJiraRow['inputs'] = {}): FromJiraRow => ({
   rowKey: `issue:${id}`,
@@ -65,4 +65,9 @@ test('quoted text, plain values and refs outside the table are left as typed', (
 test('custom values count only when something is filled in', () => {
   expect(hasCustomValues([issue('1', { 'custom:n': null })])).toBe(false)
   expect(hasCustomValues([issue('1'), issue('2', { 'custom:n': 'x' })])).toBe(true)
+})
+
+test('new columns take the first free Column1, Column2… name', () => {
+  expect(nextColumnName([])).toBe('Column1')
+  expect(nextColumnName([{ id: 'a', name: 'Column1' }, { id: 'b', name: 'Column3' }])).toBe('Column2')
 })
