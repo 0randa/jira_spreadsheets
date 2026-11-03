@@ -398,6 +398,23 @@ test('refresh saves the ok results with the query text they ran', async () => {
     }]);
 });
 
+test('refresh saves with the time it started, from before asking jira', async () => {
+    let askedAt = 0;
+    let savedStart: Date | undefined;
+    const repo = repoWith([jqlRow(0, 0, 'status = Done')]);
+    repo.saveResults = async (_sheetId, _saves, startedAt) => { savedStart = startedAt; };
+
+    const before = Date.now();
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => {
+        askedAt = Date.now();
+        return 7;
+    }));
+
+    assert.ok(savedStart instanceof Date);
+    assert.ok(savedStart.getTime() >= before);
+    assert.ok(savedStart.getTime() <= askedAt);
+});
+
 test('a result only counts as changed when the number is new', async () => {
     const repo = repoWith([
         { ...jqlRow(0, 0, 'status = Done'), cachedResult: '7' },

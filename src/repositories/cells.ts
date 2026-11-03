@@ -238,33 +238,43 @@ export const deleteLines = async (
 /**
  * Saves refreshed jql results, one cell at a time.
  * a cell whose query changed since the refresh started is skipped,
- * and updated_at stays put since a refresh isn't an edit
+ * and so is one already saved by a run that started later.
+ * jql_last_synced_at becomes this run's start, i.e. how old the answer is.
+ * updated_at stays put since a refresh isn't an edit
  *
  * @param sheetId the sheet's uuid
  * @param saves the ok results, each with the query text it ran
+ * @param startedAt when this refresh started, before asking jira
  */
 export const saveResults = async (
   sheetId: string,
   saves: ResultSave[],
+  startedAt: Date,
 ): Promise<void> => {
+  // "2026-11-02T10:00:09.123Z" -> "2026-11-02 10:00:09.123"
+  const started = startedAt.toISOString().slice(0, 23).replace("T", " ");
+
   for (const save of saves) {
     await sql
       .prepare(
         `UPDATE cells
          SET cached_result = ?,
-             jql_last_synced_at = CURRENT_TIMESTAMP(3),
+             jql_last_synced_at = ?,
              jql_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jql_changed_at),
              updated_at = updated_at
          WHERE sheet_id = ? AND row_idx = ? AND col_idx = ?
-           AND kind = 'jql' AND value = ?`,
+           AND kind = 'jql' AND value = ?
+           AND (jql_last_synced_at IS NULL OR jql_last_synced_at < ?)`,
       )
       .bindParams(
         String(save.result),
+        started,
         save.changed ? 1 : 0,
         sheetId,
         save.rowIdx,
         save.colIdx,
         save.value,
+        started,
       )
       .execute();
   }

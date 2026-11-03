@@ -184,7 +184,7 @@
 - Backend:
   - Status: ❌ Partly implemented.
     - Jira issue, worklog and sprint changes queue a refresh of the project's sheets about 10 seconds later, even with every sheet closed.
-    - That refresh saves Sprint Capacity rows and the JQL results in every sheet. An older run that finishes last can still overwrite a newer result (time guard not built).
+    - That refresh saves Sprint Capacity rows and the JQL results in every sheet. When two refreshes overlap, a cell keeps the result from the run that started last.
     - Per-user notification tracking is missing (#7). Not yet checked on a hosted Forge environment.
   - How:
     - A Forge trigger reads the project from the event (sprint events look up the Sprint Capacity sheets for that sprint) and pushes it to the `project-refresh` queue with a 10-second delay, one run per project at a time.
