@@ -7,6 +7,7 @@ import type {
   DeleteRowsResponse,
   GetSheetResponse,
   ListSheetsResponse,
+  MarkSheetSeenResponse,
   SaveCellsResponse,
   SaveSheetLayoutResponse,
 } from "../../shared/api";
@@ -27,6 +28,7 @@ import {
   deleteSheetRows,
   listProjectSheets,
   loadSheet,
+  markProjectSheetSeen,
   saveSheetCells,
   saveSheetLayout as saveProjectSheetLayout,
   type SheetRepo,
@@ -41,13 +43,36 @@ const repo: SheetRepo = { ...sheets, ...cells };
  * frontend calls: invoke("getSheet", { sheetId })
  *
  * @param req the request forge passes in
- * @returns { sheet: { id, name, type, order }, cells }
+ * @returns { sheet, cells, lastSyncedAt, jiraChangedAt, lastSeenAt }
  * @throws if sheetId is missing or the sheet isn't in this project
  */
 export const getSheet = async (req: Request): Promise<GetSheetResponse> => {
-  const { projectId } = getProjectContext(req);
+  const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  return loadSheet(projectId, repo, readSheetId(req.payload), jiraRows);
+  return loadSheet(
+    projectId,
+    repo,
+    readSheetId(req.payload),
+    jiraRows,
+    accountId,
+  );
+};
+
+/**
+ * Records that the user has seen the sheet.
+ * frontend calls: invoke("markSheetSeen", { sheetId }), after it's shown
+ *
+ * @param req the request forge passes in
+ * @returns { ok: true }
+ * @throws if sheetId is missing or the sheet isn't in this project
+ */
+export const markSheetSeen = async (
+  req: Request,
+): Promise<MarkSheetSeenResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { projectId, accountId } = getProjectContext(req);
+  await ensureMigrated();
+  return markProjectSheetSeen(projectId, accountId, sheetId, repo);
 };
 
 /**

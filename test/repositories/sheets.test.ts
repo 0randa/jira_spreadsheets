@@ -15,6 +15,8 @@ import {
   removeSheetData,
   saveColumnWidths,
   markJiraSync,
+  readLastSeen,
+  markSeen,
 } from "../../src/repositories/sheets";
 
 const sheet: SheetRow = {
@@ -176,6 +178,31 @@ test.each([
   expect(sent).toContain("WHERE id = ?");
   const started = "2026-11-02 10:00:09.123";
   expect(bindParams).toHaveBeenCalledWith(changedFlag, completeFlag, started, started, "s1");
+});
+
+test("last seen is read for one user on one sheet, null when never marked", async () => {
+  execute
+    .mockResolvedValueOnce({ rows: [{ lastSeenAt: "2026-11-02 09:00:00.000" }] })
+    .mockResolvedValueOnce({ rows: [] });
+
+  expect(await readLastSeen("s1", "abc")).toBe("2026-11-02 09:00:00.000");
+  expect(await readLastSeen("s1", "new")).toBeNull();
+
+  const sent = String(prepare.mock.calls[0][0]).replace(/\s+/g, " ");
+  expect(sent).toContain("SELECT last_seen_at AS lastSeenAt FROM sheet_user_state WHERE sheet_id = ? AND account_id = ?");
+  expect(bindParams).toHaveBeenNthCalledWith(1, "s1", "abc");
+});
+
+test("marking seen is one bound upsert, so a retry is safe", async () => {
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  await markSeen("s1", "abc");
+
+  const sent = String(prepare.mock.calls[0][0]).replace(/\s+/g, " ");
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(sent).toContain("INSERT INTO sheet_user_state (sheet_id, account_id, last_seen_at) VALUES (?, ?, CURRENT_TIMESTAMP(3))");
+  expect(sent).toContain("ON DUPLICATE KEY UPDATE last_seen_at = CURRENT_TIMESTAMP(3)");
+  expect(bindParams).toHaveBeenCalledWith("s1", "abc");
 });
 
 test("a blank sheet with only widths loads them and no config", async () => {

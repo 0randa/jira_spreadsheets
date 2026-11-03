@@ -133,6 +133,8 @@ export const importFixture = () => {
       return changed;
     },
     markJiraSync: async () => {},
+    readLastSeen: async () => null,
+    markSeen: async () => {},
     insertImportedCells: async (sheetId, writes, accountId) => {
       events.push("cells");
       stage(sheetId, writes, accountId);

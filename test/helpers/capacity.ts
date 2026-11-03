@@ -57,6 +57,8 @@ export const capacityFixture = <R extends JiraRow = CapacityRow>() => {
     markJiraSync: async () => {
       throw new Error("Template must not mark a cell refresh");
     },
+    readLastSeen: async () => null,
+    markSeen: async () => {},
     saveColumnWidths: async () => {},
     acquireCapacityLease: async (lease) => {
       if (token) {

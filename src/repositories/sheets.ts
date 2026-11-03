@@ -217,6 +217,48 @@ export const markJiraSync = async (
 };
 
 /**
+ * Reads when this user last saw the sheet.
+ *
+ * @param sheetId the sheet's uuid
+ * @param accountId the viewer, from forge's context
+ * @returns their last visit, or null if they've never been marked
+ */
+export const readLastSeen = async (
+  sheetId: string,
+  accountId: string,
+): Promise<string | null> => {
+  const { rows } = await sql
+    .prepare<{ lastSeenAt: string | null }>(
+      `SELECT last_seen_at AS lastSeenAt FROM sheet_user_state
+       WHERE sheet_id = ? AND account_id = ?`,
+    )
+    .bindParams(sheetId, accountId)
+    .execute();
+  return rows[0]?.lastSeenAt ?? null;
+};
+
+/**
+ * Records that this user saw the sheet just now.
+ * one upsert, so it's fine to retry
+ *
+ * @param sheetId the sheet's uuid
+ * @param accountId the viewer, from forge's context
+ */
+export const markSeen = async (
+  sheetId: string,
+  accountId: string,
+): Promise<void> => {
+  await sql
+    .prepare(
+      `INSERT INTO sheet_user_state (sheet_id, account_id, last_seen_at)
+       VALUES (?, ?, CURRENT_TIMESTAMP(3))
+       ON DUPLICATE KEY UPDATE last_seen_at = CURRENT_TIMESTAMP(3)`,
+    )
+    .bindParams(sheetId, accountId)
+    .execute();
+};
+
+/**
  * Merges some column widths into the sheet's config_json.
  * one statement, so it's atomic and fine to retry
  * other widths and settings are kept, a null width removes that column's

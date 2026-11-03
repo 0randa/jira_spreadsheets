@@ -123,6 +123,8 @@ const repoWith = (
     async markJiraSync(_sheetId, startedAt, changed, complete) {
         this.syncs.push({ startedAt, changed, complete });
     },
+    readLastSeen: async () => null,
+    markSeen: async () => {},
 });
 
 const jqlRow = (
