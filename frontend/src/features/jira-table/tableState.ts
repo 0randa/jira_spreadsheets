@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import type { CustomColumn, EditorMode, FromJiraConfig, FromJiraRow, GetSheetResponse, RowInput } from '../../../../shared/api'
-import { addCustomColumn, deleteCustomColumn, saveRowInputs, setFromJiraFilter } from '@/api/jiraSheets'
+import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs, setFromJiraFilter } from '@/api/jiraSheets'
 import { getSheet } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 import { SAVED_STATUS } from '@/features/grid/saveQueue'
 import type { SaveStatus } from '@/features/grid/saveQueue'
-import { nextColumnName, rowsToData } from './table'
+import { nextColumnName, rowsToData, uniqueColumnName } from './table'
 
 export type TableSnapshot = {
   rows: FromJiraRow[]
@@ -149,6 +149,25 @@ export function createTableState(sheetId: string, response: GetSheetResponse) {
         await reload()
       }
     }),
+    /**
+     * Renames custom columns from their name-row cells. A blank name is skipped; a failure
+     * or a busy sheet puts the saved names back, so a cell never shows a name that wasn't saved
+     */
+    renameColumns: async (renames: { columnKey: string; name: string }[]) => {
+      if (!alive || renames.length === 0) return
+      const named = renames.filter(rename => rename.name.trim())
+      if (state.busy || named.length === 0) { update({ data: rowsToData(state.rows, state.customColumns) }); return }
+      await run('column', async () => {
+        try {
+          let columns = state.customColumns
+          for (const { columnKey, name } of named) {
+            columns = (await renameCustomColumn({ sheetId, columnKey, name: uniqueColumnName(name, columns, columnKey) })).customColumns
+          }
+        } finally {
+          await reload()
+        }
+      })
+    },
     /** Deletes these custom columns and their values. Reloads even if one fails. */
     deleteColumns: (columnKeys: string[]) => run('column', async () => {
       try {

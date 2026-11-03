@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { CellChange } from 'handsontable'
 import type { FromJiraRow } from '../../shared/api'
-import { changesToRowInputs, columnHeaders, hasCustomValues, nextColumnName, rowsToData } from '@/features/jira-table/table'
+import { changesToRenames, changesToRowInputs, columnHeaders, hasCustomValues, nextColumnName, rowsToData, uniqueColumnName } from '@/features/jira-table/table'
 
 const issue = (id: string, inputs: FromJiraRow['inputs'] = {}): FromJiraRow => ({
   rowKey: `issue:${id}`,
@@ -70,4 +70,17 @@ test('custom values count only when something is filled in', () => {
 test('new columns take the first free Column1, Column2… name', () => {
   expect(nextColumnName([])).toBe('Column1')
   expect(nextColumnName([{ id: 'a', name: 'Column1' }, { id: 'b', name: 'Column3' }])).toBe('Column2')
+})
+
+test('typing in a custom column\'s name cell renames it; Jira names and plain cells don\'t', () => {
+  const changes: CellChange[] = [[0, 6, 'Notes', 'Comments'], [0, 1, 'Summary', 'x'], [1, 6, '', 'value'], [0, 7, 'Extra', 'Extra']]
+  expect(changesToRenames(changes, 'edit', [notes, extra])).toEqual([{ columnKey: 'custom:n', name: 'Comments' }])
+  expect(changesToRenames(changes, 'loadData', [notes, extra])).toEqual([])
+})
+
+test('a rename to a name already in use gets the next number, like Excel', () => {
+  expect(uniqueColumnName('  Comments ', [notes, extra], 'custom:n')).toBe('Comments')
+  expect(uniqueColumnName('extra', [notes, extra], 'custom:n')).toBe('extra2')
+  expect(uniqueColumnName('key', [notes], 'custom:n')).toBe('key2')
+  expect(uniqueColumnName('Notes', [notes], 'custom:n')).toBe('Notes')
 })

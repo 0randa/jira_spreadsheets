@@ -107,6 +107,34 @@ export const nextColumnName = (customColumns: CustomColumn[]) => {
   return `Column${n}`
 }
 
+/**
+ * The name a rename saves: trimmed, and like Excel a name another column already
+ * has (any case) gets the next free number, e.g. Notes → Notes2
+ */
+export const uniqueColumnName = (name: string, customColumns: CustomColumn[], columnKey: string) => {
+  const taken = new Set([...JIRA_COLUMNS.map(column => column.title), ...customColumns
+    .filter(column => column.id !== columnKey).map(column => column.name)].map(item => item.toLowerCase()))
+  const base = name.trim()
+  if (!taken.has(base.toLowerCase())) return base
+  let n = 2
+  while (taken.has(`${base}${n}`.toLowerCase())) n++
+  return `${base}${n}`
+}
+
+/** User edits to the name row: the custom columns to rename, and what to. */
+export const changesToRenames = (
+  changes: CellChange[] | null,
+  source: ChangeSource | string,
+  customColumns: CustomColumn[],
+) => {
+  if (!changes || !USER_SOURCES.has(source)) return []
+  return changes.flatMap(([rowIdx, prop, oldValue, newValue]) => {
+    const column = rowIdx === 0 && typeof prop === 'number' ? customColumnAt(customColumns, prop) : null
+    return column && String(oldValue ?? '') !== String(newValue ?? '')
+      ? [{ columnKey: column.id, name: String(newValue ?? '') }] : []
+  })
+}
+
 /** The custom column a display column holds, or null for a Jira column. */
 export const customColumnAt = (customColumns: CustomColumn[], colIdx: number) =>
   customColumns[colIdx - JIRA_COLUMNS.length] ?? null

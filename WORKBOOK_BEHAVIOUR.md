@@ -456,7 +456,8 @@
   - Status: ✅ Implemented locally; hosted verification pending.
   - How:
     - From Jira sheets use the normal toolbar. Its Filter (Basic/JQL, no Metric) sets the sheet filter. Undo/redo, copy/paste and Sum work; the formatting controls are greyed out because these sheets can't save formatting yet.
-    - Right-click, as in Excel/Sheets: Cut, Copy, Insert column left, Insert column right and Delete column. Insert adds as many columns as are selected, named Column1, Column2…; Delete removes every selected column and its values. Jira columns can't be deleted or have columns inserted between them. Custom columns can't be renamed.
+    - Right-click, as in Excel/Sheets: Cut, Copy, Insert column left, Insert column right, Rename column and Delete column. Insert adds as many columns as are selected, named Column1, Column2…; Delete removes every selected column and its values. Jira columns can't be renamed, deleted or have columns inserted between them.
+    - A custom column is renamed by editing its name cell in row 1 (double-click, type, or Rename column). Like an Excel table header, a name another column already has gets the next number (Notes → Notes2), and a blank name keeps the old one.
     - Basic Save and JQL Run both save the sheet filter through `setFromJiraFilter`. If the JQL changes and any custom value exists, a confirm dialog warns first; Cancel sends nothing.
     - Jira's error is shown and the rows stay as they were.
   - Justification:

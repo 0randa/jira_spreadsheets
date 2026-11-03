@@ -1,12 +1,12 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { FromJiraRow, GetSheetResponse } from '../../shared/api'
 import { createTableState } from '@/features/jira-table/tableState'
-import { addCustomColumn, deleteCustomColumn, saveRowInputs, setFromJiraFilter } from '@/api/jiraSheets'
+import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs, setFromJiraFilter } from '@/api/jiraSheets'
 import { getSheet } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 
 vi.mock('@/api/jiraSheets', () => ({ setFromJiraFilter: vi.fn(), saveRowInputs: vi.fn(), addCustomColumn: vi.fn(),
-  deleteCustomColumn: vi.fn() }))
+  renameCustomColumn: vi.fn(), deleteCustomColumn: vi.fn() }))
 vi.mock('@/api/sheets', () => ({ getSheet: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 
@@ -117,6 +117,30 @@ test('delete removes every selected column, and reloads even if one fails', asyn
   expect(vi.mocked(deleteCustomColumn).mock.calls.map(([payload]) => payload.columnKey)).toEqual(['custom:a', 'custom:b'])
   expect(getSheet).toHaveBeenCalledOnce()
   expect(table.getSnapshot()).toMatchObject({ busy: '', message: 'Sheet is busy. Please retry.' })
+})
+
+test('renaming from the name row saves a unique name, then reloads the saved names', async () => {
+  const extra = { id: 'custom:e', name: 'Extra' }
+  vi.mocked(renameCustomColumn).mockResolvedValue({ customColumns: [{ ...notes, name: 'Extra2' }, extra] })
+  vi.mocked(getSheet).mockResolvedValue(response([issue('1')]))
+  const table = createTableState('s1', { ...response([issue('1')]), config: { jql: '', customColumns: [notes, extra] } })
+  await table.renameColumns([{ columnKey: 'custom:n', name: 'Extra' }])
+  expect(renameCustomColumn).toHaveBeenCalledExactlyOnceWith({ sheetId: 's1', columnKey: 'custom:n', name: 'Extra2' })
+  expect(getSheet).toHaveBeenCalledOnce()
+})
+
+test('a blank rename or a failed one puts the saved name back', async () => {
+  const table = createTableState('s1', response([issue('1')]))
+  table.getSnapshot().data[0][6] = '' // what Handsontable shows after the user cleared the cell
+  await table.renameColumns([{ columnKey: 'custom:n', name: '  ' }])
+  expect(renameCustomColumn).not.toHaveBeenCalled()
+  expect(table.getSnapshot().data[0][6]).toBe('Notes')
+
+  vi.mocked(renameCustomColumn).mockRejectedValueOnce(new Error('Enter a column name of 1–255 characters.'))
+  vi.mocked(getSheet).mockResolvedValue(response([issue('1')]))
+  await expect(table.renameColumns([{ columnKey: 'custom:n', name: 'x'.repeat(300) }])).rejects.toThrow('1–255')
+  expect(getSheet).toHaveBeenCalledOnce()
+  expect(table.getSnapshot()).toMatchObject({ busy: '', message: 'Enter a column name of 1–255 characters.' })
 })
 
 test('a remote change reloads, but never over a local edit made since it started', async () => {

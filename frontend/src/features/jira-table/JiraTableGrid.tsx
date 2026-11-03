@@ -8,7 +8,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'rea
 import type { SpreadsheetGridHandle } from '@/features/grid/types'
 // the blank grid's module registers every Handsontable plugin; registering twice throws
 import '@/features/grid/SpreadsheetGrid'
-import { JIRA_COLUMNS, changesToRowInputs } from './table'
+import { JIRA_COLUMNS, changesToRenames, changesToRowInputs } from './table'
 import type { TableSnapshot, TableState } from './tableState'
 
 type Props = {
@@ -61,6 +61,20 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
             if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.last - JIRA_COUNT + 1).catch(() => {})
           },
         },
+        // opens the column's name cell, same as double-clicking it
+        rename_column: {
+          name: 'Rename column',
+          disabled: () => {
+            const columns = selectedColumns()
+            return !columns || columns.first !== columns.last || columns.first < JIRA_COUNT
+          },
+          callback: () => {
+            const columns = selectedColumns()
+            if (!columns) return
+            hot()?.selectCell(0, columns.first)
+            hot()?.getActiveEditor()?.beginEditing()
+          },
+        },
         delete_columns: {
           name: 'Delete column',
           disabled: () => (selectedColumns()?.first ?? 0) < JIRA_COUNT,
@@ -100,14 +114,17 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         colWidths={(colIdx: number) => colIdx === 1 ? 320 : 140}
         licenseKey="non-commercial-and-evaluation"
         cells={(row, col) => ({
-          readOnly: row === 0 || col < JIRA_COLUMNS.length,
+          // custom column names are edited in place, like an Excel table header
+          readOnly: col < JIRA_COUNT,
           className: row === 0 ? 'jira-name-row' : '',
         })}
         undoRedo
         formulas={{ engine }}
         contextMenu={contextMenu}
-        afterChange={(changes, source) =>
-          table.edit(changesToRowInputs(changes, source, snapshot.rows, snapshot.customColumns))}
+        afterChange={(changes, source) => {
+          table.edit(changesToRowInputs(changes, source, snapshot.rows, snapshot.customColumns))
+          void table.renameColumns(changesToRenames(changes, source, snapshot.customColumns)).catch(() => {})
+        }}
       />
     )
   },
