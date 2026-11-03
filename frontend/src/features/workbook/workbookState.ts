@@ -1,7 +1,8 @@
 import type { Cell, SheetSummary } from '../../../../shared/api'
 import { createSheet, getSheet, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
-import { createCellState } from '@/features/grid/cellState'
+import { subscribeSheetEvents } from '@/api/realtime'
+import { cellsToSnapshots, createCellState } from '@/features/grid/cellState'
 import type { CellState } from '@/features/grid/cellState'
 import { cellsToGrid } from '@/features/grid/grid'
 import { createSaveQueue, SAVED_STATUS } from '@/features/grid/saveQueue'
@@ -155,12 +156,57 @@ export function createWorkbookState() {
     return sheets.find(sheet => sheet.id === id)
   }
   const uncertainRenames = new Set<string>()
+  // Live edits: one project subscription. An event only says which sheet changed,
+  // so a loaded session refetches it. One run per sheet; an event mid-run reruns once.
+  const rerun = new Map<string, boolean>()
+  const syncRemote = async (id: string) => {
+    if (rerun.has(id)) { rerun.set(id, true); return }
+    try {
+      do {
+        rerun.set(id, false)
+        const session = sessions.get(id)
+        if (!session?.cells || state.deletionErrors[id]) break
+        const cells = session.cells
+        const seen = await cells.prepareRemote()
+        const response = await getSheet(id)
+        if (!alive || sessions.get(id) !== session) break
+        cells.remote(seen, cellsToSnapshots(response.cells))
+      } while (rerun.get(id))
+    } catch { /* A missed update; the next event, resubscription or reload catches up. */ }
+    finally { rerun.delete(id) }
+  }
+  let subscription: { unsubscribe: () => Promise<void> } | null = null
+  let renewTimer: ReturnType<typeof setTimeout> | undefined
+  const unlisten = () => {
+    clearTimeout(renewTimer)
+    subscription?.unsubscribe().catch(() => {})
+    subscription = null
+  }
+  const listen = async () => {
+    const generationAtStart = generation
+    try {
+      const next = await subscribeSheetEvents(event => void syncRemote(event.sheetId), () => void relisten())
+      // Closed meanwhile, or another resubscribe already won.
+      if (!alive || generationAtStart !== generation || subscription) { next.unsubscribe().catch(() => {}); return }
+      subscription = next
+      // Renew a minute before the token expires.
+      renewTimer = setTimeout(() => void relisten(), Math.max(next.expiresAt * 1000 - Date.now() - 60_000, 10_000))
+    } catch {
+      if (alive && generationAtStart === generation) renewTimer = setTimeout(() => void relisten(), 30_000)
+    }
+  }
+  // Events may have been missed while unsubscribed, so refetch every loaded sheet.
+  const relisten = async () => {
+    unlisten()
+    await listen()
+    for (const id of sessions.keys()) void syncRemote(id)
+  }
   return {
     getSnapshot: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     getSession: (id: string | null) => id ? sessions.get(id) ?? null : null,
     getSessions: () => [...sessions.values()],
-    start() { if (!alive) { alive = true; void list() } },
+    start() { if (!alive) { alive = true; void list(); void listen() } },
     retryList: list,
     retryLoad(id: string) {
       const session = sessions.get(id)
@@ -294,6 +340,7 @@ export function createWorkbookState() {
     dispose() {
       alive = false
       generation++
+      unlisten()
       for (const id of sessions.keys()) disposeSession(id)
       uncertainRenames.clear()
       sessions.clear()

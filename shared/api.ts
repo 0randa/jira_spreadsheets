@@ -287,6 +287,20 @@ export type GetSheetResponse = {
 export type MarkSheetSeenRequest = { sheetId: string };
 export type MarkSheetSeenResponse = { ok: true };
 
+// invoke("getRealtimeToken"), then subscribeGlobal(channel, cb, { token }).
+// expiresAt is in epoch seconds, ask again before it
+export type RealtimeTokenResponse = {
+  channel: string;
+  token: string;
+  expiresAt: number;
+};
+
+// what arrives on the channel after a save. ids only, refetch the sheet
+export type SheetEvent = {
+  type: "cell_changed" | "jira_changed";
+  sheetId: string;
+};
+
 // invoke("saveCells", payload)
 export type SaveCellsRequest = {
   sheetId: string;

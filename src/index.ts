@@ -12,6 +12,7 @@ import * as sprint from "./resolvers/sprint";
 import * as capacity from "./resolvers/capacity";
 import * as fromJira from "./resolvers/fromJira";
 import * as csvImport from "./resolvers/importCsv";
+import * as realtime from "./resolvers/realtime";
 
 // todo: when u create a new file, add it here like how I did with host
 const resolverModules = [
@@ -24,6 +25,7 @@ const resolverModules = [
   capacity,
   fromJira,
   csvImport,
+  realtime,
 ];
 
 // creates an empty directory using the Forge Resolver class

@@ -57,6 +57,7 @@ src/
 │   ├── cells.ts                     # API: saveCells
 │   ├── queries.ts                   # API: runQuery
 │   ├── filters.ts                   # API: getFilterOptions
+│   ├── realtime.ts                  # API: getRealtimeToken and the sheet-event subscription
 │   └── sync.ts                      # API: refreshSheet
 ├── features/
 │   ├── workbook/
@@ -157,7 +158,7 @@ main.tsx
 |---|---|
 | `WorkbookShell` / `useWorkbook` | Workbook lifetime/subscription, active grid handle, chooser/tab composition and export error |
 | `ExportMenu` | Export popup visibility; passes the chosen format to `WorkbookShell` |
-| `workbookState` | List/create/load states; one retained cell state, queue, selection and query/refresh controller per opened worksheet |
+| `workbookState` | List/create/load states; one retained cell state, queue, selection and query/refresh controller per opened worksheet; the project's live-edit subscription |
 | `useSheet` | Adapts the active session to grid changes and existing status/retry controls; it does not own session lifetime |
 | `useCellQuery` | Uses the session-owned query controller; captures target cells, retains Basic filter/error state, and executes both modes |
 | `useSheetSync` | Uses the session-owned refresh controller; automatic refresh once per opened session and explicit refresh thereafter |
@@ -174,6 +175,8 @@ main.tsx
 The grid receives one array built when loading succeeds. Handsontable mutates this array in place. Ordinary React rerenders retain the same array; constructing a fresh blank array during rendering would discard edits.
 
 Only the grid wrapper and its private grid-adapter helpers, such as `cellHistory.ts`, access the Handsontable instance. Workbook, toolbar and query components use callbacks and the typed `SpreadsheetGridHandle`, which exposes `isReady()`, `commitEdit()`, `getData()` and `writeCell(position, value, source)`. Worksheet navigation uses `commitEdit()` before changing views; export calls `commitEdit()` before `getData()` so an in-progress edit is included. Connected query/refresh hooks use semantic cell commands; the grid wrapper attaches their display/history adapter without exposing the Handsontable instance.
+
+Live edits follow the same rule. `workbookState` subscribes once per workbook. On an event for a loaded session it calls `cellState.prepareRemote()` (waits for this session's saves, notes cell revisions), refetches with `getSheet`, then `cellState.remote()` writes only cells untouched since, not being edited and with no query in flight. Remote writes skip the save queue and undo history. Resubscribing (token renewal or a subscription error) refetches every loaded session.
 
 ### 2.4 Worksheet-type capabilities and toolbar dispatch
 
@@ -219,6 +222,7 @@ CSV import ownership (planned):
 | `queries.ts` | `runQuery` | Jira query execution boundary |
 | `filters.ts` | `getFilterOptions` | Jira filter-option lookup |
 | `sync.ts` | `refreshSheet` | Worksheet refresh boundary |
+| `realtime.ts` | `getRealtimeToken` | Subscribe-only token and `subscribeGlobal` for sheet-change events |
 | `host.ts` | `ping`, `getContext` | Helpers; not used by the current screen |
 
 

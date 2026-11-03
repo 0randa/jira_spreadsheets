@@ -37,6 +37,8 @@ tags:
     description: Count Jira issues, in `src/resolvers/query.ts` and `host.ts`
   - name: Refresh
     description: Re-run JQL cells, in `src/resolvers/refresh.ts`
+  - name: Realtime
+    description: Live change events, in `src/resolvers/realtime.ts`
 
 paths:
   /importCsv:
@@ -761,6 +763,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RefreshSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /getRealtimeToken:
+    post:
+      tags: [Realtime]
+      operationId: getRealtimeToken
+      summary: Get a token to listen for changes to this project's sheets
+      description: |
+        `invoke("getRealtimeToken")`, then
+        `realtime.subscribeGlobal(channel, onEvent, { token })`.
+
+        The project comes from Forge's context. The token can only
+        subscribe, and only to this project's channel. Ask again before
+        `expiresAt`. Each event is a `SheetEvent` with ids only; refetch the
+        sheet with `getSheet`.
+      responses:
+        "200":
+          description: A subscribe-only token for the project's channel
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channel, token, expiresAt]
+                properties:
+                  channel:
+                    type: string
+                    example: "sheets:10000"
+                  token:
+                    type: string
+                  expiresAt:
+                    type: integer
+                    description: Epoch seconds
         default:
           $ref: "#/components/responses/Failed"
 

@@ -780,7 +780,8 @@ What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 - **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
 - **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
 - Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
-- Not built yet: Realtime publishing, sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
+- Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns` and `deleteRows` announce `cell_changed`. Template sheets, tab changes and column widths aren't announced.
+- Not built yet: sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security
 
@@ -792,6 +793,7 @@ Rules:
 - Use signed Realtime tokens for protected global subscriptions/publication where required.
 - Ordinary React clients should receive subscribe capability only; backend code owns publication.
 - Realtime payloads contain identifiers and change types only.
+- Built: one channel per project, `sheets:<projectId>`, with token claims `{ projectId }` (`src/clients/realtime.ts`). `getRealtimeToken` signs a subscribe-only token from the Forge context; `notifySheet` signs a publish-only token and sends `{ type, sheetId }`, logging and swallowing any failure.
 - After notification, retrieve actual worksheet data through a normal authenticated resolver.
 - Do not expose private Jira payloads through a global channel.
 - A successful database write is not rolled back merely because Realtime publication fails.
