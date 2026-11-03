@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 // Local filter logic and types: count active criteria and type query callbacks
 import { countActiveFields } from './fields'
+import { buildFilterJql } from './jql'
 import { METRIC_REQUIRED } from './types'
 import type { FilterProps, QueryTab, RunJqlProps } from './types'
 
@@ -62,6 +63,14 @@ export const CellQueryDialog = ({
     }
   }
   const count = countActiveFields(value)
+  const changeFilter = (next: typeof value) => {
+    const nextJql = buildFilterJql(next)
+    if (nextJql !== buildFilterJql(value)) {
+      setJql(nextJql)
+      setJqlError(null)
+    }
+    onChange(next)
+  }
 
   useEffect(() => {
     if (!isOpen) return
@@ -107,7 +116,7 @@ export const CellQueryDialog = ({
 
       {isOpen && (
         <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>
-          <QueryBuilder value={value} onChange={onChange} tab={tab} onTabChange={setTab}
+          <QueryBuilder value={value} onChange={changeFilter} tab={tab} onTabChange={setTab}
             metricError={metricError} jql={jql} error={jqlError} isRunning={isRunningJql}
             onJqlChange={(next) => {
               setJql(next)

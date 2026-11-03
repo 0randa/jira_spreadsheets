@@ -121,3 +121,14 @@ test('JQL tab shows the error from a failed run', async () => {
   expect(alert.findByProps({ role: 'alert' }).findAllByType('span').map(span => span.children[0]))
     .toEqual(['JQL error:', 'Bad JQL'])
 })
+
+test('Basic filter changes write their JQL into the JQL tab', () => {
+  const { root, buttons, props } = openDialog(countFilter)
+  act(() => root.findByType(BasicFilter).props.onChange(doneFilter))
+  expect(props.onChange).toHaveBeenCalledWith(doneFilter)
+  act(() => buttons('JQL')[0].props.onClick())
+  expect(root.findByType('textarea').props.value).toBe('status IN ("Done")')
+  act(() => root.findByType('textarea').props.onChange({ target: { value: 'status = Done' } }))
+  act(() => root.findByType(MetricSelect).props.onChange('storyPoints'))
+  expect(root.findByType('textarea').props.value).toBe('status = Done')
+})
