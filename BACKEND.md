@@ -780,7 +780,8 @@ What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 - **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
 - **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
 - Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
-- Not built yet: Realtime publishing, sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
+- Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns` and `deleteRows` announce `cell_changed`. Template sheets, tab changes and column widths aren't announced.
+- Not built yet: sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security
 

@@ -12,6 +12,7 @@ import type {
   SaveSheetLayoutResponse,
 } from "../../shared/api";
 import { searchCapacityIssues, searchFromJiraIssues } from "../clients/jira";
+import { notifySheet } from "../clients/realtime";
 import * as cells from "../repositories/cells";
 import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
@@ -162,13 +163,18 @@ export const saveCells = async (
 
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  return saveSheetCells(
+  const response = await saveSheetCells(
     projectId,
     accountId,
     payload.sheetId,
     payload.cells,
     repo,
   );
+  // only tell other viewers if something actually saved
+  if (response.results.some((result) => result.ok)) {
+    await notifySheet(projectId, payload.sheetId, "cell_changed");
+  }
+  return response;
 };
 
 /**
@@ -187,13 +193,15 @@ export const deleteColumns = async (
   const { startCol, count } = req.payload as Record<string, unknown>;
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  return deleteSheetColumns(
+  const response = await deleteSheetColumns(
     projectId,
     accountId,
     sheetId,
     { startCol, count },
     repo,
   );
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
 };
 
 /**
@@ -235,13 +243,15 @@ export const deleteRows = async (
   const { startRow, count } = req.payload as Record<string, unknown>;
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  return deleteSheetRows(
+  const response = await deleteSheetRows(
     projectId,
     accountId,
     sheetId,
     { startRow, count },
     repo,
   );
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
 };
 
 export const renameSheet = async (req: Request): Promise<RenameSheetResponse> => {

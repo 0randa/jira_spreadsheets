@@ -6,6 +6,7 @@ import {
   searchCapacityIssues,
   searchFromJiraIssues,
 } from "../clients/jira";
+import { notifySheet } from "../clients/realtime";
 import * as jiraRows from "../repositories/jiraRows";
 import * as cells from "../repositories/cells";
 import { ensureMigrated } from "../repositories/migrations";
@@ -53,5 +54,6 @@ export const refreshSheet = async (
       },
       searchIssues: searchFromJiraIssues,
     },
+    (id) => notifySheet(projectId, id, "jira_changed"),
   );
 };

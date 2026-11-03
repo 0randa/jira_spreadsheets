@@ -526,3 +526,57 @@ test('the sheet times use the run\'s start, the same one the cells got', async (
 
     expect(repo.syncs[0].startedAt).toBe(cellStart);
 });
+
+const notifier = () => {
+    const sheets: string[] = [];
+    return { sheets, notify: async (sheetId: string) => { sheets.push(sheetId); } };
+};
+
+test('a changed result tells open viewers once, after the sheet times', async () => {
+    const repo = repoWith([
+        { ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' },
+        { ...jqlRow(1, 0, 'status = Done'), cachedResult: '5' },
+    ]);
+    const { sheets, notify } = notifier();
+    let syncsAtNotify = -1;
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 7),
+        undefined, undefined, undefined, async (id) => {
+            syncsAtNotify = repo.syncs.length;
+            await notify(id);
+        });
+
+    expect(sheets).toEqual(['s1']);
+    expect(syncsAtNotify).toBe(1);
+});
+
+test('no notify when nothing changed, a newer run won, or saving failed', async () => {
+    const { sheets, notify } = notifier();
+
+    const unchanged = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '7' }]);
+    await refreshProjectSheet('10000', 's1', unchanged, fakeJira(async () => 7),
+        undefined, undefined, undefined, notify);
+
+    const stale = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' }]);
+    stale.saveResults = async () => 0;
+    await refreshProjectSheet('10000', 's1', stale, fakeJira(async () => 7),
+        undefined, undefined, undefined, notify);
+
+    const broken = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' }]);
+    broken.saveResults = async () => { throw new Error('Database down'); };
+    await expect(refreshProjectSheet('10000', 's1', broken, fakeJira(async () => 7),
+        undefined, undefined, undefined, notify)).rejects.toThrow('Database down');
+
+    expect(sheets).toEqual([]);
+});
+
+test('refreshProject passes notify on to each sheet', async () => {
+    const { project } = projectRepo();
+    project.saveResults = async () => 1;
+    const { sheets, notify } = notifier();
+
+    await refreshProject('10000', project, fakeJira(async () => 1),
+        { repo: project, searchIssues: async () => [] }, undefined, notify);
+
+    expect(sheets).toEqual(['s2', 's3']);
+});
