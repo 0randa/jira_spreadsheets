@@ -207,7 +207,7 @@ test('a query completing under the chooser still writes and saves to the origina
   })
   expect(grid.write).toHaveBeenCalledWith({ rowIdx: 2, colIdx: 1 }, '12', 'jql-result')
   expect(saveCells).toHaveBeenCalledWith('saved-sheet', [
-    { rowIdx: 2, colIdx: 1, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } },
+    { rowIdx: 2, colIdx: 1, kind: 'jql', value: { jql: 'status = Done', metric: 'count' }, result: 12 },
   ])
   expect(grid.unmounted).not.toHaveBeenCalled()
 })

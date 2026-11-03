@@ -151,7 +151,7 @@
 - Backend:
   - Status: ✅ Implemented.
     - Explicit-sheet refresh is connected; live verification is pending.
-    - Saved results are backend-only: the frontend doesn't yet show `result`/`syncedAt` from `getSheet` or send `result` with JQL saves.
+    - The frontend shows a cell's saved `result` on load and sends `result` with every JQL save (run, refresh, paste, undo), so a reload or another viewer's refetch keeps the number. `syncedAt` isn't shown yet.
   - How:
     - The frontend wrapper passes the selected ID to `refreshSheet({ sheetId })`.
     - `refreshSheet({ sheetId })` calls `refreshProjectSheet` in [refresh.ts](src/services/refresh.ts).

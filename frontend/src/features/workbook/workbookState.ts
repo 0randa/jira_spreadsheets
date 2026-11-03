@@ -81,9 +81,9 @@ export function createWorkbookState() {
         publish()
         return
       }
-      const { data, jql } = cellsToGrid(response.cells)
+      const { data, jql, results } = cellsToGrid(response.cells)
       const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
-      const cells = createCellState(data, jql, queue)
+      const cells = createCellState(data, jql, queue, results)
       session.cells = cells
       session.queue = queue
       session.query = createQueryController(cells)

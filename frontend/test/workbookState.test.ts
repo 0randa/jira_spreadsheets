@@ -136,7 +136,7 @@ test('late queries save to their detached originating worksheet and respect newe
   request.resolve({ metric: 'count', value: 9, approximate: true })
   await operation
   expect(first.load.state === 'ready' && first.load.grid[0][0]).toBe('9')
-  expect(saveCells).toHaveBeenCalledWith('s1', [{ rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } }])
+  expect(saveCells).toHaveBeenCalledWith('s1', [{ rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' }, result: 9 }])
   expect(store.getSession('s2')!.query!.getSnapshot().filterResult).toBeNull()
   const late = deferred<RunQueryResponse>()
   vi.mocked(runQuery).mockReturnValue(late.promise)
