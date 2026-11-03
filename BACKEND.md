@@ -792,6 +792,7 @@ Rules:
 - Use signed Realtime tokens for protected global subscriptions/publication where required.
 - Ordinary React clients should receive subscribe capability only; backend code owns publication.
 - Realtime payloads contain identifiers and change types only.
+- Built: one channel per project, `sheets:<projectId>`, with token claims `{ projectId }` (`src/clients/realtime.ts`). `getRealtimeToken` signs a subscribe-only token from the Forge context; `notifySheet` signs a publish-only token and sends `{ type, sheetId }`, logging and swallowing any failure.
 - After notification, retrieve actual worksheet data through a normal authenticated resolver.
 - Do not expose private Jira payloads through a global channel.
 - A successful database write is not rolled back merely because Realtime publication fails.
