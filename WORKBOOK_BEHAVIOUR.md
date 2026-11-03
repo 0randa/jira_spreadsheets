@@ -178,7 +178,7 @@
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Live edits are merged into loaded Blank Grid and Import CSV sessions. Formatting, column widths, tab changes and template worksheets still need a reload.
+    - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira sessions reload their rows. Formatting, column widths, tab changes and Sprint Capacity sheets still need a reload.
     - Notifications of changes since the last visit are not implemented.
     - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
   - How:
@@ -239,7 +239,7 @@
     - The repository filters by `project_id` and returns `{ sheets: [] }` when empty.
     - Listing, displaying the chooser and displaying the toolbar perform no creation.
     - Explicit `createSheet` calls `addSheet` and returns success only after insertion.
-    - Backend creation accepts all four sheet types. Sprint Capacity requires a sprint ID; From Jira takes no settings and starts on the whole project. Both are saved in `config_json` and returned by `getSheet`. This metadata support does not yet enable template creation in the chooser or generate Jira rows/imported cells.
+    - Backend creation accepts all four sheet types. Sprint Capacity requires a sprint ID; From Jira takes no settings and starts on the whole project. Both are saved in `config_json` and returned by `getSheet`. Jira-backed creation fills the Jira rows (sections 2.3, 2.4). The chooser creates Blank Grid and From Jira sheets.
     - Retry recognised name/order conflicts; propagate other failures. See section 2.2.1.
   - Justification:
     - Read-only listing avoids creating unwanted worksheets merely because someone opens the app.
@@ -433,7 +433,6 @@
     - Loading, manual/formula/JQL saving and all three metric queries exist; JQL cells keep their metric through save, reload and refresh.
   - How:
     - [Sheet resolvers](src/resolvers/sheet.ts) expose create/load/save operations; [sheet services](src/services/sheet.ts) implement them.
-    - Creation accepts only `type: "blank"`.
     - Store manual values and JQL definitions through the shared cell model.
     - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
     - `deleteColumns` and `deleteRows` delete a column or row range, move later cells back with their formatting and rewrite formula references (`#REF!` for deleted ones). The frontend doesn't call them yet.
@@ -454,10 +453,13 @@
   - On confirmed valid replacement, rebuild the Jira issue set and clear custom row values while preserving custom column definitions.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - No worksheet or sheet-filter toolbar; the chooser shows a placeholder.
+  - Status: ✅ Implemented locally; hosted verification pending.
   - How:
+    - From Jira sheets get their own toolbar: the Filter button (Basic/JQL, no Metric), the current issue count and filter, and Add/Rename/Delete column. Rename/Delete act on the selected custom column.
+    - Basic Save and JQL Run both save the sheet filter through `setFromJiraFilter`. If the JQL changes and any custom value exists, a confirm dialog warns first; Cancel sends nothing.
+    - Jira's error is shown and the rows stay as they were.
   - Justification:
+    - Asking before the request keeps Cancel a no-op; the backend still refuses an unconfirmed replacement.
 
 - Backend:
   - Status: ✅ Implemented in the backend; hosted verification pending.
@@ -478,13 +480,17 @@
   - Deliberately replacing the saved filter follows the separate confirmation/reset behaviour in section 2.3.1.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - The card shows Not yet available with Back; no worksheet is created.
+  - Status: ✅ Implemented locally; hosted verification pending.
   - How:
+    - The From Jira card creates the sheet and opens it on every visible project issue.
+    - Columns are Key, Summary, Status, Assignee, Type and Priority (read-only), then the custom columns (editable text).
+    - Custom values save per issue row key. Refresh Jira data and live events from other viewers reload the rows; a reload never replaces a value being typed or not yet saved.
+    - Formatting, undo history across reloads, formulas and the cell-level Jira Query aren't available on these sheets. Export adds a header row.
   - Justification:
+    - Row keys, not positions, keep a value on its issue when rows are added, removed or reordered.
 
 - Backend:
-  - Status: ✅ Implemented in the backend; frontend integration and hosted verification pending.
+  - Status: ✅ Implemented in the backend; hosted verification pending.
   - How:
     - Creation fetches all visible project issues; `getSheet` reloads stored Jira rows and custom inputs without a Jira request.
     - Jira fields are read-only. Custom column operations and `saveRowInputs` use stable column IDs and `issue:<id>` row keys.

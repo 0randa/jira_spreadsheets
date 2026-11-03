@@ -382,3 +382,28 @@ test('a lost subscription resubscribes and catches up loaded sheets; closing uns
   store.dispose()
   expect(second.unsubscribe).toHaveBeenCalledOnce()
 })
+
+test('From Jira: creating opens a table session, and live events reload its rows', async () => {
+  const jiraSheet: SheetSummary = { id: 'j1', name: 'Sheet 3', type: 'from_jira', order: 2 }
+  const rows = (keys: string[]) => keys.map(id => ({ rowKey: `issue:${id}`, inputs: {},
+    jiraValues: { issueId: id, key: `MSD-${id}`, summary: '', status: 'To Do', assignee: null, issueType: 'Task', priority: null } }))
+  const response = (keys: string[]): GetSheetResponse => ({ sheet: jiraSheet, columnWidths: {}, cells: [],
+    config: { jql: '', editorMode: 'basic', customColumns: [] }, rows: rows(keys) })
+  vi.mocked(createSheet).mockResolvedValue({ sheet: jiraSheet })
+  vi.mocked(getSheet).mockImplementation(async id => id === 'j1' ? response(['1'])
+    : { sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [] })
+  const store = await open()
+  store.openChooser()
+  await store.createFromJira()
+  await tick()
+  expect(createSheet).toHaveBeenCalledExactlyOnceWith({ type: 'from_jira' })
+  const session = store.getSession('j1')
+  expect(store.getSnapshot()).toMatchObject({ activeId: 'j1', isChoosing: false })
+  expect(session).toMatchObject({ load: { state: 'ready' }, cells: null, query: null, sync: null })
+  expect(session?.table?.getSnapshot().rows).toHaveLength(1)
+
+  vi.mocked(getSheet).mockResolvedValueOnce(response(['1', '2']))
+  events()[0]({ type: 'jira_changed', sheetId: 'j1' })
+  await tick()
+  expect(session?.table?.getSnapshot().rows.map(row => row.rowKey)).toEqual(['issue:1', 'issue:2'])
+})

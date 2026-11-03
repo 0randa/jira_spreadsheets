@@ -196,6 +196,7 @@ Target capability split:
 Architecture rules:
 - Reuse the query-editor UI where practical, but dispatch cell-level and sheet-level query submission through different handlers/contracts.
 - Do not implement From Jira by routing its filter through `useCellQuery`; its filter replaces/reconciles a whole Jira-backed result set.
+- A `from_jira` session holds a `table` controller (`jira-table/tableState.ts`) instead of `cells`/`queue`/`query`/`sync`. `WorkbookShell` swaps in `JiraTableGrid` and `JiraTableToolbar` for it. The table's data array is rebuilt only when rows or columns change, so Handsontable keeps its in-place edits. Custom values save one batch at a time; filter, refresh and column operations wait for saves first. After any of them, or a live event, the table refetches `getSheet`; a live reload is dropped if the user typed or is typing since it started.
 - Sprint Capacity does not use the generic Jira Query action. Its Jira data comes from the saved sprint configuration.
 - Per-worksheet selection, query draft/pending state and async request identity stay with the worksheet session rather than the mounted toolbar.
 - Changing worksheet type changes both control visibility and operation semantics. Hiding Metric alone is not sufficient.
@@ -222,6 +223,7 @@ CSV import ownership (planned):
 | `queries.ts` | `runQuery` | Jira query execution boundary |
 | `filters.ts` | `getFilterOptions` | Jira filter-option lookup |
 | `sync.ts` | `refreshSheet` | Worksheet refresh boundary |
+| `jiraSheets.ts` | `setFromJiraFilter`, `saveRowInputs`, `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | From Jira sheet filter, custom values and custom columns |
 | `realtime.ts` | `getRealtimeToken` | Subscribe-only token and `subscribeGlobal` for sheet-change events |
 | `host.ts` | `ping`, `getContext` | Helpers; not used by the current screen |
 
@@ -379,9 +381,10 @@ frontend/
 │   │   │   └── types.ts                 # TYPES: query drafts and Basic filter selections
 │   │   │
 │   │   ├── jira-table/                  # Behaviour specific to “From Jira” sheets
-│   │   │   ├── SheetFilterDialog.tsx    # UI: sheet-level filter and replacement confirmation
-│   │   │   ├── jiraTable.ts             # LOGIC: issue-row mapping, locked fields, custom-data rules
-│   │   │   └── types.ts                 # TYPES: issue-row identities and custom-column models
+│   │   │   ├── JiraTableGrid.tsx        # UI: Handsontable table; Jira columns read-only, custom columns editable
+│   │   │   ├── JiraTableToolbar.tsx     # UI: sheet-level filter, replacement confirm, custom-column dialogs
+│   │   │   ├── table.ts                 # LOGIC: rows → display data, edits → row inputs keyed by issue
+│   │   │   └── tableState.ts            # STATE: session-owned rows, row-input saves, filter/refresh/remote reload
 │   │   │
 │   │   ├── sprint-capacity/             # Behaviour specific to sprint-planning sheets
 │   │   │   ├── SprintPicker.tsx         # UI: choose the fixed sprint during sheet creation
