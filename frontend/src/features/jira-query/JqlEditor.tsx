@@ -1,10 +1,7 @@
-// Local frontend types: the controlled raw-query editor
 import type { JqlEditorProps } from './types'
-
-// Local styles: the JQL input and request feedback
+import { JqlError } from './JqlError'
 import styles from './QueryBuilder.module.css'
 
-/** Raw JQL input; the dialog footer's Save runs it. */
 export const JqlEditor = ({ jql, onJqlChange, error, isRunning }: JqlEditorProps) => (
   <>
     <label className={styles.filterJqlLabel} htmlFor="raw-jql">
@@ -21,11 +18,7 @@ export const JqlEditor = ({ jql, onJqlChange, error, isRunning }: JqlEditorProps
       spellCheck={false}
     />
 
-    {error && (
-      <div className={styles.filterMessage} role="alert">
-        {error}
-      </div>
-    )}
+    {error && <JqlError message={error} />}
 
     {isRunning && (
       <div className={styles.filterMessage} role="status">

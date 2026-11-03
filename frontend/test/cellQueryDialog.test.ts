@@ -14,6 +14,7 @@ import type { FilterState } from '@/features/jira-query/types'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { BasicFilter } from '@/features/jira-query/BasicFilter'
 import { MetricSelect } from '@/features/jira-query/MetricSelect'
+import { JqlError } from '@/features/jira-query/JqlError'
 
 // Exercise the actual dialog, tab switching, and JQL editor without Atlaskit's DOM dependencies.
 vi.mock('@atlaskit/button/default/button', () => ({
@@ -115,5 +116,8 @@ test('JQL tab shows the error from a failed run', async () => {
   act(() => buttons('JQL')[0].props.onClick())
   act(() => root.findByType('textarea').props.onChange({ target: { value: 'nope' } }))
   await act(async () => { await buttons('Insert')[0].props.onClick() })
-  expect(root.findByProps({ role: 'alert' }).children).toContain('Bad JQL')
+  const alert = root.findByType(JqlError)
+  expect(alert.props.message).toBe('Bad JQL')
+  expect(alert.findByProps({ role: 'alert' }).findAllByType('span').map(span => span.children[0]))
+    .toEqual(['JQL error', 'Bad JQL'])
 })
