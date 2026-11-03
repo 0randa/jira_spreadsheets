@@ -189,27 +189,26 @@ export function WorkbookShell() {
       <div className={styles.workbook}>
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
-<<<<<<< HEAD
-          <SpreadsheetToolbar 
+          <SpreadsheetToolbar
+            selectedCell={selectedCellRef}
+            onToggleFormatting={toggleFormatting}
             onCopy={() => gridRef.current?.copy()}
             onPaste={() => void gridRef.current?.paste()}
-            selectedCell={selectedCellRef} 
-            onToggleFormatting={toggleFormatting} 
+            onUndo={() => gridRef.current?.undo()}
+            onRedo={() => gridRef.current?.redo()}
+            selectedFont={findSelectedFont}
+            selectedSize={findSelectedSize}
             queryControl={
-              <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
-                onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
-                isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
+              <CellQueryDialog
+                key={session?.id ?? 'empty'}
+                value={query.filter}
+                onChange={query.handleFilterChange}
+                onRunJql={query.handleRunJql}
+                isApplying={query.filterResult?.state === 'loading'}
+                onApply={query.handleApplyFilter}
+              />
             }
           />
-=======
-          <SpreadsheetToolbar selectedCell={selectedCellRef} onToggleFormatting={toggleFormatting}
-            onUndo={() => gridRef.current?.undo()} onRedo={() => gridRef.current?.redo()} selectedFont={(position: CellPosition | null) => findSelectedFont(position)} 
-            selectedSize={(position: CellPosition | null) => findSelectedSize(position)} queryControl={
-            <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
-              onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
-              isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
-          } />
->>>>>>> 467a9f2500c5bc27fe3713ad00606dedb3500630
         </div>
         <div id="worksheet-content" className={styles.content}>
           <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
