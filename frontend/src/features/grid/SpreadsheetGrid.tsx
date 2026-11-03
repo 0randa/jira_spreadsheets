@@ -114,6 +114,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
       td.style.textDecoration = formatting?.isStrikethrough ? 'line-through' : ''
       td.style.fontFamily = formatting?.fontFamily ?? ''
       td.style.fontSize = formatting?.fontSize ? `${formatting.fontSize}px` : ''
+      td.style.color = formatting?.fontColor ?? ''
     }
 
     useImperativeHandle(ref, () => ({
