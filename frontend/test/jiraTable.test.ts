@@ -9,21 +9,57 @@ const issue = (id: string, inputs: FromJiraRow['inputs'] = {}): FromJiraRow => (
   inputs,
 })
 const notes = { id: 'custom:n', name: 'Notes' }
+const extra = { id: 'custom:e', name: 'Extra' }
+// what one typed value on issue 7's row (row 3, under issue 1) saves as
+const typed = (text: string, rows = [issue('1'), issue('7')], columns = [notes, extra]) =>
+  changesToRowInputs([[2, 7, '', text]], 'edit', rows, columns)[0].value
 
-test('rows show the Jira fields then each custom value; headers follow the same order', () => {
+test('row 1 names the columns, then one row per issue: Jira fields then custom values', () => {
   expect(columnHeaders([notes])).toEqual(['Key', 'Summary', 'Status', 'Assignee', 'Type', 'Priority', 'Notes'])
-  expect(rowsToData([issue('1', { 'custom:n': 'hi' })], [notes]))
-    .toEqual([['MSD-1', 'Issue 1', 'To Do', '', 'Task', 'Medium', 'hi']])
+  expect(rowsToData([issue('1', { 'custom:n': 'hi' })], [notes])).toEqual([
+    ['Key', 'Summary', 'Status', 'Assignee', 'Type', 'Priority', 'Notes'],
+    ['MSD-1', 'Issue 1', 'To Do', '', 'Task', 'Medium', 'hi'],
+  ])
 })
 
-test('only user edits to custom columns become row inputs, keyed by issue not position', () => {
+test('only user edits to custom cells become row inputs, keyed by issue not position', () => {
   const rows = [issue('7'), issue('9')]
-  const changes: CellChange[] = [[1, 6, '', 'note'], [0, 1, 'Issue 7', 'edited'], [0, 6, 'old', '']]
+  const changes: CellChange[] = [[2, 6, '', 'note'], [1, 1, 'Issue 7', 'edited'], [1, 6, 'old', ''], [0, 6, 'Notes', 'x']]
   expect(changesToRowInputs(changes, 'edit', rows, [notes])).toEqual([
     { rowKey: 'issue:9', columnKey: 'custom:n', value: 'note' },
     { rowKey: 'issue:7', columnKey: 'custom:n', value: null },
   ])
   expect(changesToRowInputs(changes, 'loadData', rows, [notes])).toEqual([])
+})
+
+test('formula refs save by issue and column, so they follow the cell when Jira reorders rows', () => {
+  const saved = typed('=C3&"!"&G2')
+  expect(saved).toBe('={{jira:status@issue:7}}&"!"&{{custom:n@issue:1}}')
+  // a new issue lands on top: issue 7 is now row 4, issue 1 row 3
+  const data = rowsToData([issue('new'), issue('1'), issue('7', { 'custom:e': saved })], [notes, extra])
+  expect(data[3][7]).toBe('=C4&"!"&G3')
+})
+
+test('ranges, $ markers and the name row keep their place', () => {
+  const saved = typed('=SUM($G$2:G3)&H1')
+  expect(rowsToData([issue('1'), issue('7', { 'custom:e': saved })], [notes, extra])[2][7]).toBe('=SUM($G$2:G3)&H1')
+})
+
+test('a ref to a deleted column or an issue that left the filter is #REF!, like a normal sheet', () => {
+  const saved = typed('=G2+SUM(G2:G3)')
+  expect(rowsToData([issue('7', { 'custom:e': saved })], [notes, extra])[1][7]).toBe('=#REF!+SUM(#REF!)')
+  expect(rowsToData([issue('1'), issue('7', { 'custom:e': saved })], [extra])[2][6]).toBe('=#REF!+SUM(#REF!)')
+})
+
+test('a column inserted before a ref moves it right', () => {
+  const saved = typed('=G3')
+  const inserted = { id: 'custom:x', name: 'New' }
+  expect(rowsToData([issue('1'), issue('7', { 'custom:e': saved })], [inserted, notes, extra])[2][8]).toBe('=H3')
+})
+
+test('quoted text, plain values and refs outside the table are left as typed', () => {
+  expect(typed('="G2"&Z500&LOG10(100)')).toBe('="G2"&Z500&LOG10(100)')
+  expect(typed('G2 is a note')).toBe('G2 is a note')
 })
 
 test('custom values count only when something is filled in', () => {

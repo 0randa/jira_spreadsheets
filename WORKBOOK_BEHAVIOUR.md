@@ -483,9 +483,10 @@
   - Status: ✅ Implemented locally; hosted verification pending.
   - How:
     - The From Jira card creates the sheet and opens it on every visible project issue.
-    - Columns are Key, Summary, Status, Assignee, Type and Priority (read-only), then the custom columns (editable text).
+    - Columns are lettered A, B, C… like a normal sheet. Row 1 is a locked row naming them: Key, Summary, Status, Assignee, Type and Priority (read-only), then the custom columns. Issues start on row 2.
+    - Custom cells take text or formulas. A formula's references follow their cell, as in Excel/Sheets: when Jira reorders rows or a column is inserted, the letters and rows update; a reference to a deleted column or an issue that left the filter becomes `#REF!`.
     - Custom values save per issue row key. Refresh Jira data and live events from other viewers reload the rows; a reload never replaces a value being typed or not yet saved.
-    - Formatting, undo history across reloads, formulas and the cell-level Jira Query aren't available on these sheets. Export adds a header row.
+    - Formatting, undo history across reloads and the cell-level Jira Query aren't available on these sheets. Export includes the name row.
   - Justification:
     - Row keys, not positions, keep a value on its issue when rows are added, removed or reordered.
 

@@ -13,7 +13,6 @@ import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
 import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
 import { JiraTableToolbar } from '@/features/jira-table/JiraTableToolbar'
-import { columnHeaders } from '@/features/jira-table/table'
 import { useTable } from '@/features/jira-table/tableState'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
@@ -127,9 +126,8 @@ export function WorkbookShell() {
     grid.commitEdit()
     const name = activeSheet?.name ?? 'worksheet'
     try {
-      const rows = tableSnapshot ? [columnHeaders(tableSnapshot.customColumns), ...grid.getData()] : grid.getData()
-      if (format === 'csv') downloadCsv(rows, name)
-      else await downloadPdf(rows, name, cellFormatting)
+      if (format === 'csv') downloadCsv(grid.getData(), name)
+      else await downloadPdf(grid.getData(), name, cellFormatting)
       setExportError('')
     } catch (error) {
       setExportError(`Couldn't export ${format.toUpperCase()}: ${error instanceof Error ? error.message : String(error)}`)

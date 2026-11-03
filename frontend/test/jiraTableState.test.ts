@@ -74,7 +74,7 @@ test('a filter change waits for saves, then reloads the new rows', async () => {
   save.resolve({ saved: 1 })
   await done
   expect(setFromJiraFilter).toHaveBeenCalledWith({ sheetId: 's1', jql: 'status = Done', editorMode: 'raw', confirmed: true })
-  expect(table.getSnapshot()).toMatchObject({ jql: 'status = Done', busy: '', data: [['MSD-5', 'Issue 5', 'To Do', '', 'Task', 'Medium', '']] })
+  expect(table.getSnapshot()).toMatchObject({ jql: 'status = Done', busy: '', data: [['Key', 'Summary', 'Status', 'Assignee', 'Type', 'Priority', 'Notes'], ['MSD-5', 'Issue 5', 'To Do', '', 'Task', 'Medium', '']] })
 })
 
 test('a rejected filter keeps the current rows and reports Jira\'s message', async () => {
@@ -99,9 +99,9 @@ test('columns: add rebuilds the data, delete drops that column\'s values', async
   vi.mocked(deleteCustomColumn).mockResolvedValue({ customColumns: [{ id: 'custom:e', name: 'Estimate' }] })
   const table = createTableState('s1', response([issue('1', { 'custom:n': 'hi' })]))
   await table.addColumn('Estimate')
-  expect(table.getSnapshot().data[0].slice(6)).toEqual(['hi', ''])
+  expect(table.getSnapshot().data[1].slice(6)).toEqual(['hi', ''])
   await table.deleteColumn('custom:n')
-  expect(table.getSnapshot().data[0].slice(6)).toEqual([''])
+  expect(table.getSnapshot().data[1].slice(6)).toEqual([''])
   expect(table.getSnapshot().rows[0].inputs).toEqual({})
 })
 
