@@ -37,4 +37,6 @@ export type SpreadsheetGridHandle = {
   undo: () => void
   redo: () => void
   writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
+  copy: () => void
+  paste: () => Promise<void>
 }

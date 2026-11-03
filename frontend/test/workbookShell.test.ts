@@ -93,7 +93,14 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       record: () => {},
     }), [cells])
     useImperativeHandle(ref, () => ({
-      isReady: () => true, commitEdit: () => {}, getData: () => [], undo: () => {}, redo: () => {}, writeCell: grid.write,
+      isReady: () => true,
+      commitEdit: () => {},
+      getData: () => [],
+      undo: () => {},
+      redo: () => {},
+      writeCell: grid.write,
+      copy: () => {},
+      paste: async () => {},
     }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),

@@ -199,15 +199,29 @@ export function WorkbookShell() {
       <div className={styles.workbook}>
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
-          <SpreadsheetToolbar selectedCell={selectedCellRef} onToggleFormatting={toggleFormatting}
-            onUndo={() => gridRef.current?.undo()} onRedo={() => gridRef.current?.redo()} selectedFont={(position: CellPosition | null) => findSelectedFont(position)} 
-            selectedSize={(position: CellPosition | null) => findSelectedSize(position)} canFormat={!table} queryControl={
-            table && tableSnapshot
-              ? <SheetFilterControl key={session?.id} table={table} snapshot={tableSnapshot} />
-              : <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
-                onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
-                isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
-          } />
+          <SpreadsheetToolbar
+            selectedCell={selectedCellRef}
+            onToggleFormatting={toggleFormatting}
+            onCopy={() => gridRef.current?.copy()}
+            onPaste={() => void gridRef.current?.paste()}
+            onUndo={() => gridRef.current?.undo()}
+            onRedo={() => gridRef.current?.redo()}
+            selectedFont={findSelectedFont}
+            selectedSize={findSelectedSize}
+            canFormat={!table}
+            queryControl={
+              table && tableSnapshot
+                ? <SheetFilterControl key={session?.id} table={table} snapshot={tableSnapshot} />
+                : <CellQueryDialog
+                    key={session?.id ?? 'empty'}
+                    value={query.filter}
+                    onChange={query.handleFilterChange}
+                    onRunJql={query.handleRunJql}
+                    isApplying={query.filterResult?.state === 'loading'}
+                    onApply={query.handleApplyFilter}
+                  />
+            }
+          />
         </div>
         <div id="worksheet-content" className={styles.content}>
           <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}

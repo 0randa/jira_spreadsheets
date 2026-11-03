@@ -19,6 +19,7 @@ export type SheetLoad =
   | { state: 'loading' }
   | { state: 'error'; message: string }
   | { state: 'ready'; grid: string[][]; cells: Cell[]; sheet: SheetSummary }
+  
 export type WorksheetSession = {
   id: string
   load: SheetLoad

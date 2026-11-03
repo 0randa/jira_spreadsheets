@@ -28,11 +28,13 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
+    "@atlaskit/css-reset": "^8.4.6",
     "@atlaskit/icon": "^38.0.2",
     "@forge/api": "^8.2.0",
     "@forge/events": "^3.0.9",
     "@forge/realtime": "^1.0.3",
     "@forge/resolver": "2.0.0",
-    "@forge/sql": "^4.0.8"
+    "@forge/sql": "^4.0.8",
+    "hyperformula": "^3.5.0"
   }
 }

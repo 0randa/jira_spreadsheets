@@ -99,6 +99,12 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         if (!instance) throw new Error('Table is not ready.')
         instance.setDataAtCell(rowIdx, colIdx, value, source)
       },
+      // plain text only; Handsontable skips the read-only Jira columns on paste
+      copy: () => hot()?.getPlugin('copyPaste').copy(),
+      paste: async () => {
+        const text = await navigator.clipboard.readText().catch(() => '')
+        if (text) hot()?.getPlugin('copyPaste').paste(text)
+      },
     }), [])
 
     return (
