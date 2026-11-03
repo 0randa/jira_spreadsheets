@@ -34,6 +34,7 @@
     "@forge/events": "^3.0.9",
     "@forge/realtime": "^1.0.3",
     "@forge/resolver": "2.0.0",
-    "@forge/sql": "^4.0.8"
+    "@forge/sql": "^4.0.8",
+    "hyperformula": "^3.5.0"
   }
 }
