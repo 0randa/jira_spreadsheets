@@ -60,3 +60,18 @@ test('re-selecting the same unchanged cell keeps unsaved edits and does not noti
   expect(listener).not.toHaveBeenCalled()
   expect(controller.getSnapshot().filter).toEqual(filter)
 })
+
+test('selecting a cell loads its JQL, or an empty string for non-JQL cells', async () => {
+  const { controller } = setup()
+  controller.selectCell({ rowIdx: 0, colIdx: 2 })
+  expect(controller.getSnapshot().jql).toBe('status IN ("Done")')
+  controller.selectCell({ rowIdx: 0, colIdx: 1 })
+  expect(controller.getSnapshot().jql).toBe('')
+  controller.selectCell({ rowIdx: 0, colIdx: 0 })
+  controller.changeJql('project = X ORDER BY key')
+  await controller.run({ rowIdx: 0, colIdx: 0 }, 'project = X ORDER BY key', 'count')
+  controller.selectCell({ rowIdx: 0, colIdx: 1 })
+  controller.selectCell({ rowIdx: 0, colIdx: 0 })
+  expect(controller.getSnapshot().jql).toBe('project = X ORDER BY key')
+  expect(countActiveFields(controller.getSnapshot().filter)).toBe(0)
+})

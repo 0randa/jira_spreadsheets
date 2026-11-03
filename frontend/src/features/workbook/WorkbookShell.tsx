@@ -193,7 +193,7 @@ export function WorkbookShell() {
             onUndo={() => gridRef.current?.undo()} onRedo={() => gridRef.current?.redo()} selectedFont={(position: CellPosition | null) => findSelectedFont(position)} 
             selectedSize={(position: CellPosition | null) => findSelectedSize(position)} queryControl={
             <CellQueryDialog key={session?.id ?? 'empty'} value={query.filter}
-              onChange={query.handleFilterChange} onRunJql={query.handleRunJql}
+              onChange={query.handleFilterChange} jql={query.jql} onJqlChange={query.handleJqlChange} onRunJql={query.handleRunJql}
               isApplying={query.filterResult?.state === 'loading'} onApply={query.handleApplyFilter} />
           } />
         </div>

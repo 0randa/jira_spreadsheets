@@ -18,14 +18,17 @@ import FilterButton from '@atlaskit/button/filter-button';
 import { FilterIconExp } from '../workbook/icons'
 
 type Props = FilterProps & RunJqlProps & {
+  jql: string
+  onJqlChange: (jql: string) => void
   isApplying: boolean
   onApply: () => void
 }
 
-/** The existing Filter button and popup; submission is supplied by the sheet controller. */
 export const CellQueryDialog = ({
   value,
   onChange,
+  jql,
+  onJqlChange,
   onRunJql,
   isApplying,
   onApply,
@@ -34,7 +37,6 @@ export const CellQueryDialog = ({
   const [tab, setTab] = useState<QueryTab>('basic')
   const [triedSave, setTriedSave] = useState(false)
   const metricError = triedSave && !value.metric ? METRIC_REQUIRED : undefined
-  const [jql, setJql] = useState('')
   const [jqlError, setJqlError] = useState<string | null>(null)
   const [isRunningJql, setIsRunningJql] = useState(false)
   const isSaving = tab === 'basic' ? isApplying : isRunningJql
@@ -66,7 +68,7 @@ export const CellQueryDialog = ({
   const changeFilter = (next: typeof value) => {
     const nextJql = buildFilterJql(next)
     if (nextJql !== buildFilterJql(value)) {
-      setJql(nextJql)
+      onJqlChange(nextJql)
       setJqlError(null)
     }
     onChange(next)
@@ -106,7 +108,7 @@ export const CellQueryDialog = ({
         trailingMetric={count}
         isSelected={isOpen}
         onClick={() => {
-          if (!isOpen) setTab('basic')
+          if (!isOpen) { setTab('basic'); setJqlError(null) }
           setTriedSave(false)
           setIsOpen(!isOpen)
         }}
@@ -119,7 +121,7 @@ export const CellQueryDialog = ({
           <QueryBuilder value={value} onChange={changeFilter} tab={tab} onTabChange={setTab}
             metricError={metricError} jql={jql} error={jqlError} isRunning={isRunningJql}
             onJqlChange={(next) => {
-              setJql(next)
+              onJqlChange(next)
               setJqlError(null)
             }} />
           <div className={styles.filterFooter}>

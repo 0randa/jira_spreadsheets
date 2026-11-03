@@ -15,7 +15,7 @@ type FilterResult =
   | { state: 'success'; result: RunQueryResponse }
   | { state: 'error'; message: string }
   | null
-const emptyQuery = { filter: EMPTY_FILTER, filterResult: null as FilterResult, rawError: null as string | null }
+const emptyQuery = { filter: EMPTY_FILTER, jql: '', filterResult: null as FilterResult, rawError: null as string | null }
 const noSubscription = () => () => {}
 
 // Requests belong to a cell session, not the currently mounted grid or tab.
@@ -43,7 +43,9 @@ export function createQueryController(cells: CellState) {
       if (basicTicket) cells.cancelQuery(basicTicket)
       update({ ...state, filter: next, filterResult: null })
     },
-    // Loads the selected cell's filters, or a blank filter when it has no JQL.
+    changeJql(jql: string) {
+      update({ ...state, jql })
+    },
     selectCell(position: CellPosition) {
       const input = cells.snapshot(position)?.input
       const key = cellKey(position.rowIdx, position.colIdx)
@@ -56,7 +58,7 @@ export function createQueryController(cells: CellState) {
           ? { ...saved.filter, metric: input.value.metric }
           : parseFilterJql(input.value.jql, input.value.metric) ?? { ...EMPTY_FILTER, metric: input.value.metric }
       }
-      update({ ...state, filter })
+      update({ ...state, filter, jql: input?.kind === 'jql' ? input.value.jql : '' })
     },
     async run(position: CellPosition, raw?: string, rawMetric?: Metric) {
       const basic = raw === undefined
@@ -126,6 +128,7 @@ export const useCellQuery = (
   return {
     ...state,
     handleFilterChange: (next: FilterState) => controller?.changeFilter(next),
+    handleJqlChange: (jql: string) => controller?.changeJql(jql),
     handleCellSelect: (position: CellPosition) => controller?.selectCell(position),
     handleApplyFilter: async () => {
       const selected = selectedCellRef.current // gets the current cell position in form CellPosition: { rowIdx: number; colIdx: number } 
