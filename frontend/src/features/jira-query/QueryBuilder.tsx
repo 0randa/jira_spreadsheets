@@ -81,6 +81,16 @@ export const QueryBuilder = ({
                 error={metricError}
               />
             </div>
+            <button
+              type="button"
+              className={styles.filterClear}
+              onClick={() => {
+                onJqlChange('')
+                onChange({ ...value, selected: {} })
+              }}
+            >
+              Clear all
+            </button>
           </div>
         )}
       </div>
