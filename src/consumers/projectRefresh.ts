@@ -9,6 +9,7 @@ import {
   searchCapacityIssuesAsApp,
   searchFromJiraIssuesAsApp,
 } from "../clients/jira";
+import { notifySheet } from "../clients/realtime";
 import * as cells from "../repositories/cells";
 import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
@@ -47,6 +48,7 @@ export const handler = async (event: AsyncEvent): Promise<void> => {
         },
         searchIssues: searchFromJiraIssuesAsApp,
       },
+      (id) => notifySheet(projectId, id, "jira_changed"),
     );
   } catch (err) {
     // ids and the message only, never jira issue data

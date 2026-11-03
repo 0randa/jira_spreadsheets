@@ -1,7 +1,11 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { AsyncEvent } from "@forge/events";
 
-const { refreshProject } = vi.hoisted(() => ({ refreshProject: vi.fn() }));
+const { refreshProject, notifySheet } = vi.hoisted(() => ({
+  refreshProject: vi.fn(),
+  notifySheet: vi.fn(),
+}));
+vi.mock("../../src/clients/realtime", () => ({ notifySheet }));
 vi.mock("../../src/services/refresh", () => ({ refreshProject }));
 vi.mock("../../src/repositories/migrations", () => ({
   ensureMigrated: async () => {},
@@ -31,6 +35,14 @@ test("refreshes the queued project with the app's jira calls", async () => {
   expect(jira).toEqual({ as: "app" });
   expect(capacity.searchIssues).toBe("capacity-as-app");
   expect(fromJira.searchIssues).toBe("from-jira-as-app");
+});
+
+test("changed sheets are announced on the queued project's channel", async () => {
+  await handler(event({ projectId: "10000" }));
+
+  const notify = refreshProject.mock.calls[0][5];
+  await notify("s1");
+  expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "jira_changed");
 });
 
 test("a failed refresh throws so the queue retries", async () => {

@@ -85,11 +85,15 @@ test('refreshSheet resolver throws when there is no project in context', async (
     await expect(refreshSheet({ payload: {}, context: {} } as unknown as Request)).rejects.toThrow(/No Jira project in context/);
 });
 
+type JiraSync = { startedAt: Date; changed: boolean; complete: boolean };
+
 // a sheet whose saved rows are the ones given, recording saved results
+// and sheet times. every changed save counts as written
 const repoWith = (
     rows: Partial<CellRow>[], type: SheetType = 'blank',
-): SheetRepo & { saves: ResultSave[] } => ({
+): SheetRepo & { saves: ResultSave[]; syncs: JiraSync[] } => ({
     saves: [],
+    syncs: [],
     findSheet: async (sheetId) => (sheetId === 's1'
         ? { id: 's1', projectId: '10000', name: 'Sheet 1', type, order: 0 }
         : null),
@@ -112,7 +116,15 @@ const repoWith = (
     formatCells: async () => {},
     deleteLines: async () => {},
     saveColumnWidths: async () => {},
-    async saveResults(_sheetId, saves) { this.saves.push(...saves); },
+    async saveResults(_sheetId, saves) {
+        this.saves.push(...saves);
+        return saves.filter((save) => save.changed).length;
+    },
+    async markJiraSync(_sheetId, startedAt, changed, complete) {
+        this.syncs.push({ startedAt, changed, complete });
+    },
+    readLastSeen: async () => null,
+    markSeen: async () => {},
 });
 
 const jqlRow = (
@@ -312,7 +324,8 @@ const projectRepo = () => {
         },
         findSheet: async (id) => (id === 's1' ? repo.findSheet(id) : [blank, imported].find((s) => s.id === id) ?? null),
         listCells: async (id) => repoWith([jqlRow(0, 0, `id = ${id}`)]).listCells(id),
-        saveResults: async (id) => { saved.push(id); },
+        saveResults: async (id) => { saved.push(id); return 0; },
+        markJiraSync: async () => {},
     };
     return { project, listed, saved };
 };
@@ -398,6 +411,23 @@ test('refresh saves the ok results with the query text they ran', async () => {
     }]);
 });
 
+test('refresh saves with the time it started, from before asking jira', async () => {
+    let askedAt = 0;
+    let savedStart: Date | undefined;
+    const repo = repoWith([jqlRow(0, 0, 'status = Done')]);
+    repo.saveResults = async (_sheetId, _saves, startedAt) => { savedStart = startedAt; return 1; };
+
+    const before = Date.now();
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => {
+        askedAt = Date.now();
+        return 7;
+    }));
+
+    assert.ok(savedStart instanceof Date);
+    assert.ok(savedStart.getTime() >= before);
+    assert.ok(savedStart.getTime() <= askedAt);
+});
+
 test('a result only counts as changed when the number is new', async () => {
     const repo = repoWith([
         { ...jqlRow(0, 0, 'status = Done'), cachedResult: '7' },
@@ -432,8 +462,121 @@ test('a failed save fails the refresh', async () => {
 test('a sheet with no jql cells saves nothing', async () => {
     const repo = repoWith([{ rowIdx: 0, colIdx: 0, kind: 'manual', value: '42' }]);
     let called = false;
-    repo.saveResults = async () => { called = true; };
+    repo.saveResults = async () => { called = true; return 0; };
 
     await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 1));
     assert.equal(called, false);
+    // nothing was checked, so the sheet's times stay too
+    expect(repo.syncs).toEqual([]);
+});
+
+test('a changed result moves the sheet\'s jira change time', async () => {
+    const repo = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' }]);
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 7));
+
+    expect(repo.syncs).toHaveLength(1);
+    expect(repo.syncs[0]).toMatchObject({ changed: true, complete: true });
+});
+
+test('an unchanged refresh only moves the last checked time', async () => {
+    const repo = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '7' }]);
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 7));
+
+    expect(repo.syncs).toEqual([
+        { startedAt: expect.any(Date), changed: false, complete: true },
+    ]);
+});
+
+test('a failed cell keeps the last checked time but still records a change', async () => {
+    const repo = repoWith([
+        { ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' },
+        jqlRow(1, 0, 'bad jql'),
+    ]);
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async (jql) => {
+        if (jql.includes('bad')) throw new Error('Bad JQL');
+        return 7;
+    }));
+
+    expect(repo.syncs[0]).toMatchObject({ changed: true, complete: false });
+});
+
+test('a run whose changed saves all lost to a newer run records no change', async () => {
+    const repo = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' }]);
+    // the time guard skipped every write
+    repo.saveResults = async () => 0;
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 7));
+
+    expect(repo.syncs[0]).toMatchObject({ changed: false, complete: true });
+});
+
+test('the sheet times use the run\'s start, the same one the cells got', async () => {
+    let cellStart: Date | undefined;
+    const repo = repoWith([jqlRow(0, 0, 'status = Done')]);
+    const save = repo.saveResults.bind(repo);
+    repo.saveResults = async (sheetId, saves, startedAt) => {
+        cellStart = startedAt;
+        return save(sheetId, saves, startedAt);
+    };
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 7));
+
+    expect(repo.syncs[0].startedAt).toBe(cellStart);
+});
+
+const notifier = () => {
+    const sheets: string[] = [];
+    return { sheets, notify: async (sheetId: string) => { sheets.push(sheetId); } };
+};
+
+test('a changed result tells open viewers once, after the sheet times', async () => {
+    const repo = repoWith([
+        { ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' },
+        { ...jqlRow(1, 0, 'status = Done'), cachedResult: '5' },
+    ]);
+    const { sheets, notify } = notifier();
+    let syncsAtNotify = -1;
+
+    await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 7),
+        undefined, undefined, undefined, async (id) => {
+            syncsAtNotify = repo.syncs.length;
+            await notify(id);
+        });
+
+    expect(sheets).toEqual(['s1']);
+    expect(syncsAtNotify).toBe(1);
+});
+
+test('no notify when nothing changed, a newer run won, or saving failed', async () => {
+    const { sheets, notify } = notifier();
+
+    const unchanged = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '7' }]);
+    await refreshProjectSheet('10000', 's1', unchanged, fakeJira(async () => 7),
+        undefined, undefined, undefined, notify);
+
+    const stale = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' }]);
+    stale.saveResults = async () => 0;
+    await refreshProjectSheet('10000', 's1', stale, fakeJira(async () => 7),
+        undefined, undefined, undefined, notify);
+
+    const broken = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' }]);
+    broken.saveResults = async () => { throw new Error('Database down'); };
+    await expect(refreshProjectSheet('10000', 's1', broken, fakeJira(async () => 7),
+        undefined, undefined, undefined, notify)).rejects.toThrow('Database down');
+
+    expect(sheets).toEqual([]);
+});
+
+test('refreshProject passes notify on to each sheet', async () => {
+    const { project } = projectRepo();
+    project.saveResults = async () => 1;
+    const { sheets, notify } = notifier();
+
+    await refreshProject('10000', project, fakeJira(async () => 1),
+        { repo: project, searchIssues: async () => [] }, undefined, notify);
+
+    expect(sheets).toEqual(['s2', 's3']);
 });

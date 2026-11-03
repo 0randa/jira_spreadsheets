@@ -7,10 +7,12 @@ import type {
   DeleteRowsResponse,
   GetSheetResponse,
   ListSheetsResponse,
+  MarkSheetSeenResponse,
   SaveCellsResponse,
   SaveSheetLayoutResponse,
 } from "../../shared/api";
 import { searchCapacityIssues, searchFromJiraIssues } from "../clients/jira";
+import { notifySheet } from "../clients/realtime";
 import * as cells from "../repositories/cells";
 import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
@@ -27,6 +29,7 @@ import {
   deleteSheetRows,
   listProjectSheets,
   loadSheet,
+  markProjectSheetSeen,
   saveSheetCells,
   saveSheetLayout as saveProjectSheetLayout,
   type SheetRepo,
@@ -41,13 +44,36 @@ const repo: SheetRepo = { ...sheets, ...cells };
  * frontend calls: invoke("getSheet", { sheetId })
  *
  * @param req the request forge passes in
- * @returns { sheet: { id, name, type, order }, cells }
+ * @returns { sheet, cells, lastSyncedAt, jiraChangedAt, lastSeenAt }
  * @throws if sheetId is missing or the sheet isn't in this project
  */
 export const getSheet = async (req: Request): Promise<GetSheetResponse> => {
-  const { projectId } = getProjectContext(req);
+  const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  return loadSheet(projectId, repo, readSheetId(req.payload), jiraRows);
+  return loadSheet(
+    projectId,
+    repo,
+    readSheetId(req.payload),
+    jiraRows,
+    accountId,
+  );
+};
+
+/**
+ * Records that the user has seen the sheet.
+ * frontend calls: invoke("markSheetSeen", { sheetId }), after it's shown
+ *
+ * @param req the request forge passes in
+ * @returns { ok: true }
+ * @throws if sheetId is missing or the sheet isn't in this project
+ */
+export const markSheetSeen = async (
+  req: Request,
+): Promise<MarkSheetSeenResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { projectId, accountId } = getProjectContext(req);
+  await ensureMigrated();
+  return markProjectSheetSeen(projectId, accountId, sheetId, repo);
 };
 
 /**
@@ -137,13 +163,18 @@ export const saveCells = async (
 
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  return saveSheetCells(
+  const response = await saveSheetCells(
     projectId,
     accountId,
     payload.sheetId,
     payload.cells,
     repo,
   );
+  // only tell other viewers if something actually saved
+  if (response.results.some((result) => result.ok)) {
+    await notifySheet(projectId, payload.sheetId, "cell_changed");
+  }
+  return response;
 };
 
 /**
@@ -162,13 +193,15 @@ export const deleteColumns = async (
   const { startCol, count } = req.payload as Record<string, unknown>;
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  return deleteSheetColumns(
+  const response = await deleteSheetColumns(
     projectId,
     accountId,
     sheetId,
     { startCol, count },
     repo,
   );
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
 };
 
 /**
@@ -210,13 +243,15 @@ export const deleteRows = async (
   const { startRow, count } = req.payload as Record<string, unknown>;
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  return deleteSheetRows(
+  const response = await deleteSheetRows(
     projectId,
     accountId,
     sheetId,
     { startRow, count },
     repo,
   );
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
 };
 
 export const renameSheet = async (req: Request): Promise<RenameSheetResponse> => {

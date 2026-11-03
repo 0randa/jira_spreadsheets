@@ -1,4 +1,4 @@
-import { sql } from "@forge/sql";
+import { sql, type UpdateQueryResponse } from "@forge/sql";
 import type { CellFormat } from "../../shared/api";
 import type {
   CellPosition,
@@ -31,6 +31,10 @@ type CellDbRow = Omit<
 // forge sql can hand back dates as strings or Date objects
 const toTimestamp = (value: string | Date) =>
   value instanceof Date ? value.toISOString() : String(value);
+
+// "2026-11-02T10:00:09.123Z" -> "2026-11-02 10:00:09.123", utc
+export const toSqlTime = (date: Date) =>
+  date.toISOString().slice(0, 23).replace("T", " ");
 
 // a saved jql result is stale once a cell is cleared
 const CLEAR_RESULT =
@@ -238,36 +242,50 @@ export const deleteLines = async (
 /**
  * Saves refreshed jql results, one cell at a time.
  * a cell whose query changed since the refresh started is skipped,
- * and updated_at stays put since a refresh isn't an edit
+ * and so is one already saved by a run that started later.
+ * jql_last_synced_at becomes this run's start, i.e. how old the answer is.
+ * updated_at stays put since a refresh isn't an edit
  *
  * @param sheetId the sheet's uuid
  * @param saves the ok results, each with the query text it ran
+ * @param startedAt when this refresh started, before asking jira
+ * @returns how many changed results actually got saved
  */
 export const saveResults = async (
   sheetId: string,
   saves: ResultSave[],
-): Promise<void> => {
+  startedAt: Date,
+): Promise<number> => {
+  const started = toSqlTime(startedAt);
+  let changed = 0;
+
   for (const save of saves) {
-    await sql
-      .prepare(
+    const { rows } = await sql
+      .prepare<UpdateQueryResponse>(
         `UPDATE cells
          SET cached_result = ?,
-             jql_last_synced_at = CURRENT_TIMESTAMP(3),
+             jql_last_synced_at = ?,
              jql_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jql_changed_at),
              updated_at = updated_at
          WHERE sheet_id = ? AND row_idx = ? AND col_idx = ?
-           AND kind = 'jql' AND value = ?`,
+           AND kind = 'jql' AND value = ?
+           AND (jql_last_synced_at IS NULL OR jql_last_synced_at < ?)`,
       )
       .bindParams(
         String(save.result),
+        started,
         save.changed ? 1 : 0,
         sheetId,
         save.rowIdx,
         save.colIdx,
         save.value,
+        started,
       )
       .execute();
+    // a skipped write (query changed, or a newer run won) isn't a change
+    if (save.changed && rows.affectedRows > 0) changed++;
   }
+  return changed;
 };
 
 /**

@@ -32,9 +32,21 @@ type Props = {
   selectedFont: (position: CellPosition | null) => string | null | undefined
   selectedSize: (position: CellPosition | null) => number | null | undefined
   queryControl: ReactNode
+  onCopy: () => void
+  onPaste: () => void
 }
 
-export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, onRedo, selectedFont, selectedSize, queryControl }: Props) {
+export function SpreadsheetToolbar({
+  selectedCell,
+  onToggleFormatting,
+  onUndo,
+  onRedo,
+  selectedFont,
+  selectedSize,
+  queryControl,
+  onCopy,
+  onPaste,
+}: Props) {
   const [sumOpen, setSumOpen] = useState(false)
 
   const toggleFormatting = (formatting: keyof CellFormatting, font: string | null, fontSize: number | null) => {
@@ -62,74 +74,102 @@ export function SpreadsheetToolbar({ selectedCell, onToggleFormatting, onUndo, o
 
   return (
     <div className={styles.navbar}>
-      {/* undo button */}
-      <IconButton appearance="subtle" icon={UndoIconExp} label="Undo action" onClick={onUndo}/>
+      {/* Undo and redo */}
+      <IconButton
+        appearance="subtle"
+        icon={UndoIconExp}
+        label="Undo action"
+        onClick={onUndo}
+      />
+      <IconButton
+        appearance="subtle"
+        icon={RedoIconExp}
+        label="Redo action"
+        onClick={onRedo}
+      />
 
-      {/* redo button */}
-      <IconButton appearance="subtle" icon={RedoIconExp} label="Redo action" onClick={onRedo}/>
+      {/* Copy and paste */}
+      <IconButton
+        appearance="subtle"
+        icon={CopyIconExp}
+        label="Copy"
+        onClick={onCopy}
+      />
+      <IconButton
+        appearance="subtle"
+        icon={PasteIcon}
+        label="Paste"
+        onClick={onPaste}
+      />
 
-      {/* font family dropdown */}
-      <DropdownMenu trigger={selectedFont(selectedCell.current) ?? 'Arial'} shouldFitContainer>
-        <DropdownItemGroup >
-          <DropdownItem onClick={() => setFont("Arial")}>Arial</DropdownItem>
-          <DropdownItem onClick={() => setFont("Georgia")}>Georgia</DropdownItem>
+      {/* Font family dropdown */}
+      <DropdownMenu
+        trigger={selectedFont(selectedCell.current) ?? 'Arial'}
+        shouldFitContainer
+      >
+        <DropdownItemGroup>
+          <DropdownItem onClick={() => setFont('Arial')}>Arial</DropdownItem>
+          <DropdownItem onClick={() => setFont('Georgia')}>Georgia</DropdownItem>
         </DropdownItemGroup>
       </DropdownMenu>
 
-      {/* font size dropdown */}
+      {/* Font size dropdown */}
       <Select
         aria-label="Font size"
         options={textSizes}
-        // defaultValue={selectedSize(selectedCell.current) ?? textSizes[3]}
         value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
         spacing="compact"
-        isSearchable={true}
+        isSearchable
         menuPortalTarget={document.body}
-        // styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
-        onChange={(option) => {
-          // if (typeof option === 'number') setFontSize(option)
+        onChange={option => {
           if (option) setFontSize(option.value)
         }}
       />
 
-      {/* copy and paste buttons */}
-      <IconButton appearance="subtle" icon={CopyIconExp} label="Copy" />
-      <IconButton appearance="subtle" icon={PasteIcon} label="Paste" />
+      {/* Bold, italics and strikethrough */}
+      <IconButton
+        appearance="subtle"
+        icon={BoldIcon}
+        label="Bold"
+        onClick={() => toggleFormatting('isBold', null, null)}
+      />
+      <IconButton
+        appearance="subtle"
+        icon={ItalicsIcon}
+        label="Italics"
+        onClick={() => toggleFormatting('isItalic', null, null)}
+      />
+      <IconButton
+        appearance="subtle"
+        icon={StrikethroughIcon}
+        label="Strikethrough"
+        onClick={() => toggleFormatting('isStrikethrough', null, null)}
+      />
 
-      {/* bold, italics, and strikethrough buttons */}
-      <IconButton appearance="subtle" icon={BoldIcon} label="Bold" onClick={() => toggleFormatting('isBold', null, null)} />
-      <IconButton appearance="subtle" icon={ItalicsIcon} label="Italics" onClick={() => toggleFormatting('isItalic', null, null)} />
-      <IconButton appearance="subtle" icon={StrikethroughIcon} label="Strikethrough" onClick={() => toggleFormatting('isStrikethrough', null, null)} />
-
-      {/* font colour button */}
+      {/* Font colour */}
       <div className={styles.buttonStyle}>
         <Button appearance="subtle" aria-label="Font colour">
           <img src={fontColour} alt="" width={15} height={15} />
         </Button>
       </div>
 
-      {/* <div className="spreadsheet-toolbar" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-        <label htmlFor="font-color-picker" style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
-          <input
-            id="font-color-picker"
-            type="color"
-            value={"#000000"}
-            onChange={handleColorChange}
-            style={{ marginLeft: '6px', border: 'none', cursor: 'pointer', background: 'none' }}
-          />
-        </label>
-      </div> */}
-
-      {/* jql button */}
+      {/* JQL control */}
       {queryControl}
 
-      {/* sum button */}
+      {/* Sum popup */}
       <Popup
         isOpen={sumOpen}
         onClose={() => setSumOpen(false)}
-        content={() => <div style={{ padding: token('space.200') }}>Content</div>}
-        trigger={(triggerProps) => (
-          <Button {...triggerProps} aria-label="Sum" isSelected={sumOpen} onClick={() => setSumOpen(!sumOpen)}>
+        content={() => (
+          <div style={{ padding: token('space.200') }}>Content</div>
+        )}
+        trigger={triggerProps => (
+          <Button
+            {...triggerProps}
+            aria-label="Sum"
+            isSelected={sumOpen}
+            onClick={() => setSumOpen(!sumOpen)}
+          >
             <img src={sum} alt="" width={10} height={15} />
           </Button>
         )}

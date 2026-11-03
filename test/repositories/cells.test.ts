@@ -128,23 +128,53 @@ test("deleting rows runs the same statements on row_idx", async () => {
   expect(query(0)).not.toContain("col_idx");
 });
 
+const startedAt = new Date("2026-11-02T10:00:09.123Z");
+const started = "2026-11-02 10:00:09.123";
+
 test("saving results updates only the cells still holding the query that ran", async () => {
   await saveResults("s1", [
     { rowIdx: 0, colIdx: 1, value: '{"jql":"a"}', result: 7, changed: true },
     { rowIdx: 2, colIdx: 3, value: '{"jql":"b"}', result: 1.5, changed: false },
-  ]);
+  ], startedAt);
 
   expect(prepare).toHaveBeenCalledTimes(2);
-  expect(query(0)).toContain("SET cached_result = ?, jql_last_synced_at = CURRENT_TIMESTAMP(3), jql_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jql_changed_at), updated_at = updated_at");
+  expect(query(0)).toContain("SET cached_result = ?, jql_last_synced_at = ?, jql_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jql_changed_at), updated_at = updated_at");
   expect(query(0)).toContain("WHERE sheet_id = ? AND row_idx = ? AND col_idx = ? AND kind = 'jql' AND value = ?");
-  expect(bindParams).toHaveBeenNthCalledWith(1, "7", 1, "s1", 0, 1, '{"jql":"a"}');
-  expect(bindParams).toHaveBeenNthCalledWith(2, "1.5", 0, "s1", 2, 3, '{"jql":"b"}');
+  expect(bindParams).toHaveBeenNthCalledWith(1, "7", started, 1, "s1", 0, 1, '{"jql":"a"}', started);
+  expect(bindParams).toHaveBeenNthCalledWith(2, "1.5", started, 0, "s1", 2, 3, '{"jql":"b"}', started);
+});
+
+test("saving results skips cells a later run already saved, but not new ones", async () => {
+  await saveResults("s1", [
+    { rowIdx: 0, colIdx: 0, value: '{"jql":"a"}', result: 3, changed: true },
+  ], startedAt);
+
+  // an older run finishing last can't beat the newer result, a NULL always saves
+  expect(query(0)).toContain("AND (jql_last_synced_at IS NULL OR jql_last_synced_at < ?)");
+  expect(bindParams.mock.calls[0].at(-1)).toBe(started);
 });
 
 test("saving no results sends nothing", async () => {
-  await saveResults("s1", []);
+  await expect(saveResults("s1", [], startedAt)).resolves.toBe(0);
 
   expect(prepare).not.toHaveBeenCalled();
+});
+
+test("saving results counts only changed results the database wrote", async () => {
+  execute
+    .mockResolvedValueOnce({ rows: { affectedRows: 1 } })
+    // skipped by a guard, the query changed or a newer run won
+    .mockResolvedValueOnce({ rows: { affectedRows: 0 } })
+    // written, but the number was the same
+    .mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+
+  const changed = await saveResults("s1", [
+    { rowIdx: 0, colIdx: 0, value: "a", result: 1, changed: true },
+    { rowIdx: 1, colIdx: 0, value: "b", result: 2, changed: true },
+    { rowIdx: 2, colIdx: 0, value: "c", result: 3, changed: false },
+  ], startedAt);
+
+  expect(changed).toBe(1);
 });
 
 test("deleting columns only moves col_idx, so a moved jql cell keeps its result", async () => {

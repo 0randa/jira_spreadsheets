@@ -1,5 +1,6 @@
 import { sql, type UpdateQueryResponse } from "@forge/sql";
 import { readStoredLayout, type SheetRow } from "../services/sheet";
+import { toSqlTime } from "./cells";
 
 const SHEET_COLUMNS = `id, project_id AS projectId, name,
   sheet_type AS type, sheet_order AS \`order\`, config_json AS configJson,
@@ -179,6 +180,81 @@ export const touchSheet = async (sheetId: string): Promise<void> => {
   await sql
     .prepare("UPDATE sheets SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")
     .bindParams(sheetId)
+    .execute();
+};
+
+/**
+ * Records a finished jql refresh on the sheet itself.
+ * jira_changed_at moves only if a saved number changed, so the
+ * "updated since your last visit" check sees cell changes too.
+ * last_synced_at moves only if every cell refreshed, and never back
+ * to an older run's start. updated_at stays put, it isn't an edit
+ *
+ * @param sheetId the sheet's uuid
+ * @param startedAt when the refresh started, before asking jira
+ * @param changed true if at least one saved result changed
+ * @param complete true if every jql cell refreshed ok
+ */
+export const markJiraSync = async (
+  sheetId: string,
+  startedAt: Date,
+  changed: boolean,
+  complete: boolean,
+): Promise<void> => {
+  const started = toSqlTime(startedAt);
+  await sql
+    .prepare(
+      `UPDATE sheets
+       SET jira_changed_at = IF(? = 1, CURRENT_TIMESTAMP(3), jira_changed_at),
+           last_synced_at = IF(
+             ? = 1 AND (last_synced_at IS NULL OR last_synced_at < ?),
+             ?, last_synced_at),
+           updated_at = updated_at
+       WHERE id = ?`,
+    )
+    .bindParams(changed ? 1 : 0, complete ? 1 : 0, started, started, sheetId)
+    .execute();
+};
+
+/**
+ * Reads when this user last saw the sheet.
+ *
+ * @param sheetId the sheet's uuid
+ * @param accountId the viewer, from forge's context
+ * @returns their last visit, or null if they've never been marked
+ */
+export const readLastSeen = async (
+  sheetId: string,
+  accountId: string,
+): Promise<string | null> => {
+  const { rows } = await sql
+    .prepare<{ lastSeenAt: string | null }>(
+      `SELECT last_seen_at AS lastSeenAt FROM sheet_user_state
+       WHERE sheet_id = ? AND account_id = ?`,
+    )
+    .bindParams(sheetId, accountId)
+    .execute();
+  return rows[0]?.lastSeenAt ?? null;
+};
+
+/**
+ * Records that this user saw the sheet just now.
+ * one upsert, so it's fine to retry
+ *
+ * @param sheetId the sheet's uuid
+ * @param accountId the viewer, from forge's context
+ */
+export const markSeen = async (
+  sheetId: string,
+  accountId: string,
+): Promise<void> => {
+  await sql
+    .prepare(
+      `INSERT INTO sheet_user_state (sheet_id, account_id, last_seen_at)
+       VALUES (?, ?, CURRENT_TIMESTAMP(3))
+       ON DUPLICATE KEY UPDATE last_seen_at = CURRENT_TIMESTAMP(3)`,
+    )
+    .bindParams(sheetId, accountId)
     .execute();
 };
 
