@@ -213,7 +213,16 @@ migrationRunner
   .enqueue("v3_015_capacity_operations", `ALTER TABLE sheets
     ADD COLUMN capacity_token VARCHAR(36) NULL,
     ADD COLUMN capacity_expires_at TIMESTAMP(3) NULL,
-    ADD COLUMN capacity_pending BOOLEAN NOT NULL DEFAULT FALSE`);
+    ADD COLUMN capacity_pending BOOLEAN NOT NULL DEFAULT FALSE`)
+
+  .enqueue(
+    "v3_016_row_inputs_strikethrough",
+    "ALTER TABLE jira_row_inputs ADD COLUMN is_strikethrough BOOLEAN NOT NULL DEFAULT FALSE",
+  )
+  .enqueue(
+    "v3_017_row_inputs_font_family",
+    "ALTER TABLE jira_row_inputs ADD COLUMN font_family VARCHAR(64) NULL",
+  );
 
 let migrated: Promise<string[]> | null = null;
 

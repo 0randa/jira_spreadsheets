@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Button from '@atlaskit/button/default/button'
 import { cellKey } from '@/features/grid/types'
 import { downloadCsv, downloadPdf } from '@/features/import-export/exportSheet'
@@ -21,6 +21,10 @@ import styles from './WorkbookShell.module.css'
 import { CapacityGrid, type CapacityGridHandle } from '@/features/capacity/capacityGrid'
 import { saveCells } from '@/api/cells'
 
+
+const noSubscribe = () => () => {}
+const noSnapshot = () => null
+
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState('')
@@ -29,6 +33,7 @@ export function WorkbookShell() {
     Record<string, Map<string, CellFormatting>>
   >({})
   const { workbook, session, sessions, ...workspace } = useWorkbook()
+  useSyncExternalStore(session?.capacity?.subscribe ?? noSubscribe, session?.capacity?.getSnapshot ?? noSnapshot)
   const sheet = useSheet(session, workbook)
   const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
   const gridRef = useRef<SpreadsheetGridHandle>(null)
@@ -64,6 +69,10 @@ export function WorkbookShell() {
   
   const toggleFormatting = (position: CellPosition, property: keyof CellFormatting, font: string | null, fontSize: number | null) => {
     if (!session) return
+    if (session.capacity) {
+      capacityRef.current?.toggleFormat(position, property, font, fontSize)
+      return
+    }
     const key = cellKey(position.rowIdx, position.colIdx)
 
     if (sheet.load.state === 'ready' && 'cells' in sheet.load) {
@@ -141,6 +150,7 @@ export function WorkbookShell() {
   }
 
   const findSelectedFont = (position: CellPosition | null) => {
+    if (session?.capacity) return capacityRef.current?.getFormat(position)?.fontFamily  
     if (sheet.load.state === 'ready') {
       const cells = sheet.load.cells;
       const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
@@ -149,6 +159,7 @@ export function WorkbookShell() {
   }
 
   const findSelectedSize = (position: CellPosition | null) => {
+    if (session?.capacity) return capacityRef.current?.getFormat(position)?.fontSize 
     if (sheet.load.state === 'ready') {
       const cells = sheet.load.cells;
       const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
@@ -200,13 +211,12 @@ export function WorkbookShell() {
         <div className={toolbarDisabled ? styles.inactiveToolbar : undefined}
           ref={element => { if (element) element.inert = toolbarDisabled }}>
           <SpreadsheetToolbar
-              isCapacity={Boolean(session?.capacity)}
               selectedCell={selectedCellRef}
               onToggleFormatting={toggleFormatting}
               onCopy={() => activeGrid()?.copy()}
               onPaste={() => void activeGrid()?.paste()}
-              onUndo={() => gridRef.current?.undo()}
-              onRedo={() => gridRef.current?.redo()}
+              onUndo={() => activeGrid()?.undo()}
+              onRedo={() => activeGrid()?.redo()}
               selectedFont={findSelectedFont}
               selectedSize={findSelectedSize}
               queryControl={
@@ -246,6 +256,10 @@ export function WorkbookShell() {
                   key={session.id}
                   ref={capacityRef}
                   capacity={session.capacity}
+                  onSelection={position => {
+                    selectedCellRef.current = position
+                    workbook.selectCell(session.id, position)
+                  }}
                 />
               )}
           </div>

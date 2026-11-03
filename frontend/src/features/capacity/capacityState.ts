@@ -1,4 +1,4 @@
-import type { CustomColumn, GetSheetResponse, RowInput, SprintCapacityRow } from '../../../../shared/api'
+import type { CustomColumn, GetSheetResponse, RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
 import { addCustomColumn, saveRowInputs } from '@/api/capacity'
 import { createRowInputQueue } from './capacityQueue'
 
@@ -9,24 +9,49 @@ export type CapacitySnapshot = {
   notice: string
 }
 
+// non-default parts only, same shape and key order the server returns
+const pruneFormat = (format: RowInputFormat): RowInputFormat => {
+  const next: RowInputFormat = {}
+  if (format.isBold) next.isBold = true
+  if (format.isItalic) next.isItalic = true
+  if (format.isStrikethrough) next.isStrikethrough = true
+  if (format.fontFamily) next.fontFamily = format.fontFamily
+  if (format.fontSize) next.fontSize = format.fontSize
+  return next
+}
+
+const formatEntries = (row: SprintCapacityRow) =>
+  Object.entries(row.formats ?? {})
+    .map(([key, format]) => [key, pruneFormat(format)] as const)
+    .filter(([, format]) => Object.keys(format).length > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+
 const fingerprint = (rows: SprintCapacityRow[], columns: CustomColumn[]) => JSON.stringify([
   rows.map(row => [
     row.rowKey,
     row.jiraValues,
     Object.entries(row.inputs).filter(([, value]) => value !== null).sort(([a], [b]) => a.localeCompare(b)),
+    formatEntries(row),
   ]),
   columns,
 ])
 
+// oldest first, later inputs win
 const withInputs = (row: SprintCapacityRow, inputs: RowInput[]): SprintCapacityRow => {
   const mine = inputs.filter(input => input.rowKey === row.rowKey)
   if (!mine.length) return row
-  const next = { ...row.inputs }
-  for (const { columnKey, value } of mine) {
-    if (value === null) delete next[columnKey]
-    else next[columnKey] = value
+  const values = { ...row.inputs }
+  const formats = { ...row.formats }
+  for (const { columnKey, value, format } of mine) {
+    if (value === null) delete values[columnKey]
+    else if (value !== undefined) values[columnKey] = value
+    if (format) {
+      const merged = pruneFormat({ ...formats[columnKey], ...format })
+      if (Object.keys(merged).length) formats[columnKey] = merged
+      else delete formats[columnKey]
+    }
   }
-  return { ...row, inputs: next }
+  return { ...row, inputs: values, formats }
 }
 
 export function createCapacityState(sheetId: string, response: GetSheetResponse) {

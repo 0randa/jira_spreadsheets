@@ -2,8 +2,9 @@ import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type Handsontable from 'handsontable'
 import type { CellChange, ChangeSource } from 'handsontable'
-import { forwardRef, useImperativeHandle, useMemo, useRef, useSyncExternalStore } from 'react'
-import type { RowInput, SprintCapacityRow } from '../../../../shared/api'
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useSyncExternalStore } from 'react'
+import type { RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
+import type { CellFormatting, CellPosition } from '@/features/grid/types'
 import type { CapacityState } from './capacityState'
 import { AddColumnPopup } from './AddColumnPopup'
 import styles from './CapacityGrid.module.css'
@@ -15,11 +16,41 @@ export type CapacityGridHandle = {
   copy: () => void
   paste: () => Promise<void>
   commitEdit: () => void
+  undo: () => void
+  redo: () => void
+  getFormat: (position: CellPosition | null) => RowInputFormat | undefined
+  toggleFormat: (
+    position: CellPosition,
+    property: keyof CellFormatting,
+    font: string | null,
+    fontSize: number | null,
+  ) => void
+}
+
+type Props = {
+  capacity: CapacityState
+  onSelection?: (position: CellPosition) => void
 }
 
 const AVAILABLE = 'available_hours'
 const FIXED = 5 // Assignee, Available, Allocated, Remaining, Utilisation
-const USER_SOURCES: ReadonlySet<string> = new Set(['edit', 'CopyPaste.paste', 'CopyPaste.cut', 'Autofill.fill'])
+const DERIVED_SOURCE = 'capacity-derived'
+const USER_SOURCES: ReadonlySet<string> = new Set([
+  'edit', 'CopyPaste.paste', 'CopyPaste.cut', 'Autofill.fill', 'UndoRedo.undo', 'UndoRedo.redo',
+])
+
+// Last in-app copy, used by the Paste button when the browser blocks reading
+// the clipboard. Module-level so it also works between capacity sheets.
+let copiedValues: string[][] | null = null
+
+const toTsv = (values: string[][]) =>
+  values
+    .map(row => row.map(cell => (/[\t\n\r"]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join('\t'))
+    .join('\n')
+
+const remember = (values: unknown[][]) => {
+  copiedValues = values.map(row => row.map(cell => String(cell ?? '')))
+}
 
 const hours = (n: number) => String(Math.round(n * 100) / 100)
 
@@ -36,7 +67,7 @@ const derived = (
 
 const rowValues = (row: SprintCapacityRow, customColumns: { id: string }[]) => {
   const { name, allocatedHours, hasMissingEstimates } = row.jiraValues
-  const raw = row.inputs['available_hours']
+  const raw = row.inputs[AVAILABLE]
   const available = typeof raw === 'number' ? raw : null
   const allocated = !hasMissingEstimates ? hours(allocatedHours)
     : allocatedHours === 0 ? '⚠ No estimate' : `${hours(allocatedHours)} ⚠`
@@ -47,99 +78,74 @@ const rowValues = (row: SprintCapacityRow, customColumns: { id: string }[]) => {
 const nonNegative = (value: unknown, done: (valid: boolean) => void) =>
   done(value === null || value === '' || (Number.isFinite(Number(value)) && Number(value) >= 0))
 
-// Last in-app copy, used when the browser blocks reading the clipboard.
-// Module-level so it also works between capacity sheets.
-let copiedValues: string[][] | null = null
-
-const toTsv = (values: string[][]) =>
-  values
-    .map(row =>
-      row
-        .map(cell =>
-          /[\t\n\r"]/.test(cell)
-            ? `"${cell.replace(/"/g, '""')}"`
-            : cell
-        )
-        .join('\t')
-    )
-    .join('\n')
-
-const remember = (values: unknown[][]) => {
-  copiedValues = values.map(row =>
-    row.map(cell => String(cell ?? ''))
-  )
+const styleCell = (td: HTMLTableCellElement, format: RowInputFormat | undefined) => {
+  td.style.fontWeight = format?.isBold ? 'bold' : ''
+  td.style.fontStyle = format?.isItalic ? 'italic' : ''
+  td.style.textDecoration = format?.isStrikethrough ? 'line-through' : ''
+  td.style.fontFamily = format?.fontFamily ?? ''
+  td.style.fontSize = format?.fontSize ? `${format.fontSize}px` : ''
 }
 
-export const CapacityGrid = forwardRef<CapacityGridHandle, { capacity: CapacityState }>(
-  function CapacityGrid({ capacity }, ref) {
+export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
+  function CapacityGrid({ capacity, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
     const snapshot = useSyncExternalStore(capacity.subscribe, capacity.getSnapshot)
 
+    // only Available Hours and custom columns are editable, so only they can be formatted
+    const columnKeyAt = (col: number): string | null => {
+      if (col === 1) return AVAILABLE
+      if (col >= FIXED) return capacity.getSnapshot().customColumns[col - FIXED]?.id ?? null
+      return null
+    }
+    const formatAt = (rowIdx: number, colIdx: number): RowInputFormat | undefined => {
+      const key = columnKeyAt(colIdx)
+      return key ? capacity.getSnapshot().rows[rowIdx]?.formats?.[key] : undefined
+    }
+
     useImperativeHandle(ref, () => ({
-      commitEdit: () =>
-        hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
-
-      copy: () => {
-        const hot = hotRef.current?.hotInstance
-        if (!hot) return
-
-        // Explicitly remember the selected cells before copying.
-        const ranges = hot.getSelected()
-
-        if (ranges?.length) {
-          const [startRow, startCol, endRow, endCol] = ranges[0]
-
-          const values = hot.getData(
-            Math.min(startRow, endRow),
-            Math.min(startCol, endCol),
-            Math.max(startRow, endRow),
-            Math.max(startCol, endCol),
-          )
-
-          remember(values)
-          console.log('[CapacityGrid] Copied values:', copiedValues)
-        } else {
-          console.warn('[CapacityGrid] Nothing selected to copy')
-        }
-
-        hot.getPlugin('copyPaste').copy()
-      },
-
+      commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
+      copy: () => { hotRef.current?.hotInstance?.getPlugin('copyPaste').copy() },
       paste: async () => {
         const hot = hotRef.current?.hotInstance
         if (!hot) return
-
-        const ranges = hot.getSelected()
-
-        if (!ranges?.length) {
-          console.warn('[CapacityGrid] No selected cell to paste into')
-          return
+        let text = ''
+        try {
+          text = await navigator.clipboard.readText()
+        } catch {
+          // Clipboard access may be blocked inside Jira's iframe.
         }
-
-        // Prefer the last in-app copy.
-        let text = copiedValues ? toTsv(copiedValues) : ''
-
-        // Otherwise, try the system clipboard.
-        if (!text) {
-          try {
-            text = await navigator.clipboard.readText()
-          } catch {
-            console.warn('[CapacityGrid] Browser blocked clipboard reading')
-          }
+        if (!text && copiedValues) {
+          text = toTsv(copiedValues)
         }
-
-        console.log('[CapacityGrid] Pasting text:', JSON.stringify(text))
-        console.log('[CapacityGrid] Selected range:', ranges)
-
-        if (!text) {
-          console.warn('[CapacityGrid] No clipboard content available')
-          return
-        }
-
+        if (!text) return
         hot.listen()
         hot.getPlugin('copyPaste').paste(text)
       },
-    }), [])
+      undo: () => {
+        const plugin = hotRef.current?.hotInstance?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
+        if (plugin?.isUndoAvailable()) plugin.undo()
+      },
+      redo: () => {
+        const plugin = hotRef.current?.hotInstance?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
+        if (plugin?.isRedoAvailable()) plugin.redo()
+      },
+      getFormat: position => (position ? formatAt(position.rowIdx, position.colIdx) : undefined),
+      toggleFormat: ({ rowIdx, colIdx }, property, font, fontSize) => {
+        const row = capacity.getSnapshot().rows[rowIdx]
+        const columnKey = columnKeyAt(colIdx)
+        if (!row || !columnKey) return // locked columns can't be formatted
+        const current = row.formats?.[columnKey] ?? {}
+        let format: RowInputFormat
+        if (property === 'fontFamily') format = { fontFamily: font }
+        else if (property === 'fontSize') format = { fontSize }
+        else format = { [property]: !current[property] } as RowInputFormat
+        capacity.setInputs([{ rowKey: row.rowKey, columnKey, format }])
+      },
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }), [capacity])
+
+    // repaint when values or formatting change locally
+    useEffect(() => { hotRef.current?.hotInstance?.render() }, [snapshot.rows])
 
     // rebuilt only when server data or the column set changed, never on local edits
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -183,11 +189,11 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, { capacity: CapacityS
         }
       }
       capacity.setInputs(inputs)
-      if (updates.length) hot.setDataAtCell(updates, 'capacity-derived') // ignored by USER_SOURCES
+      if (updates.length) hot.setDataAtCell(updates, DERIVED_SOURCE) // ignored by USER_SOURCES
     }
 
     const hasMissing = snapshot.rows.some(row => row.jiraValues.hasMissingEstimates)
-  
+
     return (
       <div className={styles.root}>
         <div className={styles.bar}>
@@ -218,16 +224,22 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, { capacity: CapacityS
               height="100%"
               colWidths={widths}
               licenseKey="non-commercial-and-evaluation"
-              undo={false}
               outsideClickDeselects={false}
               allowInsertRow={false}
               allowRemoveRow={false}
               allowInsertColumn={false}
               allowRemoveColumn={false}
               contextMenu={['copy']}
-              afterChange={onChange}
+              beforeUndoStackChange={(_actions, source) => {
+                if (source === DERIVED_SOURCE) return false // calculated cells aren't separate undo steps
+              }}
+              afterRenderer={(td, row, col) => styleCell(td, formatAt(row, col))}
+              afterSelection={(row, col) => {
+                if (row >= 0 && col >= 0) onSelection?.({ rowIdx: row, colIdx: col })
+              }}
               beforeCopy={values => remember(values)}
               beforeCut={values => remember(values)}
+              afterChange={onChange}
             />
           )}
         </div>

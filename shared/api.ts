@@ -135,10 +135,17 @@ export type CustomColumn = {
 
 export type RowInputValue = string | number | null;
 
+export type RowInputFormat = Pick<
+  CellFormat,
+  "isBold" | "isItalic" | "isStrikethrough" | "fontFamily" | "fontSize"
+>;
+
 export type RowInput = {
   rowKey: string;
   columnKey: string;
-  value: RowInputValue;
+  // left out means "keep the saved value" (a formatting-only save), null clears it
+  value?: RowInputValue;
+  format?: RowInputFormat;
 };
 
 export type SprintCapacityRow = {
@@ -149,6 +156,7 @@ export type SprintCapacityRow = {
     hasMissingEstimates: boolean;
   };
   inputs: Record<string, RowInputValue>;
+  formats?: Record<string, RowInputFormat>;
 };
 
 export type SaveRowInputsRequest = {

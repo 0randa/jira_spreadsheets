@@ -7,10 +7,13 @@ import type {
   RowInput,
   SaveRowInputsResponse,
   SprintCapacityConfig,
+  RowInputFormat,
+  RowInputValue
 } from "../../shared/api";
 import {
   addSheet,
   parseSheetConfig,
+  parseCellFormat,
   type SheetRepo,
   type SheetRow,
 } from "./sheet";
@@ -262,6 +265,33 @@ export const addCapacitySheet = async (
   return created;
 };
 
+const parseRowFormat = (input: unknown): RowInputFormat => {
+  if (!isObject(input)) throw new Error("Format must be an object.");
+  const parsed = parseCellFormat(input);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const { isBold, isItalic, isStrikethrough, fontFamily, fontSize } = parsed.format;
+  const format: RowInputFormat = {};
+  if (isBold !== undefined) format.isBold = isBold;
+  if (isItalic !== undefined) format.isItalic = isItalic;
+  if (isStrikethrough !== undefined) format.isStrikethrough = isStrikethrough;
+  if (fontFamily !== undefined) format.fontFamily = fontFamily;
+  if (fontSize !== undefined) format.fontSize = fontSize;
+  return format;
+};
+
+// two inputs for the same cell in one save: later parts win, earlier ones stay
+const mergeRowInput = (older: RowInput | undefined, newer: RowInput): RowInput => {
+  const value = newer.value !== undefined ? newer.value : older?.value;
+  const format =
+    older?.format || newer.format ? { ...older?.format, ...newer.format } : undefined;
+  return {
+    rowKey: newer.rowKey,
+    columnKey: newer.columnKey,
+    ...(value === undefined ? {} : { value }),
+    ...(format ? { format } : {}),
+  };
+};
+
 /**
  * Saves the Available Hours and custom values the user changed.
  * null clears a value, zero hours is a real value
@@ -309,34 +339,43 @@ export const saveProjectRowInputs = async <R extends JiraRow>(
         ) {
           throw new Error("Unknown row or editable column.");
         }
-        const { rowKey, columnKey, value } = item;
-        if (
-          value !== null &&
-          typeof value !== "number" &&
-          typeof value !== "string"
-        ) {
-          throw new Error("Input must be text, a number, or null.");
+        const { rowKey, columnKey } = item;
+        const format = item.format === undefined ? undefined : parseRowFormat(item.format);
+
+        let value: RowInputValue | undefined;
+        if (item.value !== undefined) {
+          const sent = item.value;
+          if (sent !== null && typeof sent !== "number" && typeof sent !== "string") {
+            throw new Error("Input must be text, a number, or null.");
+          }
+          if (
+            (typeof sent === "number" && !Number.isFinite(sent)) ||
+            (typeof sent === "string" && sent.length > 32767)
+          ) {
+            throw new Error("Invalid input value.");
+          }
+          if (
+            "sprintId" in config && columnKey === "available_hours" &&
+            sent !== null && (typeof sent !== "number" || sent < 0)
+          ) {
+            throw new Error("Available Hours must be a non-negative number or null.");
+          }
+          value = sent;
         }
-        if (
-          (typeof value === "number" && !Number.isFinite(value)) ||
-          (typeof value === "string" && value.length > 32767)
-        ) {
-          throw new Error("Invalid input value.");
+        if (value === undefined && format === undefined) {
+          throw new Error("Each input needs a value or a format.");
         }
-        if (
-          "sprintId" in config && columnKey === "available_hours" &&
-          value !== null &&
-          (typeof value !== "number" || value < 0)
-        ) {
-          throw new Error(
-            "Available Hours must be a non-negative number or null.",
-          );
-        }
-        changes.set(`${rowKey}\u0000${columnKey}`, {
-          rowKey,
-          columnKey,
-          value,
-        });
+
+        const key = `${rowKey}\u0000${columnKey}`;
+        changes.set(
+          key,
+          mergeRowInput(changes.get(key), {
+            rowKey,
+            columnKey,
+            ...(value === undefined ? {} : { value }),
+            ...(format ? { format } : {}),
+          }),
+        );
       }
       await repo.writeRowInputs(lease, [...changes.values()], accountId);
       return { saved: changes.size };

@@ -15,6 +15,18 @@ export type RowInputQueue = SaveHandle & {
   dispose: () => void
 }
 
+// older then newer: a left-out part keeps the older one
+const merge = (older: RowInput | undefined, newer: RowInput): RowInput => {
+  const value = newer.value !== undefined ? newer.value : older?.value
+  const format = older?.format || newer.format ? { ...older?.format, ...newer.format } : undefined
+  return {
+    rowKey: newer.rowKey,
+    columnKey: newer.columnKey,
+    ...(value === undefined ? {} : { value }),
+    ...(format ? { format } : {}),
+  }
+}
+
 export const createRowInputQueue = (
   save: (inputs: RowInput[]) => Promise<SaveRowInputsResponse>,
 ): RowInputQueue => {
@@ -60,7 +72,7 @@ export const createRowInputQueue = (
           for (const input of batch) {
             if (live && !live.has(input.rowKey)) continue // the row is gone, drop the edit
             const key = keyOf(input)
-            if (!pending.has(key)) pending.set(key, input) // a newer edit wins
+            if (!pending.has(key)) pending.set(key, merge(input, pending.get(key) ?? input)) // a newer edit wins
           }
           if (attempts < RETRY_DELAYS.length) {
             timer = setTimeout(() => { timer = undefined; flush() }, RETRY_DELAYS[attempts++])
@@ -84,7 +96,7 @@ export const createRowInputQueue = (
   return {
     enqueue: inputs => {
       if (!alive) return
-      for (const input of inputs) pending.set(keyOf(input), input)
+      for (const input of inputs) pending.set(keyOf(input), merge(pending.get(keyOf(input)), input))      
       if (inputs.length) flush()
     },
     prune: liveRowKeys => {
