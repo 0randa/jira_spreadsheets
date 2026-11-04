@@ -2,6 +2,16 @@
   box-shadow: inset 0 0 0 1px #1642e6 !important;
 }
 
+.spreadsheet-grid .cell-jql {
+  background-image: linear-gradient(135deg, var(--ds-icon-brand, #1868db) 6px, transparent 6px) !important;
+  background-repeat: no-repeat !important;
+}
+
+/* From Jira: row 1 names the columns */
+.spreadsheet-grid .jira-name-row {
+  font-weight: 600;
+}
+
 /* .spreadsheet-grid .cell-bold {
   font-weight: bold !important;
 }

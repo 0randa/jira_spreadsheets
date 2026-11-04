@@ -13,24 +13,21 @@ type GridAdapter = {
   isEditing?: (position: CellPosition) => boolean
 }
 
-const toSnapshot = (rowIdx: number, colIdx: number, display: string, query?: JqlValue): CellSnapshot => ({
+// result is left out, never null, when there is no saved answer yet
+const toSnapshot = (rowIdx: number, colIdx: number, display: string, query?: JqlValue, result?: number): CellSnapshot => ({
   display,
   input: query
-    ? { rowIdx, colIdx, kind: 'jql', value: { ...query } }
+    ? { rowIdx, colIdx, kind: 'jql', value: { ...query }, ...(result === undefined ? {} : { result }) }
     : display ? { rowIdx, colIdx, kind: 'manual', value: display }
       : { rowIdx, colIdx, kind: 'empty', value: null },
 })
 
 /** Every grid cell as the server has it now. JQL cells show their saved result. */
 export const cellsToSnapshots = (saved: Cell[]): CellSnapshot[] => {
-  const { data, jql } = cellsToGrid(saved)
-  const results = new Map<string, string>()
-  for (const cell of saved) {
-    if (cell.kind === 'jql' && cell.result !== null) results.set(cellKey(cell.rowIdx, cell.colIdx), String(cell.result))
-  }
+  const { data, jql, results } = cellsToGrid(saved)
   return data.flatMap((row, rowIdx) => row.map((display, colIdx) => {
     const key = cellKey(rowIdx, colIdx)
-    return toSnapshot(rowIdx, colIdx, results.get(key) ?? display, jql.get(key))
+    return toSnapshot(rowIdx, colIdx, display, jql.get(key), results.get(key))
   }))
 }
 
@@ -38,7 +35,7 @@ const sameCell = (a: CellSnapshot, b: CellSnapshot) =>
   a.display === b.display && JSON.stringify(a.input) === JSON.stringify(b.input)
 
 /** One owner for semantic cell values. Handsontable's array is only the display. */
-export function createCellState(data: string[][], jql: Map<string, JqlValue>, queue: SaveQueue) {
+export function createCellState(data: string[][], jql: Map<string, JqlValue>, queue: SaveQueue, results = new Map<string, number>()) {
   const cells = new Map<string, CellSnapshot>()
   const revisions = new Map<string, number>()
   const queries = new Map<string, CellTicket>()
@@ -48,7 +45,7 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
   for (let rowIdx = 0; rowIdx < data.length; rowIdx++) {
     for (let colIdx = 0; colIdx < data[rowIdx].length; colIdx++) {
       const key = cellKey(rowIdx, colIdx)
-      cells.set(key, toSnapshot(rowIdx, colIdx, data[rowIdx][colIdx], jql.get(key)))
+      cells.set(key, toSnapshot(rowIdx, colIdx, data[rowIdx][colIdx], jql.get(key), results.get(key)))
     }
   }
   const keyOf = (position: CellPosition) => cellKey(position.rowIdx, position.colIdx)
@@ -93,7 +90,7 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
     cancelQuery(ticket: CellTicket) { if (current(ticket)) invalidate(ticket) },
     finishQuery(ticket: CellTicket, value: JqlValue, count: number) {
       if (!current(ticket) || adapter?.isEditing?.(ticket)) return false
-      apply([{ input: { rowIdx: ticket.rowIdx, colIdx: ticket.colIdx, kind: 'jql', value }, display: String(count) }])
+      apply([{ input: { rowIdx: ticket.rowIdx, colIdx: ticket.colIdx, kind: 'jql', value, result: count }, display: String(count) }])
       return true
     },
     async prepareRefresh() {
@@ -106,11 +103,13 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       }
       return tickets
     },
-    refresh(ticket: CellTicket, display: string) {
+    /** Shows a refreshed answer. A count also becomes the saved result a later paste or undo re-saves. */
+    refresh(ticket: CellTicket, display: string, count: number | null = null) {
       const previous = snapshot(ticket)
       if (!current(ticket) || previous?.input.kind !== 'jql' || queries.has(keyOf(ticket)) || adapter?.isEditing?.(ticket)) return
       invalidate(ticket)
-      const next = { ...previous, display }
+      const input = count === null ? previous.input : { ...previous.input, result: count }
+      const next = { input, display }
       cells.set(keyOf(ticket), next)
       write([next], 'refresh')
     },

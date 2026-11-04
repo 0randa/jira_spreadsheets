@@ -25,7 +25,7 @@
     "@atlaskit/primitives": "^22.5.4",
     "@atlaskit/select": "^23.1.2",
     "@atlaskit/textfield": "10.2.6",
-    "@atlaskit/tokens": "^20.7.0",
+    "@atlaskit/tokens": "^20.9.0",
     "@forge/bridge": "^7.1.0",
     "@forge/react": "^12.3.0",
     "@handsontable/react-wrapper": "^18.1.1",

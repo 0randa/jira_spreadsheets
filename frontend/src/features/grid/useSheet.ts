@@ -10,7 +10,8 @@ const idle: { state: 'idle' } = { state: 'idle' }
 export const useSheet = (session: WorksheetSession | null, workbook: WorkbookState) => {
   const enqueue = (inputs: CellInput[]) => {
     session?.cells?.apply(inputs.map(input => ({ input,
-      display: input.kind === 'jql' ? `JQL: ${input.value.jql}` : input.value ?? '',
+      display: input.kind !== 'jql' ? input.value ?? ''
+        : input.result === undefined || input.result === null ? `JQL: ${input.value.jql}` : String(input.result),
     })))
   }
   return {
@@ -19,7 +20,7 @@ export const useSheet = (session: WorksheetSession | null, workbook: WorkbookSta
     saveError: session?.saveStatus.error ?? null,
     saveStatus: session?.saveStatus ?? SAVED_STATUS,
     retryLoad: () => { if (session) workbook.retryLoad(session.id) },
-    retrySave: () => session?.queue?.retry(),
+    retrySave: () => (session?.queue ?? session?.table)?.retry(),
     enqueue,
     onAfterChange: (changes: CellChange[] | null, source: ChangeSource) => enqueue(changesToInputs(changes, source)),
   }

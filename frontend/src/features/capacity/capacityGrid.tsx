@@ -25,6 +25,7 @@ export type CapacityGridHandle = {
     property: keyof CellFormatting,
     font: string | null,
     fontSize: number | null,
+    fontColor: string | null,
   ) => void
 }
 
@@ -85,6 +86,7 @@ const styleCell = (td: HTMLTableCellElement, format: RowInputFormat | undefined)
   td.style.textDecoration = format?.isStrikethrough ? 'line-through' : ''
   td.style.fontFamily = format?.fontFamily ?? ''
   td.style.fontSize = format?.fontSize ? `${format.fontSize}px` : ''
+  td.style.color = format?.fontColor ?? ''
 }
 
 export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
@@ -234,15 +236,21 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
         if (plugin?.isRedoAvailable()) plugin.redo()
       },
       getFormat: position => (position ? formatAt(position.rowIdx, position.colIdx) : undefined),
-      toggleFormat: ({ rowIdx, colIdx }, property, font, fontSize) => {
+      toggleFormat: ({ rowIdx, colIdx }, property, font, fontSize, fontColor) => {
         const row = capacity.getSnapshot().rows[rowIdx]
         const columnKey = columnKeyAt(colIdx)
         if (!row || !columnKey) return // locked columns can't be formatted
         const current = row.formats?.[columnKey] ?? {}
         let format: RowInputFormat
-        if (property === 'fontFamily') format = { fontFamily: font }
-        else if (property === 'fontSize') format = { fontSize }
-        else format = { [property]: !current[property] } as RowInputFormat
+        if (property === 'fontFamily') {
+          format = { fontFamily: font }
+        } else if (property === 'fontSize') {
+          format = { fontSize }
+        } else if (property === 'fontColor') {
+          format = { fontColor }
+        } else {
+          format = { [property]: !current[property] } as RowInputFormat
+        }
         capacity.setInputs([{ rowKey: row.rowKey, columnKey, format }])
       },
       // eslint-disable-next-line react-hooks/exhaustive-deps

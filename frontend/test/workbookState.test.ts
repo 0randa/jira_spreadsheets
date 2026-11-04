@@ -130,17 +130,17 @@ test('late queries save to their detached originating worksheet and respect newe
   vi.mocked(runQuery).mockReturnValue(request.promise)
   const store = await open()
   const first = store.getSession('s1')!
-  const operation = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  const operation = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done', 'count')
   store.select('s2')
   await tick()
   request.resolve({ metric: 'count', value: 9, approximate: true })
   await operation
   expect(first.load.state === 'ready' && first.load.grid[0][0]).toBe('9')
-  expect(saveCells).toHaveBeenCalledWith('s1', [{ rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } }])
+  expect(saveCells).toHaveBeenCalledWith('s1', [{ rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: 'status = Done', metric: 'count' }, result: 9 }])
   expect(store.getSession('s2')!.query!.getSnapshot().filterResult).toBeNull()
   const late = deferred<RunQueryResponse>()
   vi.mocked(runQuery).mockReturnValue(late.promise)
-  const next = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Todo')
+  const next = first.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Todo', 'count')
   first.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'newer' }, display: 'newer' }])
   late.resolve({ metric: 'count', value: 17, approximate: true })
   await next
@@ -186,7 +186,7 @@ test('unmount invalidates pending loads and query writes; StrictMode restart can
   expect(store.getSession('s1')!.load.state).toBe('ready')
   const query = deferred<RunQueryResponse>()
   vi.mocked(runQuery).mockReturnValue(query.promise)
-  const operation = store.getSession('s1')!.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  const operation = store.getSession('s1')!.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done', 'count')
   store.dispose()
   query.resolve({ metric: 'count', value: 5, approximate: true })
   await operation
@@ -310,7 +310,7 @@ test('deleted sessions ignore late loads, queries and refreshes', async () => {
   const refresh = deferred<Awaited<ReturnType<typeof refreshSheet>>>()
   vi.mocked(runQuery).mockReturnValue(query.promise)
   vi.mocked(refreshSheet).mockReturnValue(refresh.promise)
-  const querying = session.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done')
+  const querying = session.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done', 'count')
   const refreshing = session.sync!.refresh()
   await tick()
   const load = deferred<GetSheetResponse>()
@@ -381,4 +381,29 @@ test('a lost subscription resubscribes and catches up loaded sheets; closing uns
   const second = await vi.mocked(subscribeSheetEvents).mock.results[1].value
   store.dispose()
   expect(second.unsubscribe).toHaveBeenCalledOnce()
+})
+
+test('From Jira: creating opens a table session, and live events reload its rows', async () => {
+  const jiraSheet: SheetSummary = { id: 'j1', name: 'Sheet 3', type: 'from_jira', order: 2 }
+  const rows = (keys: string[]) => keys.map(id => ({ rowKey: `issue:${id}`, inputs: {},
+    jiraValues: { issueId: id, key: `MSD-${id}`, summary: '', status: 'To Do', assignee: null, issueType: 'Task', priority: null } }))
+  const response = (keys: string[]): GetSheetResponse => ({ sheet: jiraSheet, columnWidths: {}, cells: [],
+    config: { jql: '', editorMode: 'basic', customColumns: [] }, rows: rows(keys) })
+  vi.mocked(createSheet).mockResolvedValue({ sheet: jiraSheet })
+  vi.mocked(getSheet).mockImplementation(async id => id === 'j1' ? response(['1'])
+    : { sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [] })
+  const store = await open()
+  store.openChooser()
+  await store.createFromJira()
+  await tick()
+  expect(createSheet).toHaveBeenCalledExactlyOnceWith({ type: 'from_jira' })
+  const session = store.getSession('j1')
+  expect(store.getSnapshot()).toMatchObject({ activeId: 'j1', isChoosing: false })
+  expect(session).toMatchObject({ load: { state: 'ready' }, cells: null, query: null, sync: null })
+  expect(session?.table?.getSnapshot().rows).toHaveLength(1)
+
+  vi.mocked(getSheet).mockResolvedValueOnce(response(['1', '2']))
+  events()[0]({ type: 'jira_changed', sheetId: 'j1' })
+  await tick()
+  expect(session?.table?.getSnapshot().rows.map(row => row.rowKey)).toEqual(['issue:1', 'issue:2'])
 })

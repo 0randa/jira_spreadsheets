@@ -135,10 +135,14 @@ export type CustomColumn = {
 
 export type RowInputValue = string | number | null;
 
-export type RowInputFormat = Pick<
-  CellFormat,
-  "isBold" | "isItalic" | "isStrikethrough" | "fontFamily" | "fontSize"
->;
+export type RowInputFormat = {
+  isBold?: boolean
+  isItalic?: boolean
+  isStrikethrough?: boolean
+  fontFamily?: string | null
+  fontSize?: number | null
+  fontColor?: string | null
+}
 
 export type RowInput = {
   rowKey: string;
@@ -168,13 +172,17 @@ export type SaveRowInputsResponse = {
   saved: number;
 };
 
+// position is where among the custom columns it goes (0 = first),
+// left out means after the last one
 export type AddCustomColumnRequest = {
   sheetId: string;
   name: string;
   index?: number; // position among the custom columns, left out means the end
 };
 
-export type RenameCustomColumnRequest = AddCustomColumnRequest & {
+export type RenameCustomColumnRequest = {
+  sheetId: string;
+  name: string;
   columnKey: string;
 };
 

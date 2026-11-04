@@ -62,12 +62,10 @@ export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {},
 // offered in the Basic filter's metric dropdown
 export const METRIC_OPTIONS: { label: string; value: Metric }[] = [
   { label: 'Count of work items', value: 'count' },
-  { label: 'Time taken', value: 'timeSpent' },
   { label: 'Story points', value: 'storyPoints' },
+  { label: 'Time taken', value: 'timeSpent' },
 ]
 
-/** How many fields have something ticked, shown on the Filter button. */
-// TODO: Change this to count active fields in a specified cell
-// each cell should have its own FilterState
+// how many fields have something ticked
 export const countActiveFields = ({ fields, selected }: FilterState) =>
   fields.filter((field) => (selected[field]?.length ?? 0) > 0).length

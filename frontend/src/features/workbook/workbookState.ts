@@ -15,6 +15,8 @@ import type { RefreshController } from '@/features/grid/useSheetSync'
 import { createCapacityState } from '@/features/capacity/capacityState'
 import type { CapacityState } from '@/features/capacity/capacityState'
 import { createCapacityRefreshController } from '@/features/capacity/capacitySync'
+import { createTableState } from '@/features/jira-table/tableState'
+import type { TableState } from '@/features/jira-table/tableState'
 
 export type SheetLoad =
   | { state: 'loading' }
@@ -32,6 +34,8 @@ export type WorksheetSession = {
   selection: CellPosition | null
   query: QueryController | null
   sync: RefreshController | null
+  // From Jira sheets only; their cells/queue/query/sync stay null
+  table: TableState | null
   cleanup: (() => void)[]
 }
 export type RenameFailure = { kind: 'conflict' | 'error'; message: string }
@@ -73,26 +77,58 @@ export function createWorkbookState() {
       const response = await getSheet(session.id)
       if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session || state.deletionErrors[session.id]) return
       if (response.sheet.id !== session.id) throw new Error('The server returned a different worksheet.')
-      if (response.rows) {
+      const sheet = state.sheets.find(item => item.id === session.id) ?? response.sheet
+
+      if (response.sheet.type === 'sprint_capacity') {
         const capacity = createCapacityState(session.id, response)
         session.capacity = capacity
         session.queue = capacity.queue
         session.sync = createCapacityRefreshController(session.id, capacity)
+
         session.cleanup.push(
-          capacity.queue.onChange(status => { session.saveStatus = status; publish() }),
+          capacity.queue.onChange(status => {
+            session.saveStatus = status
+            publish()
+          }),
           session.sync.subscribe(publish),
         )
+
         session.load = {
           state: 'capacity-ready',
           template: response,
-          sheet: state.sheets.find(sheet => sheet.id === session.id) ?? response.sheet,
+          sheet,
         }
+
         publish()
         return
       }
-      const { data, jql } = cellsToGrid(response.cells)
+
+      if (response.sheet.type === 'from_jira') {
+        const table = createTableState(session.id, response)
+        session.table = table
+
+        session.cleanup.push(
+          table.subscribe(() => {
+            session.saveStatus = table.getSnapshot().saveStatus
+            publish()
+          }),
+        )
+
+        session.load = {
+          state: 'ready',
+          grid: [],
+          cells: [],
+          sheet,
+        }
+
+        publish()
+        return
+      }
+
+      const { data, jql, results } = cellsToGrid(response.cells)
+
       const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
-      const cells = createCellState(data, jql, queue)
+      const cells = createCellState(data, jql, queue, results)
       session.cells = cells
       session.queue = queue
       session.query = createQueryController(cells)
@@ -103,7 +139,7 @@ export function createWorkbookState() {
         state: 'ready',
         grid: data,
         cells: response.cells,
-        sheet: state.sheets.find(sheet => sheet.id === session.id) ?? response.sheet,
+        sheet,
       }
       publish()
     } catch (error) {
@@ -114,8 +150,19 @@ export function createWorkbookState() {
   }
   const ensureSession = (id: string) => {
     if (sessions.has(id) || state.deletionErrors[id]) return
-    const session: WorksheetSession = { id, load: { state: 'loading' }, cells: null, queue: null,
-      saveStatus: SAVED_STATUS, selection: null, query: null, sync: null, cleanup: [], capacity: null }
+    const session: WorksheetSession = {
+      id,
+      load: { state: 'loading' },
+      cells: null,
+      queue: null,
+      saveStatus: SAVED_STATUS,
+      selection: null,
+      query: null,
+      sync: null,
+      capacity: null,
+      table: null,
+      cleanup: [],
+    }
     sessions.set(id, session)
     void load(session)
   }
@@ -154,6 +201,7 @@ export function createWorkbookState() {
     session.cleanup.forEach(cleanup => cleanup())
     session.query?.dispose()
     session.sync?.dispose()
+    session.table?.dispose()
     session.cells?.dispose()
     session.capacity?.dispose()
     sessions.delete(id)
@@ -222,6 +270,7 @@ export function createWorkbookState() {
         rerun.set(id, false)
 
         const session = sessions.get(id)
+        if (session?.table && !state.deletionErrors[id]) { await session.table.remote(); continue }
         if (!session?.cells || state.deletionErrors[id]) break
 
         const cells = session.cells
@@ -291,9 +340,9 @@ export function createWorkbookState() {
     getSession: (id: string | null) => id ? sessions.get(id) ?? null : null,
     getSessions: () => [...sessions.values()],
     createBlank: () => create({ type: 'blank' }),
-
     createSprint: (sprintId: number) =>
       create({ type: 'sprint_capacity', config: { sprintId } }),
+    createFromJira: () => create({ type: 'from_jira' }),
 
     start() {
       if (!alive) {
@@ -372,7 +421,7 @@ export function createWorkbookState() {
       session?.query?.cancelPending()
       session?.sync?.cancelPending()
       try {
-        try { await session?.queue?.whenSaved() } catch {
+        try { await (session?.queue ?? session?.table)?.whenSaved() } catch {
           if (alive && generation === generationAtStart) {
             session?.cells?.suspend(false)
             return false

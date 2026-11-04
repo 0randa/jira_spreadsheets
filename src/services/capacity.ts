@@ -385,15 +385,16 @@ export const saveProjectRowInputs = async <R extends JiraRow>(
 
 /**
  * Adds a custom column with a stable server-made id.
- * values are manual only until formulas (D5) are settled
+ * it goes in at position among the custom columns, or last without one
  *
  * @param projectId the project from Forge context
  * @param sheetId the capacity sheet
  * @param name the column name from the payload
  * @param repo where the sheet lives
+ * @param index where it goes, 0 = before the first custom column
  * @returns every custom column after the add
- * @throws if the name is invalid, there are already 100 columns,
- * or the sheet is busy
+ * @throws if the name or position is invalid, there are already 100
+ * columns, or the sheet is busy
  */
 export const addProjectCustomColumn = async <R extends JiraRow>(
   projectId: string,
@@ -407,25 +408,23 @@ export const addProjectCustomColumn = async <R extends JiraRow>(
     sheetId,
     repo,
     async (_sheet, config, lease) => {
-      const existing = config.customColumns ?? [];
-      const position = index === undefined ? existing.length : index;
+      const customColumns = [...(config.customColumns ?? [])]
+      const position = index === undefined ? customColumns.length : index
+
       if (
         typeof position !== "number" ||
         !Number.isInteger(position) ||
         position < 0 ||
-        position > existing.length
+        position > customColumns.length
       ) {
-        throw new Error("Invalid column position.");
+        throw new Error("Invalid column position.")
       }
-      const column = {
+
+      customColumns.splice(position, 0, {
         id: `custom:${crypto.randomUUID()}`,
         name: parseColumnName(name),
-      };
-      const customColumns = [
-        ...existing.slice(0, position),
-        column,
-        ...existing.slice(position),
-      ];
+      })
+
       if (customColumns.length > 100) {
         throw new Error("At most 100 custom columns are supported.");
       }

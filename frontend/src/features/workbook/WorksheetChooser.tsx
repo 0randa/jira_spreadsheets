@@ -45,11 +45,13 @@ type Props = {
   onBack?: () => void
   onCreateBlank?: () => void
   onCreateSprint?: (sprintId: number) => void
+  onCreateFromJira?: () => void
   isPending?: boolean
   creationBlocked?: boolean
 }
 
-export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, isPending = false, creationBlocked = false }: Props) {
+export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCreateFromJira, isPending = false, creationBlocked = false }: Props) {
+  const creators: Partial<Record<string, () => void>> = { blank: onCreateBlank, jira: onCreateFromJira }
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const [pickingSprint, setPickingSprint] = useState(false)
   const [sprints, setSprints] = useState<SprintOption[] | null>(null)
@@ -145,15 +147,20 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, isPend
             {worksheetOptions.map((option) => (
               <Pressable
                 key={option.id}
-                isDisabled={isPending || (creationBlocked && (option.id === 'blank' || option.id === 'sprint'))}
+                isDisabled={isPending || creationBlocked}
                 xcss={cardStyles}
                 data-card-colour={option.colour}
                 aria-label={option.name}
                 aria-describedby={`worksheet-description-${option.id}`}
                 onClick={() => {
-                  if (option.id === 'blank' && onCreateBlank) onCreateBlank()
-                  else if (option.id === 'sprint' && onCreateSprint) { setChoice(null); setPickingSprint(true) }
-                  else setUnavailable(option.name)
+                  if (option.id === 'sprint' && onCreateSprint) {
+                    setChoice(null)
+                    setPickingSprint(true)
+                  } else {
+                    const create = creators[option.id]
+                    if (create) create()
+                    else setUnavailable(option.name)
+                  }
                 }}
               >
                 <span className={`${styles.preview} ${styles[option.colour]}`} aria-hidden="true">

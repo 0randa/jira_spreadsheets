@@ -3,7 +3,7 @@ import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type { CellChange, CellProperties, ChangeSource, HotInstance } from 'handsontable'
 import { registerAllModules } from 'handsontable/registry'
-import { forwardRef, useImperativeHandle, useEffect, useRef, useMemo } from 'react'
+import { forwardRef, memo, useImperativeHandle, useEffect, useRef, useMemo } from 'react'
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState, CellSnapshot } from './cellState'
@@ -63,7 +63,7 @@ type Props = {
 //   licenseKey: 'internal-use-in-handsontable',
 // });
 
-export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
+export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
     const hotRef = useRef<HotTableRef>(null)
 
@@ -114,6 +114,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
       td.style.textDecoration = formatting?.isStrikethrough ? 'line-through' : ''
       td.style.fontFamily = formatting?.fontFamily ?? ''
       td.style.fontSize = formatting?.fontSize ? `${formatting.fontSize}px` : ''
+      td.style.color = formatting?.fontColor ?? ''
     }
 
     useImperativeHandle(ref, () => ({
@@ -207,11 +208,13 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
         // }}
         cells={(row, col) => {
           const formatting = cellFormatting.get(cellKey(row, col))
+          const className = [
+            selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
+            cells?.snapshot({ rowIdx: row, colIdx: col })?.input.kind === 'jql' && 'cell-jql',
+          ].filter(Boolean).join(' ')
+
           return {
-            className:
-              selectedCell?.rowIdx === row && selectedCell?.colIdx === col
-                ? 'query-target-cell'
-                : '',
+            className,
             renderer: (instance: HotInstance, td: HTMLTableCellElement, row: number, col: number, prop: string | number, value: unknown, cellProperties: CellProperties) => {
               Handsontable.renderers.TextRenderer(
                 instance, td, row, col, prop, value, cellProperties,
@@ -241,4 +244,4 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, Props>(
       />
     )
   },
-)
+))

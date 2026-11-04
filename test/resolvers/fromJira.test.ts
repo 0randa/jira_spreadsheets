@@ -1,9 +1,11 @@
 import type { Request } from "@forge/resolver";
 import { expect, test, vi } from "vitest";
 
-const { rebuild, ensureMigrated, search } = vi.hoisted(() => ({
+const { rebuild, ensureMigrated, search, notifySheet } = vi.hoisted(() => ({
   rebuild: vi.fn(), ensureMigrated: vi.fn(), search: vi.fn(),
+  notifySheet: vi.fn(),
 }));
+vi.mock("../../src/clients/realtime", () => ({ notifySheet }));
 vi.mock("../../src/services/fromJira", () => ({ rebuildFromJiraRows: rebuild }));
 vi.mock("../../src/clients/jira", () => ({ searchFromJiraIssues: search }));
 vi.mock("../../src/repositories/migrations", () => ({ ensureMigrated }));
@@ -22,4 +24,15 @@ test("filter resolver forwards the sheet filter and uses the trusted project", a
   expect(rebuild).toHaveBeenCalledWith("10000", "s1", expect.any(Object), search, {
     jql: payload.jql, editorMode: "raw", confirmed: true,
   });
+  expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "jira_changed");
+});
+
+test("saving the same filter again tells no one", async () => {
+  notifySheet.mockClear();
+  rebuild.mockResolvedValueOnce({ rowCount: 2, changed: false });
+  const request = { payload: { sheetId: "s1", jql: "", editorMode: "basic" },
+    context: { extension: { project: { id: "10000", key: "TEST" } } },
+  } as unknown as Request;
+  await setFromJiraFilter(request);
+  expect(notifySheet).not.toHaveBeenCalled();
 });

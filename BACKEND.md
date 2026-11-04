@@ -118,7 +118,7 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells or rebuild Jira-backed template rows |
 | `setFromJiraFilter` | `{ sheetId, jql, editorMode, confirmed? }` | Validate and save a From Jira filter, reconciling rows and clearing custom values on deliberate replacement |
 | `saveRowInputs` | `{ sheetId, inputs }` | Save template custom values; Sprint Capacity also accepts Available Hours |
-| `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | `{ sheetId, name?, columnKey? }` | Manage stable custom column definitions and values on either Jira-backed template |
+| `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | `{ sheetId, name?, columnKey?, position? }` | Manage stable custom column definitions and values on either Jira-backed template. `position` (add only) is the index among custom columns; omitted appends |
 
 If an `invoke` fails, its promise rejects. Forge may wrap error messages, so callers should not depend on exact wrapper text.
 
@@ -780,7 +780,7 @@ What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 - **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
 - **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
 - Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
-- Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns` and `deleteRows` announce `cell_changed`. Template sheets, tab changes and column widths aren't announced.
+- Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns` and `deleteRows` announce `cell_changed`. `saveRowInputs` (when any input saved) and the custom-column calls announce `cell_changed`; a template refresh that changed rows and a `setFromJiraFilter` that changed anything announce `jira_changed`. Tab changes and column widths aren't announced.
 - Not built yet: sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security

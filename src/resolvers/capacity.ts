@@ -1,4 +1,5 @@
 import type { Request } from "@forge/resolver";
+import { notifySheet } from "../clients/realtime";
 import * as sheets from "../repositories/sheets";
 import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
@@ -49,26 +50,41 @@ const contextFor = async (req: Request) => {
  */
 export const saveRowInputs = async (req: Request) => {
   const { projectId, accountId, sheetId, payload } = await contextFor(req);
-  return saveProjectRowInputs(
+  const response = await saveProjectRowInputs(
     projectId,
     accountId,
     sheetId,
     payload.inputs,
     repo,
   );
+  // only tell other viewers if something actually saved
+  if (response.saved > 0) {
+    await notifySheet(projectId, sheetId, "cell_changed");
+  }
+  return response;
 };
 
 /**
  * Adds a custom column.
- * frontend calls: invoke("addCustomColumn", { sheetId, name })
+ * frontend calls: invoke("addCustomColumn", { sheetId, name, index? })
  *
  * @param req the request forge passes in
  * @returns { customColumns } every column after the add
- * @throws if the name is invalid or the sheet is busy
+ * @throws if the name or position is invalid, or the sheet is busy
  */
 export const addCustomColumn = async (req: Request) => {
   const { projectId, sheetId, payload } = await contextFor(req);
-  return addProjectCustomColumn(projectId, sheetId, payload.name, repo, payload.index);
+
+  const response = await addProjectCustomColumn(
+    projectId,
+    sheetId,
+    payload.name,
+    repo,
+    payload.index,
+  );
+
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
 };
 
 /**
@@ -81,13 +97,15 @@ export const addCustomColumn = async (req: Request) => {
  */
 export const renameCustomColumn = async (req: Request) => {
   const { projectId, sheetId, payload } = await contextFor(req);
-  return renameProjectCustomColumn(
+  const response = await renameProjectCustomColumn(
     projectId,
     sheetId,
     payload.columnKey,
     payload.name,
     repo,
   );
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
 };
 
 /**
@@ -100,5 +118,12 @@ export const renameCustomColumn = async (req: Request) => {
  */
 export const deleteCustomColumn = async (req: Request) => {
   const { projectId, sheetId, payload } = await contextFor(req);
-  return deleteProjectCustomColumn(projectId, sheetId, payload.columnKey, repo);
+  const response = await deleteProjectCustomColumn(
+    projectId,
+    sheetId,
+    payload.columnKey,
+    repo,
+  );
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
 };

@@ -155,3 +155,27 @@ test('prepareRemote waits for our own pending saves first', async () => {
   await seen
   expect(ready).toBe(true)
 })
+
+test('a finished query and a refresh save the count as the cell result', async () => {
+  const saved: CellInput[][] = []
+  const { state } = setup(async inputs => { saved.push(inputs); return ok(inputs) })
+  const ticket = state.beginQuery(position)
+  expect(state.finishQuery(ticket, query, 22)).toBe(true)
+  expect(saved[0][0]).toEqual({ ...position, kind: 'jql', value: query, result: 22 })
+  // the realtime echo of our own save shows the number, not the query text
+  const seen = await state.prepareRemote()
+  state.remote(seen, cellsToSnapshots([{ ...base, ...position, kind: 'jql', value: query, result: 22, syncedAt: null }])
+    .filter(cell => cell.input.rowIdx === 0 && cell.input.colIdx === 0))
+  expect(state.snapshot(position)?.display).toBe('22')
+  const tickets = await state.prepareRefresh()
+  state.refresh(tickets.get('0:0')!, '23', 23)
+  expect(state.snapshot(position)?.input).toMatchObject({ kind: 'jql', result: 23 })
+  state.refresh(tickets.get('0:0')!, '#ERROR: bad')
+  expect(state.snapshot(position)?.input).toMatchObject({ kind: 'jql', result: 23 })
+})
+
+test('cells loaded with a saved result keep it in their input', () => {
+  const queue = createSaveQueue(async inputs => ok(inputs))
+  const state = createCellState([['53']], new Map([['0:0', query]]), queue, new Map([['0:0', 53]]))
+  expect(state.snapshot(position)?.input).toEqual({ ...position, kind: 'jql', value: query, result: 53 })
+})

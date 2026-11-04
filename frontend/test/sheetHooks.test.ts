@@ -128,7 +128,7 @@ test('save errors remain visible until the retained batch is retried successfull
   expect(saveCells).toHaveBeenCalledTimes(2)
 })
 
-test('Basic query captures its destination and saves the definition rather than the count', async () => {
+test('Basic query captures its destination and saves the definition with the count', async () => {
   const request = deferred<RunQueryResponse>()
   vi.mocked(runQuery).mockReturnValue(request.promise)
   const grid = gridHandle()
@@ -144,7 +144,7 @@ test('Basic query captures its destination and saves the definition rather than 
   await act(async () => { request.resolve(count(7)); await operation })
   expect(grid.current.writeCell).toHaveBeenCalledWith({ rowIdx: 1, colIdx: 2 }, '7', 'jql-result')
   expect(enqueue).toHaveBeenCalledWith([
-    { rowIdx: 1, colIdx: 2, kind: 'jql', value: { jql: 'status IN ("Done")', metric: 'count' } },
+    { rowIdx: 1, colIdx: 2, kind: 'jql', value: { jql: 'status IN ("Done")', metric: 'count' }, result: 7 },
   ])
 })
 
@@ -192,7 +192,7 @@ test('empty Basic criteria run a project-wide count and save the query definitio
   expect(runQuery).toHaveBeenCalledWith({ metric: 'count', jql: '' })
   expect(grid.current.writeCell).toHaveBeenCalledWith(selected.current, '7', 'jql-result')
   expect(enqueue).toHaveBeenCalledWith([
-    { rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: '', metric: 'count' } },
+    { rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: '', metric: 'count' }, result: 7 },
   ])
   expect(hook.current.filterResult).toEqual({
     state: 'success', result: count(7),
@@ -206,7 +206,7 @@ test.each(['', ' \n\t '])('blank raw JQL %j cannot run a query or change a cell'
   const cells = cellState(grid, enqueue)
   const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
 
-  await expect(hook.current.handleRunJql(jql)).rejects.toThrow('Enter a JQL query before running it.')
+  await expect(hook.current.handleRunJql(jql, 'count')).rejects.toThrow('Enter a JQL query before running it.')
   expect(runQuery).not.toHaveBeenCalled()
   expect(grid.current.writeCell).not.toHaveBeenCalled()
   expect(enqueue).not.toHaveBeenCalled()
@@ -221,15 +221,15 @@ test('both query paths require a selected cell; raw queries use the same explici
   const hook = mountHook(() => useCellQuery(grid, selected, cells), undefined)
   await act(async () => { await hook.current.handleApplyFilter() })
   expect(hook.current.filterResult).toEqual({ state: 'error', message: 'Select a spreadsheet cell first.' })
-  await expect(hook.current.handleRunJql('status = Done')).rejects.toThrow('select a destination cell')
+  await expect(hook.current.handleRunJql('status = Done', 'count')).rejects.toThrow('select a destination cell')
   expect(runQuery).not.toHaveBeenCalled()
 
   selected.current = { rowIdx: 3, colIdx: 4 }
-  await act(async () => { await hook.current.handleRunJql('status = Done') })
+  await act(async () => { await hook.current.handleRunJql('status = Done', 'count') })
   expect(runQuery).toHaveBeenCalledWith({ metric: 'count', jql: 'status = Done' })
   expect(grid.current.writeCell).toHaveBeenCalledWith(selected.current, '11', 'jql-result')
   expect(enqueue).toHaveBeenCalledWith([
-    { rowIdx: 3, colIdx: 4, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } },
+    { rowIdx: 3, colIdx: 4, kind: 'jql', value: { jql: 'status = Done', metric: 'count' }, result: 11 },
   ])
 })
 
