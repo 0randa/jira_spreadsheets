@@ -16,9 +16,25 @@ export const saveRowInputs = async (sheetId: string, inputs: RowInput[]) => {
   throw new Error('Unexpected save response.')
 }
 
-export const addCustomColumn = async (sheetId: string, name: string) => {
+export const addCustomColumn = async (sheetId: string, name: string, index?: number) => {
   const invoke = await loadInvoke()
-  const response = await invoke<CustomColumnsResponse>('addCustomColumn', { sheetId, name })
+  const response = await invoke<CustomColumnsResponse>('addCustomColumn', {
+    sheetId, name, ...(index === undefined ? {} : { index }),
+  })
+  if ('customColumns' in response) return response
+  throw new Error('Unexpected column response.')
+}
+
+export const renameCustomColumn = async (sheetId: string, columnKey: string, name: string) => {
+  const invoke = await loadInvoke()
+  const response = await invoke<CustomColumnsResponse>('renameCustomColumn', { sheetId, columnKey, name })
+  if ('customColumns' in response) return response
+  throw new Error('Unexpected column response.')
+}
+
+export const deleteCustomColumn = async (sheetId: string, columnKey: string) => {
+  const invoke = await loadInvoke()
+  const response = await invoke<CustomColumnsResponse>('deleteCustomColumn', { sheetId, columnKey })
   if ('customColumns' in response) return response
   throw new Error('Unexpected column response.')
 }

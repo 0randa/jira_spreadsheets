@@ -76,7 +76,7 @@ export const aggregateCapacityByAssignee = (
         hasMissingEstimates: false,
       },
     };
-    if (issue.originalEstimateSeconds === null) {
+    if (issue.originalEstimateSeconds === null || issue.originalEstimateSeconds === 0) {
       row.jiraValues.hasMissingEstimates = true;
     } else {
       row.jiraValues.allocatedHours += issue.originalEstimateSeconds;

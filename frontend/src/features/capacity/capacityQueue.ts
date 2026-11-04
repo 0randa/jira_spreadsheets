@@ -13,6 +13,7 @@ export type RowInputQueue = SaveHandle & {
   prune: (liveRowKeys: ReadonlySet<string>) => void
   unsaved: () => RowInput[]
   dispose: () => void
+  dropColumns: (columnKeys: ReadonlySet<string>) => void
 }
 
 // older then newer: a left-out part keeps the older one
@@ -34,6 +35,7 @@ export const createRowInputQueue = (
   const failed = new Map<string, string>()
   const listeners = new Set<(status: SaveStatus) => void>()
   let live: ReadonlySet<string> | null = null
+  const deadColumns = new Set<string>()
   let inFlight = false
   let batch: RowInput[] = []
   let attempts = 0
@@ -71,9 +73,11 @@ export const createRowInputQueue = (
           const message = err instanceof Error ? err.message : String(err)
           for (const input of batch) {
             if (live && !live.has(input.rowKey)) continue // the row is gone, drop the edit
+            if (deadColumns.has(input.columnKey)) continue
             const key = keyOf(input)
             if (!pending.has(key)) pending.set(key, merge(input, pending.get(key) ?? input)) // a newer edit wins
           }
+          if (pending.size === 0) { attempts = 0; return false } // nothing left to retry
           if (attempts < RETRY_DELAYS.length) {
             timer = setTimeout(() => { timer = undefined; flush() }, RETRY_DELAYS[attempts++])
           } else {
@@ -106,7 +110,13 @@ export const createRowInputQueue = (
       notify()
     },
     // edits the server hasn't confirmed yet, oldest first
-    unsaved: () => [...(inFlight ? batch : []), ...pending.values()],
+    unsaved: () => [...(inFlight ? batch : []), ...pending.values()].filter(input => !deadColumns.has(input.columnKey)),
+    dropColumns: columnKeys => {
+      for (const key of columnKeys) deadColumns.add(key)
+      for (const [key, input] of pending) if (deadColumns.has(input.columnKey)) pending.delete(key)
+      for (const key of failed.keys()) if (deadColumns.has(key.split(SEP)[1])) failed.delete(key)
+      notify()
+    },
     whenSaved: () => new Promise<void>((resolve, reject) => {
       const check = () => {
         if (inFlight || timer !== undefined) return

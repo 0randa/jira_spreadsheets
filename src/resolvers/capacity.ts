@@ -68,7 +68,7 @@ export const saveRowInputs = async (req: Request) => {
  */
 export const addCustomColumn = async (req: Request) => {
   const { projectId, sheetId, payload } = await contextFor(req);
-  return addProjectCustomColumn(projectId, sheetId, payload.name, repo);
+  return addProjectCustomColumn(projectId, sheetId, payload.name, repo, payload.index);
 };
 
 /**

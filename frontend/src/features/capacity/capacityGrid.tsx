@@ -2,11 +2,12 @@ import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type Handsontable from 'handsontable'
 import type { CellChange, ChangeSource } from 'handsontable'
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useSyncExternalStore } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useSyncExternalStore, useState } from 'react'
 import type { RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
 import type { CellFormatting, CellPosition } from '@/features/grid/types'
 import type { CapacityState } from './capacityState'
-import { AddColumnPopup } from './AddColumnPopup'
+import { ColumnDialog } from './ColumnDialog'
+import type { ColumnDialogConfig } from './ColumnDialog'
 import styles from './CapacityGrid.module.css'
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
@@ -102,6 +103,109 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       return key ? capacity.getSnapshot().rows[rowIdx]?.formats?.[key] : undefined
     }
 
+    const [dialog, setDialog] = useState<ColumnDialogConfig | null>(null)
+
+    const contextMenu = useMemo(() => {
+      const selected = () => {
+        const range = hotRef.current?.hotInstance?.getSelectedRangeLast()
+        if (!range || range.from.col === null || range.to.col === null) return null
+
+        return {
+          first: Math.min(range.from.col, range.to.col),
+          last: Math.max(range.from.col, range.to.col),
+        }
+      }
+
+      const columns = () => capacity.getSnapshot().customColumns
+
+      return {
+        items: {
+          copy: {},
+          separator: { name: '---------' },
+          insert_left: {
+            name: 'Insert column left',
+            disabled: () => (selected()?.first ?? 0) < FIXED,
+            callback: () => {
+              const range = selected()
+              if (!range) return
+
+              const index = range.first - FIXED
+
+              setDialog({
+                title: 'Insert column',
+                confirmLabel: 'Insert',
+                initial: '',
+                taken: columns().map(column => column.name),
+                onConfirm: name => capacity.insertColumn(name, index),
+              })
+            },
+          },
+          insert_right: {
+            name: 'Insert column right',
+            disabled: () => (selected()?.last ?? 0) < FIXED - 1,
+            callback: () => {
+              const range = selected()
+              if (!range) return
+
+              const index = range.last - FIXED + 1
+
+              setDialog({
+                title: 'Insert column',
+                confirmLabel: 'Insert',
+                initial: '',
+                taken: columns().map(column => column.name),
+                onConfirm: name => capacity.insertColumn(name, index),
+              })
+            },
+          },
+          rename_column: {
+            name: 'Rename column',
+            disabled: () => {
+              const range = selected()
+              return !range || range.first !== range.last || range.first < FIXED
+            },
+            callback: () => {
+              const range = selected()
+              const column = range ? columns()[range.first - FIXED] : undefined
+              if (!column) return
+
+              setDialog({
+                title: 'Rename column',
+                confirmLabel: 'Rename',
+                initial: column.name,
+                taken: columns()
+                  .filter(other => other.id !== column.id)
+                  .map(other => other.name),
+                onConfirm: name => capacity.renameColumn(column.id, name),
+              })
+            },
+          },
+          delete_columns: {
+            name: 'Delete column',
+            disabled: () => (selected()?.first ?? 0) < FIXED,
+            callback: () => {
+              const range = selected()
+              if (!range) return
+
+              const doomed = columns().slice(
+                range.first - FIXED,
+                range.last - FIXED + 1,
+              )
+              if (!doomed.length) return
+
+              setDialog({
+                title: doomed.length === 1 ? 'Delete column?' : `Delete ${doomed.length} columns?`,
+                message: `${doomed.map(column => `“${column.name}”`).join(', ')} and everything entered in ${doomed.length === 1 ? 'it' : 'them'} will be permanently deleted.`,
+                confirmLabel: 'Delete',
+                danger: true,
+                onConfirm: () => capacity.deleteColumns(doomed.map(column => column.id)),
+              })
+            },
+          },
+        },
+      }
+    }, [capacity])
+
     useImperativeHandle(ref, () => ({
       commitEdit: () => hotRef.current?.hotInstance?.getActiveEditor()?.finishEditing(),
       copy: () => { hotRef.current?.hotInstance?.getPlugin('copyPaste').copy() },
@@ -191,21 +295,14 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       capacity.setInputs(inputs)
       if (updates.length) hot.setDataAtCell(updates, DERIVED_SOURCE) // ignored by USER_SOURCES
     }
-
-    const hasMissing = snapshot.rows.some(row => row.jiraValues.hasMissingEstimates)
+    const MISSING_HINT = 'Some issues in this sprint have no Original Estimate, so this total may be understated.'
 
     return (
       <div className={styles.root}>
         <div className={styles.bar}>
           <div className={styles.notices}>
-            {hasMissing && (
-              <p role="status" className={styles.notice}>
-                ⚠ Some issues have no Original Estimate, so those hours may be understated.
-              </p>
-            )}
             {snapshot.notice && <p role="status" className={styles.notice}>{snapshot.notice}</p>}
           </div>
-          <AddColumnPopup existing={snapshot.customColumns.map(column => column.name)} onAdd={capacity.addColumn} />
         </div>
         <div className={styles.table}>
           {snapshot.rows.length === 0 ? (
@@ -229,11 +326,18 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
               allowRemoveRow={false}
               allowInsertColumn={false}
               allowRemoveColumn={false}
-              contextMenu={['copy']}
+              contextMenu={contextMenu}
               beforeUndoStackChange={(_actions, source) => {
                 if (source === DERIVED_SOURCE) return false // calculated cells aren't separate undo steps
               }}
-              afterRenderer={(td, row, col) => styleCell(td, formatAt(row, col))}
+              afterRenderer={(td, row, col) => {
+                styleCell(td, formatAt(row, col))
+                if (col === 2) {
+                  const missing = capacity.getSnapshot().rows[row]?.jiraValues.hasMissingEstimates
+                  if (missing) td.title = MISSING_HINT
+                  else td.removeAttribute('title') // Handsontable reuses cells, so clear stale tooltips
+                }
+              }}
               afterSelection={(row, col) => {
                 if (row >= 0 && col >= 0) onSelection?.({ rowIdx: row, colIdx: col })
               }}
@@ -243,6 +347,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
             />
           )}
         </div>
+          {dialog && <ColumnDialog config={dialog} onClose={() => setDialog(null)} />}
       </div>
     )
   },

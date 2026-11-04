@@ -400,18 +400,31 @@ export const addProjectCustomColumn = async <R extends JiraRow>(
   sheetId: string,
   name: unknown,
   repo: CapacityRepo<R>,
+  index?: unknown,
 ): Promise<CustomColumnsResponse> => {
   return mutateTemplate(
     projectId,
     sheetId,
     repo,
     async (_sheet, config, lease) => {
+      const existing = config.customColumns ?? [];
+      const position = index === undefined ? existing.length : index;
+      if (
+        typeof position !== "number" ||
+        !Number.isInteger(position) ||
+        position < 0 ||
+        position > existing.length
+      ) {
+        throw new Error("Invalid column position.");
+      }
+      const column = {
+        id: `custom:${crypto.randomUUID()}`,
+        name: parseColumnName(name),
+      };
       const customColumns = [
-        ...(config.customColumns ?? []),
-        {
-          id: `custom:${crypto.randomUUID()}`,
-          name: parseColumnName(name),
-        },
+        ...existing.slice(0, position),
+        column,
+        ...existing.slice(position),
       ];
       if (customColumns.length > 100) {
         throw new Error("At most 100 custom columns are supported.");

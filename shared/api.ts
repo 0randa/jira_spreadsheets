@@ -171,6 +171,7 @@ export type SaveRowInputsResponse = {
 export type AddCustomColumnRequest = {
   sheetId: string;
   name: string;
+  index?: number; // position among the custom columns, left out means the end
 };
 
 export type RenameCustomColumnRequest = AddCustomColumnRequest & {

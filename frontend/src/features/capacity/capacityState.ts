@@ -1,5 +1,5 @@
 import type { CustomColumn, GetSheetResponse, RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
-import { addCustomColumn, saveRowInputs } from '@/api/capacity'
+import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs } from '@/api/capacity'
 import { createRowInputQueue } from './capacityQueue'
 
 export type CapacitySnapshot = {
@@ -54,6 +54,9 @@ const withInputs = (row: SprintCapacityRow, inputs: RowInput[]): SprintCapacityR
   return { ...row, inputs: values, formats }
 }
 
+const failureMessage = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message ? error.message : fallback
+
 export function createCapacityState(sheetId: string, response: GetSheetResponse) {
   const queue = createRowInputQueue(inputs => saveRowInputs(sheetId, inputs))
   let snapshot: CapacitySnapshot = {
@@ -85,15 +88,46 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
       queue.prune(new Set(rows.map(row => row.rowKey))) // drop queued edits for removed assignees
       emit()
     },
-    async addColumn(name: string): Promise<string | null> {
+    // each returns an error message, or null when it worked
+    async insertColumn(name: string, index: number): Promise<string | null> {
       try {
-        const { customColumns } = await addCustomColumn(sheetId, name)
+        const { customColumns } = await addCustomColumn(sheetId, name, index)
         snapshot = { ...snapshot, customColumns, version: snapshot.version + 1 }
         emit()
         return null
       } catch (error) {
-        return error instanceof Error && error.message ? error.message : 'Could not add the column.'
+        return failureMessage(error, 'Could not add the column.')
       }
+    },
+    async renameColumn(columnKey: string, name: string): Promise<string | null> {
+      try {
+        const { customColumns } = await renameCustomColumn(sheetId, columnKey, name)
+        snapshot = { ...snapshot, customColumns } // headers only, so the table keeps its selection
+        emit()
+        return null
+      } catch (error) {
+        return failureMessage(error, 'Could not rename the column.')
+      }
+    },
+    async deleteColumns(columnKeys: string[]): Promise<string | null> {
+      for (const key of columnKeys) {
+        try {
+          const { customColumns } = await deleteCustomColumn(sheetId, key)
+          queue.dropColumns(new Set([key]))
+          const rows = snapshot.rows.map(row => {
+            const inputs = { ...row.inputs }
+            const formats = { ...row.formats }
+            delete inputs[key]
+            delete formats[key]
+            return { ...row, inputs, formats }
+          })
+          snapshot = { ...snapshot, rows, customColumns, version: snapshot.version + 1 }
+          emit()
+        } catch (error) {
+          return failureMessage(error, 'Could not delete the column.')
+        }
+      }
+      return null
     },
     setNotice(text: string) {
       clearTimeout(noticeTimer)
