@@ -39,7 +39,10 @@ export function WorkbookShell() {
     Record<string, Map<string, CellFormatting>>
   >({})
   const { workbook, session, sessions, ...workspace } = useWorkbook()
-  useSyncExternalStore(session?.capacity?.subscribe ?? noSubscribe, session?.capacity?.getSnapshot ?? noSnapshot)
+  const capacitySnapshot = useSyncExternalStore(
+    session?.capacity?.subscribe ?? noSubscribe,
+    session?.capacity?.getSnapshot ?? noSnapshot,
+  )
   const sheet = useSheet(session, workbook)
   // From Jira sheets get their own table, toolbar and refresh instead of the cell grid
   const table = session?.table ?? null
@@ -164,6 +167,16 @@ export function WorkbookShell() {
 
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
+  const refreshMessage = table
+    ? tableSnapshot?.message ?? ''
+    : session?.capacity
+      ? capacitySnapshot?.notice ?? ''
+      : sync.refreshMessage ?? ''
+
+  const refreshFailed = table
+    ? Boolean(tableSnapshot?.message)
+    : /fail|couldn.t|error/i.test(refreshMessage)
+    
   // the grid is memoised, so hand it stable callbacks that call the latest handlers
   const gridEvents = useRef<{ onChange: typeof sheet.onAfterChange; onSelection: (position: CellPosition) => void }>(
     { onChange: sheet.onAfterChange, onSelection: () => {} })
@@ -215,23 +228,14 @@ export function WorkbookShell() {
     sheetButtonRef.current?.focus({ preventScroll: true })
   }
 
-  const findSelectedFont = (position: CellPosition | null) => {
-    if (session?.capacity) return capacityRef.current?.getFormat(position)?.fontFamily  
-    if (sheet.load.state === 'ready') {
-      const cells = sheet.load.cells;
-      const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
-      return cell?.fontFamily;
-    }
-  }
-
-  const findSelectedSize = (position: CellPosition | null) => {
-    if (session?.capacity) return capacityRef.current?.getFormat(position)?.fontSize 
-    if (sheet.load.state === 'ready') {
-      const cells = sheet.load.cells;
-      const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
-      return cell?.fontSize;
-    }
-  }
+  const findCell = (position: CellPosition | null) =>
+    position && sheet.load.state === 'ready' && 'cells' in sheet.load
+      ? sheet.load.cells.find(c => c.rowIdx === position.rowIdx && c.colIdx === position.colIdx)
+      : undefined
+  const findSelectedFont = (position: CellPosition | null) =>
+    session?.capacity ? capacityRef.current?.getFormat(position)?.fontFamily : findCell(position)?.fontFamily
+  const findSelectedSize = (position: CellPosition | null) =>
+    session?.capacity ? capacityRef.current?.getFormat(position)?.fontSize : findCell(position)?.fontSize
 
   return (
     <>
@@ -250,17 +254,23 @@ export function WorkbookShell() {
         }
         onExport={format => void exportSheet(format)}
         isDisabled={toolbarDisabled}
+        refreshMessage={refreshMessage}
+        refreshFailed={refreshFailed}
         status={<>
           {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
           {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">
             Couldn't load worksheets: {workspace.error}
             <Button appearance="subtle" onClick={workbook.retryList}>Retry</Button>
           </div>}
-          <SheetStatus load={sheet.load} saveStatus={sheet.saveStatus} hasDraft={hasDraft}
-            retryLoad={sheet.retryLoad} retrySave={blocked ? () => {} : sheet.retrySave}
-            refreshMessage={table ? tableSnapshot?.message ?? '' : sync.refreshMessage}
+          <SheetStatus
+            load={sheet.load}
+            saveStatus={sheet.saveStatus}
+            hasDraft={hasDraft}
+            retryLoad={sheet.retryLoad}
+            retrySave={blocked ? () => {} : sheet.retrySave}
             filterLoading={table ? tableSnapshot?.busy === 'filter' : query.filterResult?.state === 'loading'}
-            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null} />
+            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null}
+          />
           {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.sync?.getSnapshot().refreshMessage || item.table?.getSnapshot().message)).map(item => {
             const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
             return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
@@ -385,6 +395,7 @@ export function WorkbookShell() {
           isPending={workspace.mutating} error={deleteError || workspace.deletionErrors[dialogSheet.id]}
           onClose={() => setDeleteId(null)} onDelete={async id => {
             gridRef.current?.commitEdit()
+            capacityRef.current?.commitEdit()
             const deleted = await workbook.delete(id)
             if (!deleted) setDeleteError(workbook.getSnapshot().deletionErrors[id] || 'Save changes successfully before deleting. Cancel and use the worksheet’s save retry or correction controls.')
             return deleted

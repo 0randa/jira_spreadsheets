@@ -9,41 +9,67 @@ import styles from './WorkbookShell.module.css'
 
 type Props = Pick<ReturnType<typeof useSheet>, 'load' | 'saveStatus' | 'retryLoad' | 'retrySave'> & {
   hasDraft: boolean
-  refreshMessage: string
   filterLoading: boolean
   filterError: string | null
 }
 
 export function SheetStatus({
-  load, saveStatus, hasDraft, retryLoad, retrySave, refreshMessage, filterLoading, filterError,
+  load,
+  saveStatus,
+  hasDraft,
+  retryLoad,
+  retrySave,
+  filterLoading,
+  filterError,
 }: Props) {
   return (
     <>
-      {refreshMessage && <div role="status" className={styles.status}>{refreshMessage}</div>}
-      {filterLoading && <div role="status" className={styles.status}>Running filter…</div>}
+      {filterLoading && (
+        <div role="status" className={styles.status}>
+          Running filter…
+        </div>
+      )}
+
       {filterError && (
         <div role="alert" className={`${styles.status} ${styles.error}`}>
           Couldn't apply filter: {filterError}
         </div>
       )}
+
       {(load.state === 'ready' || load.state === 'capacity-ready') && (
         <div role="status" className={styles.status}>
-          {saveStatus.saving ? 'Saving changes…' : saveStatus.error ? 'Changes not saved'
-            : hasDraft || saveStatus.unsaved ? 'Unsaved changes' : 'All changes saved'}
+          {saveStatus.saving
+            ? 'Saving changes…'
+            : saveStatus.error
+              ? 'Changes not saved'
+              : hasDraft || saveStatus.unsaved
+                ? 'Unsaved changes'
+                : 'All changes saved'}
         </div>
       )}
+
       {saveStatus.error && (
         <div role="alert" className={`${styles.sheetMessage} ${styles.error}`}>
           Couldn't save some changes: {saveStatus.error}
-          {saveStatus.retryable && <Button appearance="subtle" spacing="compact" onClick={retrySave}>Retry</Button>}
+          {saveStatus.retryable && (
+            <Button appearance="subtle" spacing="compact" onClick={retrySave}>
+              Retry
+            </Button>
+          )}
           {!saveStatus.pending && ' Correct the rejected cell to save it.'}
         </div>
       )}
-      {load.state === 'loading' && <div className={styles.sheetMessage}>Loading sheet…</div>}
+
+      {load.state === 'loading' && (
+        <div className={styles.sheetMessage}>Loading sheet…</div>
+      )}
+
       {load.state === 'error' && (
         <div role="alert" className={styles.sheetMessage}>
           Couldn't load the sheet: {load.message}
-          <Button appearance="subtle" spacing="compact" onClick={retryLoad}>Retry</Button>
+          <Button appearance="subtle" spacing="compact" onClick={retryLoad}>
+            Retry
+          </Button>
         </div>
       )}
     </>
