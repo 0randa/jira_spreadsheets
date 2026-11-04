@@ -4,8 +4,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 // Local filter logic and types: count active criteria and type query callbacks
 import { countActiveFields } from './fields'
+import { buildFilterJql } from './jql'
 import { METRIC_REQUIRED } from './types'
-import type { FilterProps, JqlEditorProps, QueryTab } from './types'
+import type { FilterProps, QueryTab, RunJqlProps } from './types'
 
 // Local UI component: Basic and raw JQL query controls
 import { QueryBuilder } from './QueryBuilder'
@@ -16,28 +17,32 @@ import styles from './QueryBuilder.module.css'
 import FilterButton from '@atlaskit/button/filter-button';
 import { FilterIconExp } from '../workbook/icons'
 
-type Props = FilterProps & JqlEditorProps & {
+type Props = FilterProps & RunJqlProps & {
+  jql: string
+  onJqlChange: (jql: string) => void
   isApplying: boolean
   onApply: () => void
   // a sheet-level filter has no metric, so Save doesn't need one
   showMetric?: boolean
 }
 
-/** The existing Filter button and popup; submission is supplied by the sheet controller. */
 export const CellQueryDialog = ({
   value,
   onChange,
+  jql,
+  onJqlChange,
   onRunJql,
-  initialJql,
   isApplying,
   onApply,
   showMetric = true,
 }: Props) => {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<QueryTab>('basic')
-  // shown after a Save attempt without a metric; disappears once one is picked
   const [triedSave, setTriedSave] = useState(false)
   const metricError = triedSave && !value.metric ? METRIC_REQUIRED : undefined
+  const [jqlError, setJqlError] = useState<string | null>(null)
+  const [isRunningJql, setIsRunningJql] = useState(false)
+  const isSaving = tab === 'basic' ? isApplying : isRunningJql
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const dialogId = useId()
@@ -46,11 +51,31 @@ export const CellQueryDialog = ({
     setTriedSave(false)
     triggerRef.current?.focus({ preventScroll: true })
   }
-  const save = () => {
+  const save = async () => {
     if (showMetric && !value.metric) { setTriedSave(true); return }
-    onApply()
+    if (tab === 'basic') { onApply(); return }
+
+    const query = jql.trim()
+    if (!query) { setJqlError('Enter a JQL query before running it.'); return }
+    setIsRunningJql(true)
+    setJqlError(null)
+    try {
+      await onRunJql(query, value.metric)
+    } catch (err) {
+      setJqlError(err instanceof Error ? err.message : 'The query could not be run. Please try again.')
+    } finally {
+      setIsRunningJql(false)
+    }
   }
   const count = countActiveFields(value)
+  const changeFilter = (next: typeof value) => {
+    const nextJql = buildFilterJql(next)
+    if (nextJql !== buildFilterJql(value)) {
+      onJqlChange(nextJql)
+      setJqlError(null)
+    }
+    onChange(next)
+  }
 
   useEffect(() => {
     if (!isOpen) return
@@ -86,7 +111,7 @@ export const CellQueryDialog = ({
         trailingMetric={count}
         isSelected={isOpen}
         onClick={() => {
-          if (!isOpen) setTab('basic')
+          if (!isOpen) { setTab('basic'); setJqlError(null) }
           setTriedSave(false)
           setIsOpen(!isOpen)
         }}
@@ -96,8 +121,13 @@ export const CellQueryDialog = ({
 
       {isOpen && (
         <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>
-          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} initialJql={initialJql}
-            tab={tab} onTabChange={setTab} metricError={metricError} showMetric={showMetric} />
+          <QueryBuilder value={value} onChange={changeFilter} tab={tab} onTabChange={setTab}
+            metricError={metricError} showMetric={showMetric} jql={jql} error={jqlError} isRunning={isRunningJql}
+            onJqlChange={(next) => {
+              onJqlChange(next)
+              setJqlError(null)
+            }} />
+
           <div className={styles.filterFooter}>
             <Button
               appearance='subtle'
@@ -105,15 +135,13 @@ export const CellQueryDialog = ({
             >
               Cancel
             </Button>
-            {tab === 'basic' && (
-              <Button
-                appearance='primary'
-                isDisabled={isApplying}
-                onClick={save}
-              >
-                {isApplying ? 'Saving...' : 'Save'}
-              </Button>
-            )}
+            <Button
+              appearance='primary'
+              isDisabled={isSaving || (tab === 'jql' && !jql.trim())}
+              onClick={save}
+            >
+              {isSaving ? 'Inserting...' : 'Insert'}
+            </Button>
           </div>
         </div>
       )}

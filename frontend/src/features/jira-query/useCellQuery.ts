@@ -2,28 +2,31 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
 import type { RunQueryResponse } from '../../../../shared/api'
 import { runQuery } from '@/api/queries'
+import { cellKey } from '@/features/grid/types'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import type { CellState, CellTicket } from '@/features/grid/cellState'
 import { EMPTY_FILTER } from './fields'
-import { buildFilterJql } from './jql'
+import { buildFilterJql, parseFilterJql } from './jql'
 import { METRIC_REQUIRED } from './types'
-import type { FilterState } from './types'
+import type { FilterState, Metric } from './types'
 
 type FilterResult =
   | { state: 'loading' }
   | { state: 'success'; result: RunQueryResponse }
   | { state: 'error'; message: string }
   | null
-const emptyQuery = { filter: EMPTY_FILTER, filterResult: null as FilterResult, rawError: null as string | null }
+const emptyQuery = { filter: EMPTY_FILTER, jql: '', filterResult: null as FilterResult, rawError: null as string | null }
 const noSubscription = () => () => {}
 
-/** Requests belong to a cell session, not the currently mounted grid or tab. */
+// Requests belong to a cell session, not the currently mounted grid or tab.
 export function createQueryController(cells: CellState) {
   let state = emptyQuery
   let alive = true
   let requestId = 0
   let basicTicket: CellTicket | null = null
   const pending = new Set<CellTicket>()
+  const applied = new Map<string, { jql: string; filter: FilterState }>()
+  let selectedCell: { key: string; input: unknown } | null = null
   const listeners = new Set<() => void>()
   const update = (next: typeof state) => {
     if (!alive) return
@@ -40,10 +43,29 @@ export function createQueryController(cells: CellState) {
       if (basicTicket) cells.cancelQuery(basicTicket)
       update({ ...state, filter: next, filterResult: null })
     },
-    async run(position: CellPosition, raw?: string) {
+    changeJql(jql: string) {
+      update({ ...state, jql })
+    },
+    selectCell(position: CellPosition) {
+      const input = cells.snapshot(position)?.input
+      const key = cellKey(position.rowIdx, position.colIdx)
+      if (selectedCell?.key === key && selectedCell.input === input) return
+      selectedCell = { key, input }
+      let filter = EMPTY_FILTER
+      if (input?.kind === 'jql') {
+        const saved = applied.get(key)
+        filter = saved?.jql === input.value.jql
+          ? { ...saved.filter, metric: input.value.metric }
+          : parseFilterJql(input.value.jql, input.value.metric) ?? { ...EMPTY_FILTER, metric: input.value.metric }
+      }
+      update({ ...state, filter, jql: input?.kind === 'jql' ? input.value.jql : '' })
+    },
+    async run(position: CellPosition, raw?: string, rawMetric?: Metric) {
       const basic = raw === undefined
       const jql = raw ?? buildFilterJql(state.filter) // made into JQL
-      const metric = basic ? state.filter.metric : 'count'
+      const filter = state.filter
+      const metric = basic ? filter.metric : rawMetric
+      if (!basic && !metric) throw new Error(METRIC_REQUIRED)
       if (!metric) { error(METRIC_REQUIRED); return }
 
       if (!basic && !jql.trim()) throw new Error('Enter a JQL query before running it.')
@@ -59,8 +81,11 @@ export function createQueryController(cells: CellState) {
       try {
         const result = await runQuery({ metric, jql })
         if (!alive || (basic && id !== requestId)) return
-        const applied = cells.finishQuery(ticket, { jql, metric }, result.value)
-        if (basic && id === requestId) update({ ...state, filterResult: applied ? { state: 'success', result } : null })
+        const inserted = cells.finishQuery(ticket, { jql, metric }, result.value)
+        const key = cellKey(position.rowIdx, position.colIdx)
+        if (inserted && basic) applied.set(key, { jql, filter })
+        else if (inserted) applied.delete(key)
+        if (basic && id === requestId) update({ ...state, filterResult: inserted ? { state: 'success', result } : null })
       } catch (cause) {
         if (alive && cells.current(ticket)) {
           const text = cause instanceof Error ? cause.message : String(cause)
@@ -103,6 +128,8 @@ export const useCellQuery = (
   return {
     ...state,
     handleFilterChange: (next: FilterState) => controller?.changeFilter(next),
+    handleJqlChange: (jql: string) => controller?.changeJql(jql),
+    handleCellSelect: (position: CellPosition) => controller?.selectCell(position),
     handleApplyFilter: async () => {
       const selected = selectedCellRef.current // gets the current cell position in form CellPosition: { rowIdx: number; colIdx: number } 
       if (!selected) { controller?.error('Select a spreadsheet cell first.'); return } // checking if a cell is selected or not
@@ -111,13 +138,14 @@ export const useCellQuery = (
 
       await controller.run(selected) // the actual logic for basic filter
     },
-    handleRunJql: async (jql: string) => {
+    handleRunJql: async (jql: string, metric: Metric | null) => {
+      if (!metric) throw new Error(METRIC_REQUIRED)
       if (!jql.trim()) throw new Error('Enter a JQL query before running it.')
       if (!gridRef.current?.isReady() || !controller) throw new Error('The spreadsheet is not ready yet.')
       const selected = selectedCellRef.current
       if (!selected) throw new Error('Please select a destination cell in the spreadsheet before running your query.')
       gridRef.current.commitEdit()
-      await controller.run(selected, jql)
+      await controller.run(selected, jql, metric)
     },
   }
 }

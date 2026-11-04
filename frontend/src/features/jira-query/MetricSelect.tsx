@@ -1,0 +1,43 @@
+import Select from '@atlaskit/select'
+import { useId } from 'react'
+
+import { METRIC_OPTIONS } from './fields'
+import type { Metric } from './types'
+
+import styles from './QueryBuilder.module.css'
+
+type Props = {
+  value: Metric | null
+  onChange: (metric: Metric) => void
+  error?: string
+}
+
+export const MetricSelect = ({ value, onChange, error }: Props) => {
+  const metricId = useId()
+
+  return (
+    <div className={styles.filterMetric}>
+      <label id={`${metricId}-label`} htmlFor={`${metricId}-input`} className={styles.filterMetricLabel}>
+        Metric <span aria-hidden='true'>*</span>
+      </label>
+      <Select
+        inputId={`${metricId}-input`}
+        labelId={`${metricId}-label`}
+        placeholder='Select one'
+        isInvalid={Boolean(error)}
+        aria-describedby={error ? `${metricId}-error` : undefined}
+        options={METRIC_OPTIONS}
+        value={METRIC_OPTIONS.find((option) => option.value === value) ?? null}
+        spacing='compact'
+        isSearchable={false}
+        menuPlacement='auto'
+        onChange={(option) => option && onChange(option.value)}
+      />
+      {error && (
+        <div id={`${metricId}-error`} className={styles.filterMetricError} role='alert'>
+          {error}
+        </div>
+      )}
+    </div>
+  )
+}

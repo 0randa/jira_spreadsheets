@@ -1,14 +1,11 @@
-// Atlaskit and React: metric dropdown and the open filter field
-import Select from '@atlaskit/select'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 
-// Local filter definitions: available fields and selection types
-import { EXTRA_FIELDS, FIELD_CONFIG, METRIC_OPTIONS } from './fields'
+import { EXTRA_FIELDS, FIELD_CONFIG } from './fields'
 import type { FilterField, FilterProps } from './types'
 
-// Local UI components: field icons and selectable options
 import { FilterIcon } from './FilterIcon'
 import { FilterOptions } from './FilterOptions'
+import { MetricSelect } from './MetricSelect'
 
 // Local styles: the Basic filter panel
 import styles from './QueryBuilder.module.css'
@@ -19,7 +16,6 @@ type Props = FilterProps & { metricError?: string; showMetric?: boolean }
 
 export const BasicFilter = ({ value, onChange, metricError, showMetric = true }: Props) => {
   const [pane, setPane] = useState<Pane>(null)
-  const metricId = useId()
   const addable = EXTRA_FIELDS.filter((field) => !value.fields.includes(field))
 
   const addField = (field: FilterField) => {
@@ -84,29 +80,13 @@ export const BasicFilter = ({ value, onChange, metricError, showMetric = true }:
           )}
         </div>
 
-        {showMetric && <div className={styles.filterMetric}>
-          <label id={`${metricId}-label`} htmlFor={`${metricId}-input`} className={styles.filterMetricLabel}>
-            Metric <span aria-hidden='true'>*</span>
-          </label>
-          <Select
-            inputId={`${metricId}-input`}
-            labelId={`${metricId}-label`}
-            placeholder='Select one'
-            isInvalid={Boolean(metricError)}
-            aria-describedby={metricError ? `${metricId}-error` : undefined}
-            options={METRIC_OPTIONS}
-            value={METRIC_OPTIONS.find((option) => option.value === value.metric) ?? null}
-            spacing='compact'
-            isSearchable={false}
-            menuPlacement='auto'
-            onChange={(option) => option && onChange({ ...value, metric: option.value })}
+        {showMetric && (
+          <MetricSelect
+            value={value.metric}
+            onChange={(metric) => onChange({ ...value, metric })}
+            error={metricError}
           />
-          {metricError && (
-            <div id={`${metricId}-error`} className={styles.filterMetricError} role='alert'>
-              {metricError}
-            </div>
-          )}
-        </div>}
+        )}
 
         <button
           type='button'

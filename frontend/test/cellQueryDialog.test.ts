@@ -1,5 +1,5 @@
-// React test renderer and Vitest: render controls and assert their interactions
-import { createElement, forwardRef } from 'react'
+import { createElement, forwardRef, useState } from 'react'
+import type { ComponentProps } from 'react'
 import type { ReactNode } from 'react'
 import { act, create } from 'react-test-renderer'
 import type { ReactTestRenderer } from 'react-test-renderer'
@@ -8,11 +8,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 // Frontend filter definitions: criteria supplied to the dialog under test
 import { EMPTY_FILTER } from '@/features/jira-query/fields'
 import { METRIC_REQUIRED } from '@/features/jira-query/types'
-import type { FilterState } from '@/features/jira-query/types'
+import type { FilterState, RunJqlProps } from '@/features/jira-query/types'
 
 // Frontend UI: the dialog whose tab-specific actions are tested
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { BasicFilter } from '@/features/jira-query/BasicFilter'
+import { MetricSelect } from '@/features/jira-query/MetricSelect'
+import { JqlError } from '@/features/jira-query/JqlError'
 
 // Exercise the actual dialog, tab switching, and JQL editor without Atlaskit's DOM dependencies.
 vi.mock('@atlaskit/button/default/button', () => ({
@@ -23,10 +25,17 @@ vi.mock('@atlaskit/button/default/button', () => ({
   }>(({ children, isDisabled, onClick }, ref) => createElement('button', { ref, disabled: isDisabled, onClick }, children)),
 }))
 vi.mock('@/features/jira-query/BasicFilter', () => ({ BasicFilter: () => null }))
+vi.mock('@/features/jira-query/MetricSelect', () => ({ MetricSelect: () => null }))
 vi.mock('@/features/workbook/icons', () => ({ FilterIconExp: () => null }))
 vi.mock('@atlaskit/button/filter-button', () => vi.importMock('@atlaskit/button/default/button'))
 
 let renderer: ReactTestRenderer | undefined
+
+type DialogProps = Omit<ComponentProps<typeof CellQueryDialog>, 'jql' | 'onJqlChange'> & { initialJql?: string }
+function Dialog({ initialJql = '', ...props }: DialogProps) {
+  const [jql, setJql] = useState(initialJql)
+  return createElement(CellQueryDialog, { ...props, jql, onJqlChange: setJql })
+}
 
 beforeEach(() => {
   vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
@@ -39,10 +48,10 @@ afterEach(() => {
 
 function openDialog(value: FilterState = EMPTY_FILTER, isApplying = false) {
   const onApply = vi.fn()
-  const onRunJql = vi.fn(async () => {})
+  const onRunJql = vi.fn<RunJqlProps['onRunJql']>(async () => {})
   const props = { value, onChange: vi.fn(), onRunJql, onApply, isApplying }
   act(() => {
-    renderer = create(createElement(CellQueryDialog, props))
+    renderer = create(createElement(Dialog, props))
   })
   const root = renderer!.root
   act(() => root.findAllByType('button')[0].props.onClick())
@@ -57,45 +66,106 @@ const doneFilter: FilterState = {
   ...countFilter, selected: { status: [{ label: 'Done', value: 'Done' }] },
 }
 
-test('Basic Save submits with or without additional criteria', () => {
+test('Basic Insert submits with or without additional criteria', () => {
   const { buttons, onApply, onRunJql, props } = openDialog(countFilter)
-  expect(buttons('Save')[0].props.disabled).toBe(false)
-  act(() => buttons('Save')[0].props.onClick())
+  expect(buttons('Insert')[0].props.disabled).toBe(false)
+  act(() => buttons('Insert')[0].props.onClick())
   expect(onApply).toHaveBeenCalledOnce()
-  act(() => renderer!.update(createElement(CellQueryDialog, { ...props, value: doneFilter })))
-  expect(buttons('Save')[0].props.disabled).toBe(false)
-  act(() => buttons('Save')[0].props.onClick())
+  act(() => renderer!.update(createElement(Dialog, { ...props, value: doneFilter })))
+  expect(buttons('Insert')[0].props.disabled).toBe(false)
+  act(() => buttons('Insert')[0].props.onClick())
   expect(onApply).toHaveBeenCalledTimes(2)
   expect(onRunJql).not.toHaveBeenCalled()
 })
 
-test('Basic Save without a metric shows an error instead of submitting', () => {
+test('Basic Insert without a metric shows an error instead of submitting', () => {
   const { root, buttons, onApply, props } = openDialog()
   const metricError = () => root.findByType(BasicFilter).props.metricError
   expect(metricError()).toBeUndefined()
-  act(() => buttons('Save')[0].props.onClick())
+  act(() => buttons('Insert')[0].props.onClick())
   expect(onApply).not.toHaveBeenCalled()
   expect(metricError()).toBe(METRIC_REQUIRED)
-  act(() => renderer!.update(createElement(CellQueryDialog, { ...props, value: countFilter })))
+  act(() => renderer!.update(createElement(Dialog, { ...props, value: countFilter })))
   expect(metricError()).toBeUndefined()
-  act(() => buttons('Save')[0].props.onClick())
+  act(() => buttons('Insert')[0].props.onClick())
   expect(onApply).toHaveBeenCalledOnce()
 })
 
-test('Basic Save remains disabled while applying', () => {
+test('Basic Insert remains disabled while applying', () => {
   const { buttons } = openDialog(doneFilter, true)
-  expect(buttons('Saving...')[0].props.disabled).toBe(true)
+  expect(buttons('Inserting...')[0].props.disabled).toBe(true)
 })
 
-test('JQL tab has no Basic Save and runs only its raw query', async () => {
+test('JQL tab Insert runs only its raw query with the selected metric', async () => {
   const { root, buttons, onApply, onRunJql } = openDialog(doneFilter)
   act(() => buttons('JQL')[0].props.onClick())
-  expect(buttons('Save')).toHaveLength(0)
-  expect(buttons('Run query')[0].props.disabled).toBe(true)
+  expect(buttons('Cancel')).toHaveLength(1)
+  expect(buttons('Insert')[0].props.disabled).toBe(true)
   act(() => root.findByType('textarea').props.onChange({ target: { value: 'status = Done' } }))
-  await act(async () => { await buttons('Run query')[0].props.onClick() })
-  expect(onRunJql).toHaveBeenCalledWith('status = Done')
+  await act(async () => { await buttons('Insert')[0].props.onClick() })
+  expect(onRunJql).toHaveBeenCalledWith('status = Done', 'count')
   expect(onApply).not.toHaveBeenCalled()
-  act(() => buttons('Basic')[0].props.onClick())
-  expect(buttons('Save')).toHaveLength(1)
+})
+
+test('JQL tab Insert without a metric shows an error instead of running', async () => {
+  const { root, buttons, onRunJql } = openDialog()
+  act(() => buttons('JQL')[0].props.onClick())
+  act(() => root.findByType('textarea').props.onChange({ target: { value: 'status = Done' } }))
+  await act(async () => { await buttons('Insert')[0].props.onClick() })
+  expect(onRunJql).not.toHaveBeenCalled()
+  expect(root.findByType(MetricSelect).props.error).toBe(METRIC_REQUIRED)
+})
+
+test('a dialog without Metric hides it and runs JQL with no metric', async () => {
+  const onRunJql = vi.fn<RunJqlProps['onRunJql']>(async () => {})
+  act(() => {
+    renderer = create(createElement(Dialog, {
+      value: EMPTY_FILTER, onChange: vi.fn(), onRunJql, onApply: vi.fn(),
+      isApplying: false, showMetric: false, initialJql: 'status = Done',
+    }))
+  })
+  const root = renderer!.root
+  act(() => root.findAllByType('button')[0].props.onClick())
+  expect(root.findAllByType(MetricSelect)).toHaveLength(0)
+  const insert = () => root.findAllByType('button').filter((b) => b.children.includes('Insert'))[0]
+  act(() => root.findAllByType('button').filter((b) => b.children.includes('JQL'))[0].props.onClick())
+  expect(root.findAllByType(MetricSelect)).toHaveLength(0)
+  await act(async () => { await insert().props.onClick() })
+  expect(onRunJql).toHaveBeenCalledWith('status = Done', null)
+})
+
+test('JQL tab shows the error from a failed run', async () => {
+  const { root, buttons, onRunJql } = openDialog(countFilter)
+  onRunJql.mockRejectedValueOnce(new Error('Bad JQL'))
+  act(() => buttons('JQL')[0].props.onClick())
+  act(() => root.findByType('textarea').props.onChange({ target: { value: 'nope' } }))
+  await act(async () => { await buttons('Insert')[0].props.onClick() })
+  const alert = root.findByType(JqlError)
+  expect(alert.props.message).toBe('Bad JQL')
+  expect(alert.findByProps({ role: 'alert' }).findAllByType('span').map(span => span.children[0]))
+    .toEqual(['JQL error:', 'Bad JQL'])
+})
+
+test('Basic filter changes write their JQL into the JQL tab', () => {
+  const { root, buttons, props } = openDialog(countFilter)
+  act(() => root.findByType(BasicFilter).props.onChange(doneFilter))
+  expect(props.onChange).toHaveBeenCalledWith(doneFilter)
+  act(() => buttons('JQL')[0].props.onClick())
+  expect(root.findByType('textarea').props.value).toBe('status IN ("Done")')
+  act(() => root.findByType('textarea').props.onChange({ target: { value: 'status = Done' } }))
+  act(() => root.findByType(MetricSelect).props.onChange('storyPoints'))
+  expect(root.findByType('textarea').props.value).toBe('status = Done')
+})
+
+test('the JQL tab shows the JQL it is given', () => {
+  act(() => {
+    renderer = create(createElement(CellQueryDialog, {
+      value: countFilter, onChange: vi.fn(), onRunJql: vi.fn(), onApply: vi.fn(), isApplying: false,
+      jql: 'status = Done', onJqlChange: vi.fn(),
+    }))
+  })
+  const root = renderer!.root
+  act(() => root.findAllByType('button')[0].props.onClick())
+  act(() => root.findAllByType('button').find(button => button.children.includes('JQL'))!.props.onClick())
+  expect(root.findByType('textarea').props.value).toBe('status = Done')
 })

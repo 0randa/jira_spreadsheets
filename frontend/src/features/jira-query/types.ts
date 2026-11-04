@@ -22,12 +22,18 @@ export type FilterProps = {
   onChange: (next: FilterState) => void
 }
 
-export const METRIC_REQUIRED = 'Select a metric before saving.'
+export const METRIC_REQUIRED = 'Select a metric before inserting.'
 
 export type QueryTab = 'basic' | 'jql'
 
+export type RunJqlProps = {
+  // metric is null when the dialog hides Metric, e.g. a From Jira sheet filter
+  onRunJql: (jql: string, metric: Metric | null) => Promise<void>
+}
+
 export type JqlEditorProps = {
-  onRunJql: (jql: string) => Promise<void>
-  // what the JQL box starts with, e.g. a sheet's saved filter
-  initialJql?: string
+  jql: string
+  onJqlChange: (jql: string) => void
+  error: string | null
+  isRunning: boolean
 }

@@ -20,6 +20,8 @@ type Replacement = { jql: string; editorMode: EditorMode }
 /** The toolbar's Filter for a From Jira sheet. No Metric: the filter picks the whole issue set. */
 export function SheetFilterControl({ table, snapshot }: Props) {
   const [filter, setFilter] = useState(EMPTY_FILTER)
+  // the JQL box starts from the sheet's saved Raw filter
+  const [jql, setJql] = useState(snapshot.editorMode === 'raw' ? snapshot.jql : '')
   const [replacement, setReplacement] = useState<Replacement | null>(null)
   const busy = Boolean(snapshot.busy)
 
@@ -41,7 +43,7 @@ export function SheetFilterControl({ table, snapshot }: Props) {
   return (
     <>
       <CellQueryDialog value={filter} onChange={setFilter} showMetric={false}
-        initialJql={snapshot.editorMode === 'raw' ? snapshot.jql : ''}
+        jql={jql} onJqlChange={setJql}
         isApplying={snapshot.busy === 'filter'}
         onApply={() => { void submit(buildFilterJql(filter), 'basic').catch(() => {}) }}
         onRunJql={jql => submit(jql, 'raw')} />

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CellChange, ChangeSource } from 'handsontable'
 import Button from '@atlaskit/button/default/button'
 import { cellKey } from '@/features/grid/types'
 import type { CellInput } from '@/features/grid/types'
@@ -130,6 +131,22 @@ export function WorkbookShell() {
   }
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
+  // the grid is memoised, so hand it stable callbacks that call the latest handlers
+  const gridEvents = useRef<{ onChange: typeof sheet.onAfterChange; onSelection: (position: CellPosition) => void }>(
+    { onChange: sheet.onAfterChange, onSelection: () => {} })
+  useEffect(() => {
+    gridEvents.current = {
+      onChange: sheet.onAfterChange,
+      onSelection: position => {
+        selectedCellRef.current = position
+        if (session) workbook.selectCell(session.id, position)
+        query.handleCellSelect(position)
+      },
+    }
+  })
+  const onGridChange = useCallback((changes: CellChange[] | null, source: ChangeSource) =>
+    gridEvents.current.onChange(changes, source), [])
+  const onGridSelection = useCallback((position: CellPosition) => gridEvents.current.onSelection(position), [])
   const isChoosing = workspace.isChoosing
   const blocked = Boolean(session && workspace.deletionErrors[session.id])
   const toolbarDisabled = isChoosing || !data || workspace.creating || workspace.mutating || blocked
@@ -195,8 +212,8 @@ export function WorkbookShell() {
             retryLoad={sheet.retryLoad} retrySave={blocked ? () => {} : sheet.retrySave}
             refreshMessage={table ? tableSnapshot?.message ?? '' : sync.refreshMessage}
             filterLoading={table ? tableSnapshot?.busy === 'filter' : query.filterResult?.state === 'loading'}
-            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : query.rawError} />
-          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.query?.getSnapshot().rawError || item.sync?.getSnapshot().refreshMessage || item.table?.getSnapshot().message)).map(item => {
+            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null} />
+          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.sync?.getSnapshot().refreshMessage || item.table?.getSnapshot().message)).map(item => {
             const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
             return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
               {name}: {item.saveStatus.error ? 'Changes not saved.' : 'A Jira operation failed.'}
@@ -243,6 +260,8 @@ export function WorkbookShell() {
                     key={session?.id ?? 'empty'}
                     value={query.filter}
                     onChange={query.handleFilterChange}
+                    jql={query.jql}
+                    onJqlChange={query.handleJqlChange}
                     onRunJql={query.handleRunJql}
                     isApplying={query.filterResult?.state === 'loading'}
                     onApply={query.handleApplyFilter}
@@ -256,11 +275,7 @@ export function WorkbookShell() {
             {session && table && tableSnapshot && sheet.load.state === 'ready' && <JiraTableGrid key={session.id}
               ref={gridRef} table={table} snapshot={tableSnapshot} />}
             {data && session && !table && sheet.load.state === 'ready' && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cellFormatting={cellFormatting} cells={sheet.cells}
-              selectedCell={session.selection} onChange={sheet.onAfterChange}
-              onSelection={position => {
-                selectedCellRef.current = position
-                workbook.selectCell(session.id, position)
-              }} />}
+              selectedCell={session.selection} onChange={onGridChange} onSelection={onGridSelection} />}
           </div>
           {workspace.state === 'ready' && isChoosing && <WorksheetChooser
             onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}

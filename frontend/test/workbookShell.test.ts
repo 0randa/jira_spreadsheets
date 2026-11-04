@@ -75,8 +75,8 @@ vi.mock('@/features/toolbar/SpreadsheetToolbar', () => ({
     createElement('div', null, queryControl),
 }))
 vi.mock('@/features/jira-query/CellQueryDialog', () => ({
-  CellQueryDialog: ({ onRunJql }: { onRunJql: (jql: string) => Promise<void> }) =>
-    createElement('button', { onClick: () => onRunJql('status = Done') }, 'Run raw query'),
+  CellQueryDialog: ({ onRunJql }: { onRunJql: (jql: string, metric: 'count') => Promise<void> }) =>
+    createElement('button', { onClick: () => onRunJql('status = Done', 'count') }, 'Run raw query'),
 }))
 
 const grid = vi.hoisted(() => ({ mounted: vi.fn(), unmounted: vi.fn(), write: vi.fn() }))
