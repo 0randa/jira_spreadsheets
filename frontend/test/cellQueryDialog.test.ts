@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 // Frontend filter definitions: criteria supplied to the dialog under test
 import { EMPTY_FILTER } from '@/features/jira-query/fields'
 import { METRIC_REQUIRED } from '@/features/jira-query/types'
-import type { FilterState } from '@/features/jira-query/types'
+import type { FilterState, RunJqlProps } from '@/features/jira-query/types'
 
 // Frontend UI: the dialog whose tab-specific actions are tested
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
@@ -48,7 +48,7 @@ afterEach(() => {
 
 function openDialog(value: FilterState = EMPTY_FILTER, isApplying = false) {
   const onApply = vi.fn()
-  const onRunJql = vi.fn(async (_jql: string, _metric: string | null) => {})
+  const onRunJql = vi.fn<RunJqlProps['onRunJql']>(async () => {})
   const props = { value, onChange: vi.fn(), onRunJql, onApply, isApplying }
   act(() => {
     renderer = create(createElement(Dialog, props))
@@ -117,7 +117,7 @@ test('JQL tab Insert without a metric shows an error instead of running', async 
 })
 
 test('a dialog without Metric hides it and runs JQL with no metric', async () => {
-  const onRunJql = vi.fn(async (_jql: string, _metric: string | null) => {})
+  const onRunJql = vi.fn<RunJqlProps['onRunJql']>(async () => {})
   act(() => {
     renderer = create(createElement(Dialog, {
       value: EMPTY_FILTER, onChange: vi.fn(), onRunJql, onApply: vi.fn(),
