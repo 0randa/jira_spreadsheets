@@ -22,6 +22,8 @@ type Props = FilterProps & RunJqlProps & {
   onJqlChange: (jql: string) => void
   isApplying: boolean
   onApply: () => void
+  // a sheet-level filter has no metric, so Save doesn't need one
+  showMetric?: boolean
 }
 
 export const CellQueryDialog = ({
@@ -32,6 +34,7 @@ export const CellQueryDialog = ({
   onRunJql,
   isApplying,
   onApply,
+  showMetric = true,
 }: Props) => {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<QueryTab>('basic')
@@ -49,7 +52,7 @@ export const CellQueryDialog = ({
     triggerRef.current?.focus({ preventScroll: true })
   }
   const save = async () => {
-    if (!value.metric) { setTriedSave(true); return }
+    if (showMetric && !value.metric) { setTriedSave(true); return }
     if (tab === 'basic') { onApply(); return }
 
     const query = jql.trim()
@@ -119,11 +122,12 @@ export const CellQueryDialog = ({
       {isOpen && (
         <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>
           <QueryBuilder value={value} onChange={changeFilter} tab={tab} onTabChange={setTab}
-            metricError={metricError} jql={jql} error={jqlError} isRunning={isRunningJql}
+            metricError={metricError} showMetric={showMetric} jql={jql} error={jqlError} isRunning={isRunningJql}
             onJqlChange={(next) => {
               onJqlChange(next)
               setJqlError(null)
             }} />
+
           <div className={styles.filterFooter}>
             <Button
               appearance='subtle'

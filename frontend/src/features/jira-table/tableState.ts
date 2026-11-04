@@ -1,0 +1,191 @@
+import { useSyncExternalStore } from 'react'
+import type { CustomColumn, EditorMode, FromJiraConfig, FromJiraRow, GetSheetResponse, RowInput } from '../../../../shared/api'
+import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs, setFromJiraFilter } from '@/api/jiraSheets'
+import { getSheet } from '@/api/sheets'
+import { refreshSheet } from '@/api/sync'
+import { SAVED_STATUS } from '@/features/grid/saveQueue'
+import type { SaveStatus } from '@/features/grid/saveQueue'
+import { nextColumnName, rowsToData, uniqueColumnName } from './table'
+
+export type TableSnapshot = {
+  rows: FromJiraRow[]
+  customColumns: CustomColumn[]
+  // Handsontable edits this array in place; it's only rebuilt when rows or columns change
+  data: string[][]
+  jql: string
+  editorMode: EditorMode
+  saveStatus: SaveStatus
+  busy: '' | 'filter' | 'refresh' | 'column'
+  message: string
+}
+
+// the backend's wording when a filter change would clear custom values
+export const CONFIRM_NEEDED = 'Confirm filter replacement'
+
+const toMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
+const inputKey = (input: RowInput) => `${input.rowKey}\u0000${input.columnKey}`
+
+const fromResponse = (response: GetSheetResponse) => {
+  const config = (response.config ?? {}) as FromJiraConfig
+  const rows = (response.rows ?? []) as FromJiraRow[]
+  const customColumns = config.customColumns ?? []
+  return { rows, customColumns, data: rowsToData(rows, customColumns), jql: config.jql ?? '', editorMode: config.editorMode ?? 'basic' }
+}
+
+/** One From Jira sheet's rows, custom-value saves and Jira operations. Lives with the session, not the grid. */
+export function createTableState(sheetId: string, response: GetSheetResponse) {
+  let state: TableSnapshot = { ...fromResponse(response), saveStatus: SAVED_STATUS, busy: '', message: '' }
+  let alive = true
+  // bumped on every local edit, so a reload started before it can't overwrite it
+  let revision = 0
+  let loadTicket = 0
+  let isEditing = () => false
+  const listeners = new Set<() => void>()
+  const update = (patch: Partial<TableSnapshot>) => {
+    if (!alive) return
+    state = { ...state, ...patch }
+    listeners.forEach(listener => listener())
+  }
+
+  // custom values save one batch at a time; edits made meanwhile merge into the next batch
+  const pending = new Map<string, RowInput>()
+  let failed = ''
+  let inFlight = false
+  const saveStatus = (): SaveStatus => ({
+    pending: inFlight || pending.size > 0,
+    saving: inFlight,
+    unsaved: inFlight || pending.size > 0 || Boolean(failed),
+    retryable: !inFlight && pending.size > 0,
+    error: failed || null,
+  })
+  const flush = () => {
+    if (!alive || inFlight || pending.size === 0) return
+    const batch = [...pending.values()]
+    pending.clear()
+    inFlight = true
+    update({ saveStatus: saveStatus() })
+    saveRowInputs({ sheetId, inputs: batch }).then(
+      () => { failed = '' },
+      (error: unknown) => {
+        // put the batch back, unless the value was edited again meanwhile
+        for (const input of batch) if (!pending.has(inputKey(input))) pending.set(inputKey(input), input)
+        failed = toMessage(error)
+      },
+    ).finally(() => {
+      inFlight = false
+      update({ saveStatus: saveStatus() })
+      // after a failure wait for the next edit or retry
+      if (!failed) flush()
+    })
+  }
+  const whenSaved = () => new Promise<void>((resolve, reject) => {
+    const check = () => {
+      if (inFlight) return
+      if (failed) { listeners.delete(check); reject(new Error('Save changes successfully first.')) }
+      else if (pending.size === 0) { listeners.delete(check); resolve() }
+    }
+    listeners.add(check)
+    check()
+  })
+
+  const reload = async (fromRemote = false) => {
+    const ticket = ++loadTicket
+    const seen = revision
+    const response = await getSheet(sheetId)
+    // a newer load won, or someone typed since this one started
+    if (!alive || ticket !== loadTicket) return
+    if (fromRemote && (seen !== revision || pending.size || inFlight || isEditing())) return
+    update(fromResponse(response))
+  }
+  // one Jira or column operation at a time; saves finish first so nothing is lost
+  const run = async (busy: TableSnapshot['busy'], operation: () => Promise<void>) => {
+    if (!alive || state.busy) return
+    update({ busy, message: '' })
+    try {
+      await whenSaved()
+      await operation()
+      update({ busy: '' })
+    } catch (error) {
+      update({ busy: '', message: toMessage(error) })
+      throw error
+    }
+  }
+
+  return {
+    getSnapshot: () => state,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    attach: (editing: () => boolean) => { isEditing = editing; return () => { isEditing = () => false } },
+    /** Records the user's custom-value edits (Handsontable already shows them) and saves them. */
+    edit(inputs: RowInput[]) {
+      if (!alive || inputs.length === 0) return
+      revision++
+      const rows = new Map(state.rows.map(row => [row.rowKey, row]))
+      for (const input of inputs) {
+        const row = rows.get(input.rowKey)
+        if (row) row.inputs = { ...row.inputs, [input.columnKey]: input.value }
+        pending.set(inputKey(input), input)
+      }
+      flush()
+    },
+    whenSaved,
+    retry: flush,
+    /** Saves a new sheet filter. Throws so the filter dialog can show why, e.g. invalid JQL or CONFIRM_NEEDED. */
+    setFilter: (jql: string, editorMode: EditorMode, confirmed = false) => run('filter', async () => {
+      await setFromJiraFilter({ sheetId, jql, editorMode, confirmed })
+      await reload()
+    }),
+    refresh: () => run('refresh', async () => {
+      await refreshSheet(sheetId)
+      await reload()
+    }).catch(() => {}),
+    /** Inserts count new columns at position among the custom columns. Reloads even if one fails. */
+    insertColumns: (count: number, position: number) => run('column', async () => {
+      try {
+        let columns = state.customColumns
+        for (let i = 0; i < count; i++) {
+          columns = (await addCustomColumn({ sheetId, name: nextColumnName(columns), position: position + i })).customColumns
+        }
+      } finally {
+        await reload()
+      }
+    }),
+    /**
+     * Renames custom columns from their name-row cells. A blank name is skipped; a failure
+     * or a busy sheet puts the saved names back, so a cell never shows a name that wasn't saved
+     */
+    renameColumns: async (renames: { columnKey: string; name: string }[]) => {
+      if (!alive || renames.length === 0) return
+      const named = renames.filter(rename => rename.name.trim())
+      if (state.busy || named.length === 0) { update({ data: rowsToData(state.rows, state.customColumns) }); return }
+      await run('column', async () => {
+        try {
+          let columns = state.customColumns
+          for (const { columnKey, name } of named) {
+            columns = (await renameCustomColumn({ sheetId, columnKey, name: uniqueColumnName(name, columns, columnKey) })).customColumns
+          }
+        } finally {
+          await reload()
+        }
+      })
+    },
+    /** Deletes these custom columns and their values. Reloads even if one fails. */
+    deleteColumns: (columnKeys: string[]) => run('column', async () => {
+      try {
+        for (const columnKey of columnKeys) await deleteCustomColumn({ sheetId, columnKey })
+      } finally {
+        await reload()
+      }
+    }),
+    /** Another viewer changed this sheet. Reload unless that would drop something typed here. */
+    remote: () => reload(true).catch(() => { /* the next event or a manual refresh catches up */ }),
+    dispose() { alive = false; listeners.clear() },
+  }
+}
+export type TableState = ReturnType<typeof createTableState>
+
+const noSubscription = () => () => {}
+const empty = () => null
+
+/** The active table's snapshot for React, or null on a blank-grid sheet. */
+export const useTable = (table: TableState | null) =>
+  useSyncExternalStore(table?.subscribe ?? noSubscription, table?.getSnapshot ?? empty)

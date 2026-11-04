@@ -160,12 +160,17 @@ export type SaveRowInputsResponse = {
   saved: number;
 };
 
+// position is where among the custom columns it goes (0 = first),
+// left out means after the last one
 export type AddCustomColumnRequest = {
   sheetId: string;
   name: string;
+  position?: number;
 };
 
-export type RenameCustomColumnRequest = AddCustomColumnRequest & {
+export type RenameCustomColumnRequest = {
+  sheetId: string;
+  name: string;
   columnKey: string;
 };
 

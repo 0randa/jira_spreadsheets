@@ -48,7 +48,7 @@ afterEach(() => {
 
 function openDialog(value: FilterState = EMPTY_FILTER, isApplying = false) {
   const onApply = vi.fn()
-  const onRunJql = vi.fn(async (_jql: string, _metric: string) => {})
+  const onRunJql = vi.fn(async (_jql: string, _metric: string | null) => {})
   const props = { value, onChange: vi.fn(), onRunJql, onApply, isApplying }
   act(() => {
     renderer = create(createElement(Dialog, props))
@@ -114,6 +114,24 @@ test('JQL tab Insert without a metric shows an error instead of running', async 
   await act(async () => { await buttons('Insert')[0].props.onClick() })
   expect(onRunJql).not.toHaveBeenCalled()
   expect(root.findByType(MetricSelect).props.error).toBe(METRIC_REQUIRED)
+})
+
+test('a dialog without Metric hides it and runs JQL with no metric', async () => {
+  const onRunJql = vi.fn(async (_jql: string, _metric: string | null) => {})
+  act(() => {
+    renderer = create(createElement(Dialog, {
+      value: EMPTY_FILTER, onChange: vi.fn(), onRunJql, onApply: vi.fn(),
+      isApplying: false, showMetric: false, initialJql: 'status = Done',
+    }))
+  })
+  const root = renderer!.root
+  act(() => root.findAllByType('button')[0].props.onClick())
+  expect(root.findAllByType(MetricSelect)).toHaveLength(0)
+  const insert = () => root.findAllByType('button').filter((b) => b.children.includes('Insert'))[0]
+  act(() => root.findAllByType('button').filter((b) => b.children.includes('JQL'))[0].props.onClick())
+  expect(root.findAllByType(MetricSelect)).toHaveLength(0)
+  await act(async () => { await insert().props.onClick() })
+  expect(onRunJql).toHaveBeenCalledWith('status = Done', null)
 })
 
 test('JQL tab shows the error from a failed run', async () => {

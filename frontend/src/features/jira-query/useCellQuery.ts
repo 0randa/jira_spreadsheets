@@ -138,7 +138,8 @@ export const useCellQuery = (
 
       await controller.run(selected) // the actual logic for basic filter
     },
-    handleRunJql: async (jql: string, metric: Metric) => {
+    handleRunJql: async (jql: string, metric: Metric | null) => {
+      if (!metric) throw new Error(METRIC_REQUIRED)
       if (!jql.trim()) throw new Error('Enter a JQL query before running it.')
       if (!gridRef.current?.isReady() || !controller) throw new Error('The spreadsheet is not ready yet.')
       const selected = selectedCellRef.current

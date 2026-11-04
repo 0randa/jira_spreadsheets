@@ -36,7 +36,9 @@ export function createRefreshController(sheetId: string, cells: CellState) {
         const position = cellReferenceToPosition(result.cell)
         if (!position) continue
         const ticket = tickets.get(cellKey(position.rowIdx, position.colIdx))
-        if (ticket) cells.refresh(ticket, result.ok ? String(result.count) : `#ERROR: ${result.error}`)
+        if (!ticket) continue
+        if (result.ok) cells.refresh(ticket, String(result.count), result.count)
+        else cells.refresh(ticket, `#ERROR: ${result.error}`)
       }
     } catch {
       message = 'Refresh failed. Please try again.'

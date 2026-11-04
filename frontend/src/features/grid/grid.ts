@@ -8,6 +8,8 @@ import type { Cell, CellInput, CellPosition, JqlValue } from './types'
 export type LoadedGrid = {
   data: string[][]
   jql: Map<string, JqlValue>
+  // the saved jira answer per jql cell, only cells that have one
+  results: Map<string, number>
 }
 
 // only edits a person made get saved. loadData/updateData and our own
@@ -23,13 +25,15 @@ const USER_SOURCES: ReadonlySet<string> = new Set([
 
 /**
  * Turns the saved cells into the 200 x 26 grid Handsontable shows.
- * jql cells show their query as text, the query itself goes in the map
+ * jql cells show their saved result, or their query as text until one is
+ * saved. the query itself goes in the map
  */
 export const cellsToGrid = (cells: Cell[]): LoadedGrid => {
   const data = Array.from({ length: ROW_COUNT }, () =>
     Array<string>(COL_COUNT).fill(''),
   )
   const jql = new Map<string, JqlValue>()
+  const results = new Map<string, number>()
 
   for (const cell of cells) {
     const { rowIdx, colIdx } = cell
@@ -43,15 +47,16 @@ export const cellsToGrid = (cells: Cell[]): LoadedGrid => {
         data[rowIdx][colIdx] = cell.value
         break
       case 'jql':
-        data[rowIdx][colIdx] = `JQL: ${cell.value.jql}`
+        data[rowIdx][colIdx] = cell.result === null ? `JQL: ${cell.value.jql}` : String(cell.result)
         jql.set(cellKey(rowIdx, colIdx), cell.value)
+        if (cell.result !== null) results.set(cellKey(rowIdx, colIdx), cell.result)
         break
       case 'empty':
         break
     }
   }
 
-  return { data, jql }
+  return { data, jql, results }
 }
 
 const isBlank = (value: unknown) =>

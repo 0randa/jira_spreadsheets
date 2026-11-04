@@ -7,6 +7,11 @@
   background-repeat: no-repeat !important;
 }
 
+/* From Jira: row 1 names the columns */
+.spreadsheet-grid .jira-name-row {
+  font-weight: 600;
+}
+
 /* .spreadsheet-grid .cell-bold {
   font-weight: bold !important;
 }

@@ -1,6 +1,7 @@
 import type { SetFromJiraFilterResponse } from "../../shared/api";
 import type { Request } from "@forge/resolver";
 import { searchFromJiraIssues } from "../clients/jira";
+import { notifySheet } from "../clients/realtime";
 import * as sheets from "../repositories/sheets";
 import * as jiraRows from "../repositories/jiraRows";
 import { ensureMigrated } from "../repositories/migrations";
@@ -28,7 +29,7 @@ export const setFromJiraFilter = async (
   if (!isObject(req.payload)) throw new Error("An object payload is required.");
   const { jql, editorMode, confirmed } = req.payload;
   await ensureMigrated();
-  return rebuildFromJiraRows(
+  const response = await rebuildFromJiraRows(
     projectId,
     sheetId,
     {
@@ -39,4 +40,6 @@ export const setFromJiraFilter = async (
     searchFromJiraIssues,
     { jql, editorMode, confirmed },
   );
+  if (response.changed) await notifySheet(projectId, sheetId, "jira_changed");
+  return response;
 };

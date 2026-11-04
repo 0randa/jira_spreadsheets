@@ -25,6 +25,7 @@ export type CellFormatting = {
   isStrikethrough: boolean;
   fontFamily: string | null | undefined;
   fontSize: number | null | undefined;
+  fontColor: string | null | undefined;
 }
 
 export type GridWriteSource = 'jql-result' | 'refresh'

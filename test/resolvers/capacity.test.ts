@@ -8,10 +8,12 @@ const handlers = vi.hoisted(() => ({
   saveProjectRowInputs: vi.fn(),
   listProjectSprints: vi.fn(),
   ensureMigrated: vi.fn(),
+  notifySheet: vi.fn(),
 }));
 vi.mock("../../src/services/capacity", () => handlers);
 vi.mock("../../src/services/sprint", () => handlers);
 vi.mock("../../src/repositories/migrations", () => handlers);
+vi.mock("../../src/clients/realtime", () => handlers);
 vi.mock("../../src/repositories/sheets", () => ({}));
 vi.mock("../../src/repositories/jiraRows", () => ({}));
 vi.mock("../../src/clients/jira", () => ({
@@ -66,6 +68,7 @@ test("slice 1: list resolver uses Forge context and wraps the service result", a
 });
 
 test("slices 5/7/8: mutations forward changed data with trusted project and user", async () => {
+  handlers.saveProjectRowInputs.mockResolvedValueOnce({ saved: 1 });
   const inputs = [
     {
       rowKey: "assignee:a",
@@ -92,6 +95,7 @@ test("slices 5/7/8: mutations forward changed data with trusted project and user
     request({
       sheetId: "s1",
       name: "Notes",
+      position: 0,
     }),
   );
   expect(handlers.addProjectCustomColumn).toHaveBeenCalledWith(
@@ -99,6 +103,7 @@ test("slices 5/7/8: mutations forward changed data with trusted project and user
     "s1",
     "Notes",
     expect.any(Object),
+    0,
   );
   await renameCustomColumn(
     request({
@@ -127,6 +132,19 @@ test("slices 5/7/8: mutations forward changed data with trusted project and user
     expect.any(Object),
   );
   expect(handlers.ensureMigrated).toHaveBeenCalledTimes(4);
+  // each saved change tells the project's other viewers
+  expect(handlers.notifySheet).toHaveBeenCalledTimes(4);
+  expect(handlers.notifySheet).toHaveBeenCalledWith(
+    "10000",
+    "s1",
+    "cell_changed",
+  );
+});
+
+test("a row save that saved nothing tells no one", async () => {
+  handlers.saveProjectRowInputs.mockResolvedValueOnce({ saved: 0 });
+  await saveRowInputs(request({ sheetId: "s1", inputs: [] }));
+  expect(handlers.notifySheet).not.toHaveBeenCalled();
 });
 
 test("invalid context and missing sheet IDs reject before mutation", async () => {

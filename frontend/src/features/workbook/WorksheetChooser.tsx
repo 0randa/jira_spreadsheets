@@ -31,11 +31,13 @@ const cardStyles = xcss({
 type Props = {
   onBack?: () => void
   onCreateBlank?: () => void
+  onCreateFromJira?: () => void
   isPending?: boolean
   creationBlocked?: boolean
 }
 
-export function WorksheetChooser({ onBack, onCreateBlank, isPending = false, creationBlocked = false }: Props) {
+export function WorksheetChooser({ onBack, onCreateBlank, onCreateFromJira, isPending = false, creationBlocked = false }: Props) {
+  const creators: Partial<Record<string, () => void>> = { blank: onCreateBlank, jira: onCreateFromJira }
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -71,12 +73,12 @@ export function WorksheetChooser({ onBack, onCreateBlank, isPending = false, cre
             {worksheetOptions.map((option) => (
               <Pressable
                 key={option.id}
-                isDisabled={isPending || (option.id === 'blank' && creationBlocked)}
+                isDisabled={isPending || (Boolean(creators[option.id]) && creationBlocked)}
                 xcss={cardStyles}
                 data-card-colour={option.colour}
                 aria-label={option.name}
                 aria-describedby={`worksheet-description-${option.id}`}
-                onClick={() => option.id === 'blank' && onCreateBlank ? onCreateBlank() : setUnavailable(option.name)}
+                onClick={() => { const create = creators[option.id]; if (create) create(); else setUnavailable(option.name) }}
               >
                 <span className={`${styles.preview} ${styles[option.colour]}`} aria-hidden="true">
                   {Array.from({ length: 9 }, (_, index) => <span key={index} />)}

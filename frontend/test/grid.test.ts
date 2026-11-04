@@ -49,6 +49,17 @@ test('cellsToGrid keeps jql queries in the map, not the text', () => {
   expect(jql.get('2:3')).toEqual(value)
 })
 
+test('cellsToGrid shows a saved jql result instead of the query', () => {
+  const value = { jql: 'status = Done', metric: 'count' as const }
+  const { data, results } = cellsToGrid([
+    { ...base, rowIdx: 2, colIdx: 3, kind: 'jql', value, result: 53, syncedAt: null },
+    { ...base, rowIdx: 2, colIdx: 4, kind: 'jql', value, result: null, syncedAt: null },
+  ])
+  expect(data[2][3]).toBe('53')
+  expect(results.get('2:3')).toBe(53)
+  expect(results.has('2:4')).toBe(false)
+})
+
 test('cellsToGrid skips cells outside the grid', () => {
   const { data } = cellsToGrid([
     { ...base, rowIdx: 200, colIdx: 0, kind: 'manual', value: 'x' },

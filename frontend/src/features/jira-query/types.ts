@@ -27,7 +27,8 @@ export const METRIC_REQUIRED = 'Select a metric before inserting.'
 export type QueryTab = 'basic' | 'jql'
 
 export type RunJqlProps = {
-  onRunJql: (jql: string, metric: Metric) => Promise<void>
+  // metric is null when the dialog hides Metric, e.g. a From Jira sheet filter
+  onRunJql: (jql: string, metric: Metric | null) => Promise<void>
 }
 
 export type JqlEditorProps = {

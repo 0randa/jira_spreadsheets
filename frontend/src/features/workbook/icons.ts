@@ -13,6 +13,7 @@ import TextBoldIcon from '@atlaskit/icon/core/text-bold';
 import TextItalicIcon from '@atlaskit/icon/core/text-italic';
 import FilterIcon from '@atlaskit/icon/core/filter';
 import TextStrikethroughIcon from '@atlaskit/icon/core/text-strikethrough';
+import TextStyleIcon from '@atlaskit/icon/core/text-style';
 
 // These Atlaskit entry points ship as CommonJS. Vite 8 exposes their module
 // object to ESM callers, while the Node test runner unwraps the default export.
@@ -37,3 +38,4 @@ export const BoldIcon = iconComponent(TextBoldIcon)
 export const ItalicsIcon = iconComponent(TextItalicIcon)
 export const FilterIconExp = iconComponent(FilterIcon)
 export const StrikethroughIcon = iconComponent(TextStrikethroughIcon)
+export const TextColourIcon = iconComponent(TextStyleIcon)

@@ -154,7 +154,7 @@ test('chooser cards and Back preserve the existing named sheet and mounted grid'
 
   act(() => button('Add worksheet').props.onClick())
   expect(button('Refresh').props.disabled).toBe(true)
-  for (const name of ['From Jira', 'Sprint Capacity Planning', 'Import CSV']) {
+  for (const name of ['Sprint Capacity Planning', 'Import CSV']) {
     act(() => button(name).props.onClick())
     expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Not yet available')
     act(() => button('Back').props.onClick())
@@ -207,7 +207,7 @@ test('a query completing under the chooser still writes and saves to the origina
   })
   expect(grid.write).toHaveBeenCalledWith({ rowIdx: 2, colIdx: 1 }, '12', 'jql-result')
   expect(saveCells).toHaveBeenCalledWith('saved-sheet', [
-    { rowIdx: 2, colIdx: 1, kind: 'jql', value: { jql: 'status = Done', metric: 'count' } },
+    { rowIdx: 2, colIdx: 1, kind: 'jql', value: { jql: 'status = Done', metric: 'count' }, result: 12 },
   ])
   expect(grid.unmounted).not.toHaveBeenCalled()
 })

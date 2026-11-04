@@ -1,0 +1,137 @@
+// React and Handsontable: the From Jira table. Lettered like a normal sheet; row 1 names the columns.
+// Jira columns are read-only, custom columns take values and formulas
+import { HotTable } from '@handsontable/react-wrapper'
+import type { HotTableRef } from '@handsontable/react-wrapper'
+import type Handsontable from 'handsontable'
+import { HyperFormula } from 'hyperformula'
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
+import type { SpreadsheetGridHandle } from '@/features/grid/types'
+// the blank grid's module registers every Handsontable plugin; registering twice throws
+import '@/features/grid/SpreadsheetGrid'
+import { JIRA_COLUMNS, changesToRenames, changesToRowInputs } from './table'
+import type { TableSnapshot, TableState } from './tableState'
+
+type Props = {
+  table: TableState
+  snapshot: TableSnapshot
+}
+
+const JIRA_COUNT = JIRA_COLUMNS.length
+
+export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
+  function JiraTableGrid({ table, snapshot }, ref) {
+    const hotRef = useRef<HotTableRef>(null)
+    const hot = () => hotRef.current?.hotInstance
+    const engine = useMemo(() => HyperFormula.buildEmpty({ licenseKey: 'internal-use-in-handsontable' }), [])
+
+    // remote reloads wait while a custom value is being typed
+    useEffect(() => table.attach(() => Boolean(hot()?.getActiveEditor()?.isOpened())), [table])
+
+    const history = (action: 'undo' | 'redo') => {
+      const plugin = hot()?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
+      if (action === 'undo' ? plugin?.isUndoAvailable() : plugin?.isRedoAvailable()) plugin?.[action]()
+    }
+
+    // the selected columns, left to right. Jira columns come first and never move
+    const selectedColumns = () => {
+      const range = hot()?.getSelectedRangeLast()
+      if (!range || range.from.col === null || range.to.col === null) return null
+      return { first: Math.min(range.from.col, range.to.col), last: Math.max(range.from.col, range.to.col) }
+    }
+    // right-click like Excel/Sheets: insert as many columns as are selected, delete every selected one
+    // memoised so Handsontable doesn't rebuild its menu on every render
+    const contextMenu = useMemo(() => ({
+      items: {
+        cut: {},
+        copy: {},
+        separator: { name: '---------' },
+        insert_left: {
+          name: 'Insert column left',
+          disabled: () => (selectedColumns()?.first ?? 0) < JIRA_COUNT,
+          callback: () => {
+            const columns = selectedColumns()
+            if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.first - JIRA_COUNT).catch(() => {})
+          },
+        },
+        insert_right: {
+          name: 'Insert column right',
+          disabled: () => (selectedColumns()?.last ?? 0) < JIRA_COUNT - 1,
+          callback: () => {
+            const columns = selectedColumns()
+            if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.last - JIRA_COUNT + 1).catch(() => {})
+          },
+        },
+        // opens the column's name cell, same as double-clicking it
+        rename_column: {
+          name: 'Rename column',
+          disabled: () => {
+            const columns = selectedColumns()
+            return !columns || columns.first !== columns.last || columns.first < JIRA_COUNT
+          },
+          callback: () => {
+            const columns = selectedColumns()
+            if (!columns) return
+            hot()?.selectCell(0, columns.first)
+            hot()?.getActiveEditor()?.beginEditing()
+          },
+        },
+        delete_columns: {
+          name: 'Delete column',
+          disabled: () => (selectedColumns()?.first ?? 0) < JIRA_COUNT,
+          callback: () => {
+            const columns = selectedColumns()
+            if (!columns) return
+            const ids = snapshot.customColumns.slice(columns.first - JIRA_COUNT, columns.last - JIRA_COUNT + 1).map(column => column.id)
+            void table.deleteColumns(ids).catch(() => {})
+          },
+        },
+      },
+    }), [table, snapshot.customColumns])
+
+    useImperativeHandle(ref, () => ({
+      isReady: () => Boolean(hot()),
+      commitEdit: () => hot()?.getActiveEditor()?.finishEditing(),
+      getData: () => hot()?.getData() ?? [],
+      undo: () => history('undo'),
+      redo: () => history('redo'),
+      writeCell: ({ rowIdx, colIdx }, value, source) => {
+        const instance = hot()
+        if (!instance) throw new Error('Table is not ready.')
+        instance.setDataAtCell(rowIdx, colIdx, value, source)
+      },
+      // plain text only; Handsontable skips the read-only Jira columns on paste
+      copy: () => hot()?.getPlugin('copyPaste').copy(),
+      paste: async () => {
+        const text = await navigator.clipboard.readText().catch(() => '')
+        if (text) hot()?.getPlugin('copyPaste').paste(text)
+      },
+    }), [])
+
+    return (
+      <HotTable
+        ref={hotRef}
+        className="spreadsheet-grid"
+        data={snapshot.data}
+        colHeaders
+        rowHeaders
+        fixedRowsTop={1}
+        width="100%"
+        height="100%"
+        colWidths={(colIdx: number) => colIdx === 1 ? 320 : 140}
+        licenseKey="non-commercial-and-evaluation"
+        cells={(row, col) => ({
+          // custom column names are edited in place, like an Excel table header
+          readOnly: col < JIRA_COUNT,
+          className: row === 0 ? 'jira-name-row' : '',
+        })}
+        undoRedo
+        formulas={{ engine }}
+        contextMenu={contextMenu}
+        afterChange={(changes, source) => {
+          table.edit(changesToRowInputs(changes, source, snapshot.rows, snapshot.customColumns))
+          void table.renameColumns(changesToRenames(changes, source, snapshot.customColumns)).catch(() => {})
+        }}
+      />
+    )
+  },
+)

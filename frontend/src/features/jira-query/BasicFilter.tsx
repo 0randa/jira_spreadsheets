@@ -12,9 +12,9 @@ import styles from './QueryBuilder.module.css'
 
 type Pane = FilterField | 'add' | null
 
-type Props = FilterProps & { metricError?: string }
+type Props = FilterProps & { metricError?: string; showMetric?: boolean }
 
-export const BasicFilter = ({ value, onChange, metricError }: Props) => {
+export const BasicFilter = ({ value, onChange, metricError, showMetric = true }: Props) => {
   const [pane, setPane] = useState<Pane>(null)
   const addable = EXTRA_FIELDS.filter((field) => !value.fields.includes(field))
 
@@ -80,11 +80,13 @@ export const BasicFilter = ({ value, onChange, metricError }: Props) => {
           )}
         </div>
 
-        <MetricSelect
-          value={value.metric}
-          onChange={(metric) => onChange({ ...value, metric })}
-          error={metricError}
-        />
+        {showMetric && (
+          <MetricSelect
+            value={value.metric}
+            onChange={(metric) => onChange({ ...value, metric })}
+            error={metricError}
+          />
+        )}
 
         <button
           type='button'

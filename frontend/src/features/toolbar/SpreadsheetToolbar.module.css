@@ -19,3 +19,36 @@
 .fontSize {
   width: 72px;
 }
+
+.swatchGrid {
+  display: grid;
+  grid-template-columns: repeat(10, 32px);
+  gap: 8px;
+}
+
+.swatch {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 6px;
+  background: var(--swatch-color);
+  cursor: pointer;
+  display: grid;
+  place-items: center; /* centres the tick */
+}
+
+.swatch:hover {
+  filter: brightness(0.95);
+}
+
+.swatch:focus-visible {
+  outline: 2px solid var(--ds-border-focused, #4688ec);
+  outline-offset: 2px;
+}
+
+/* tick colour: set per swatch so it stays readable */
+.swatch[aria-pressed="true"] {
+  color: var(--swatch-tick, #fff); /* icon uses currentcolor */
+}
