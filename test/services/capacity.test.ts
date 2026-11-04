@@ -376,3 +376,32 @@ test("SQL failing after create keeps the sheet and Refresh fills it", async () =
   await rebuildJiraRows("10000", sheet.id, repo, search);
   expect([...rows.keys()]).toEqual(["assignee:alice"]);
 });
+
+test("a custom column goes in at its position, or last without one", async () => {
+  const { repo } = capacityFixture();
+  await populate(repo);
+  const add = (name: string, position?: unknown) =>
+    addProjectCustomColumn("10000", "s1", name, repo, position);
+  await add("B");
+  await add("D");
+  await add("A", 0);
+  const { customColumns } = await add("C", 2);
+  expect(customColumns.map((column) => column.name)).toEqual([
+    "A",
+    "B",
+    "C",
+    "D",
+  ]);
+});
+
+test("a bad custom column position changes nothing", async () => {
+  const { repo, sheet } = capacityFixture();
+  await populate(repo);
+  await addProjectCustomColumn("10000", "s1", "Notes", repo);
+  for (const position of [-1, 1.5, 2, "0"]) {
+    await expect(
+      addProjectCustomColumn("10000", "s1", "Bad", repo, position),
+    ).rejects.toThrow("Invalid custom column position.");
+  }
+  expect(sheet.config?.customColumns).toHaveLength(1);
+});

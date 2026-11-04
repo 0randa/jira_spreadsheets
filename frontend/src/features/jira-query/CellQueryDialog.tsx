@@ -19,6 +19,8 @@ import { FilterIconExp } from '../workbook/icons'
 type Props = FilterProps & JqlEditorProps & {
   isApplying: boolean
   onApply: () => void
+  // a sheet-level filter has no metric, so Save doesn't need one
+  showMetric?: boolean
 }
 
 /** The existing Filter button and popup; submission is supplied by the sheet controller. */
@@ -26,8 +28,10 @@ export const CellQueryDialog = ({
   value,
   onChange,
   onRunJql,
+  initialJql,
   isApplying,
   onApply,
+  showMetric = true,
 }: Props) => {
   const [isOpen, setIsOpen] = useState(false)
   const [tab, setTab] = useState<QueryTab>('basic')
@@ -43,7 +47,7 @@ export const CellQueryDialog = ({
     triggerRef.current?.focus({ preventScroll: true })
   }
   const save = () => {
-    if (!value.metric) { setTriedSave(true); return }
+    if (showMetric && !value.metric) { setTriedSave(true); return }
     onApply()
   }
   const count = countActiveFields(value)
@@ -92,8 +96,8 @@ export const CellQueryDialog = ({
 
       {isOpen && (
         <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>
-          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} tab={tab} onTabChange={setTab}
-            metricError={metricError} />
+          <QueryBuilder value={value} onChange={onChange} onRunJql={onRunJql} initialJql={initialJql}
+            tab={tab} onTabChange={setTab} metricError={metricError} showMetric={showMetric} />
           <div className={styles.filterFooter}>
             <Button
               appearance='subtle'

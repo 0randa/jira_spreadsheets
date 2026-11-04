@@ -1,4 +1,4 @@
-import type { Cell, SheetSummary } from '../../../../shared/api'
+import type { Cell, CreateSheetRequest, SheetSummary } from '../../../../shared/api'
 import { createSheet, getSheet, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { subscribeSheetEvents } from '@/api/realtime'
@@ -12,6 +12,8 @@ import { createQueryController } from '@/features/jira-query/useCellQuery'
 import type { QueryController } from '@/features/jira-query/useCellQuery'
 import { createRefreshController } from '@/features/grid/useSheetSync'
 import type { RefreshController } from '@/features/grid/useSheetSync'
+import { createTableState } from '@/features/jira-table/tableState'
+import type { TableState } from '@/features/jira-table/tableState'
 
 export type SheetLoad =
   | { state: 'loading' }
@@ -27,6 +29,8 @@ export type WorksheetSession = {
   selection: CellPosition | null
   query: QueryController | null
   sync: RefreshController | null
+  // From Jira sheets only; their cells/queue/query/sync stay null
+  table: TableState | null
   cleanup: (() => void)[]
 }
 export type RenameFailure = { kind: 'conflict' | 'error'; message: string }
@@ -68,9 +72,18 @@ export function createWorkbookState() {
       const response = await getSheet(session.id)
       if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session || state.deletionErrors[session.id]) return
       if (response.sheet.id !== session.id) throw new Error('The server returned a different worksheet.')
-      const { data, jql } = cellsToGrid(response.cells)
+      const sheet = state.sheets.find(item => item.id === session.id) ?? response.sheet
+      if (response.sheet.type === 'from_jira') {
+        const table = createTableState(session.id, response)
+        session.table = table
+        session.cleanup.push(table.subscribe(() => { session.saveStatus = table.getSnapshot().saveStatus; publish() }))
+        session.load = { state: 'ready', grid: [], cells: [], sheet }
+        publish()
+        return
+      }
+      const { data, jql, results } = cellsToGrid(response.cells)
       const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
-      const cells = createCellState(data, jql, queue)
+      const cells = createCellState(data, jql, queue, results)
       session.cells = cells
       session.queue = queue
       session.query = createQueryController(cells)
@@ -81,7 +94,7 @@ export function createWorkbookState() {
         state: 'ready',
         grid: data,
         cells: response.cells,
-        sheet: state.sheets.find(sheet => sheet.id === session.id) ?? response.sheet,
+        sheet,
       }
       publish()
     } catch (error) {
@@ -93,7 +106,7 @@ export function createWorkbookState() {
   const ensureSession = (id: string) => {
     if (sessions.has(id) || state.deletionErrors[id]) return
     const session: WorksheetSession = { id, load: { state: 'loading' }, cells: null, queue: null,
-      saveStatus: SAVED_STATUS, selection: null, query: null, sync: null, cleanup: [] }
+      saveStatus: SAVED_STATUS, selection: null, query: null, sync: null, table: null, cleanup: [] }
     sessions.set(id, session)
     void load(session)
   }
@@ -132,6 +145,7 @@ export function createWorkbookState() {
     session.cleanup.forEach(cleanup => cleanup())
     session.query?.dispose()
     session.sync?.dispose()
+    session.table?.dispose()
     session.cells?.dispose()
     sessions.delete(id)
   }
@@ -166,6 +180,7 @@ export function createWorkbookState() {
       do {
         rerun.set(id, false)
         const session = sessions.get(id)
+        if (session?.table && !state.deletionErrors[id]) { await session.table.remote(); continue }
         if (!session?.cells || state.deletionErrors[id]) break
         const cells = session.cells
         const seen = await cells.prepareRemote()
@@ -202,6 +217,23 @@ export function createWorkbookState() {
     await listen()
     for (const id of sessions.keys()) void syncRemote(id)
   }
+  const create = async (request: CreateSheetRequest) => {
+    if (!alive || state.state !== 'ready' || state.creating || state.mutating || state.needsReconcile) return
+    const generationAtStart = generation
+    publish({ creating: true, createError: '' })
+    try {
+      const { sheet } = await createSheet(request)
+      if (!alive || generationAtStart !== generation) return
+      const sheets = [...state.sheets.filter(item => item.id !== sheet.id), sheet].sort((a, b) => a.order - b.order)
+      publish({ sheets, activeId: sheet.id, isChoosing: false, creating: false })
+      ensureSession(sheet.id)
+    } catch {
+      if (!alive || generationAtStart !== generation) return
+      publish({ creating: false, needsReconcile: true,
+        createError: 'Could not confirm worksheet creation. Check the reloaded tabs before trying again.' })
+      await reconcile()
+    }
+  }
   return {
     getSnapshot: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
@@ -227,23 +259,9 @@ export function createWorkbookState() {
     openChooser() { if (state.state === 'ready' && !state.creating && !state.mutating) publish({ isChoosing: true, createError: state.needsReconcile ? state.createError : '' }) },
     closeChooser() { if (state.activeId && !state.creating && !state.mutating) publish({ isChoosing: false }) },
     reconcile,
-    async createBlank() {
-      if (!alive || state.state !== 'ready' || state.creating || state.mutating || state.needsReconcile) return
-      const generationAtStart = generation
-      publish({ creating: true, createError: '' })
-      try {
-        const { sheet } = await createSheet({ type: 'blank' })
-        if (!alive || generationAtStart !== generation) return
-        const sheets = [...state.sheets.filter(item => item.id !== sheet.id), sheet].sort((a, b) => a.order - b.order)
-        publish({ sheets, activeId: sheet.id, isChoosing: false, creating: false })
-        ensureSession(sheet.id)
-      } catch {
-        if (!alive || generationAtStart !== generation) return
-        publish({ creating: false, needsReconcile: true,
-          createError: 'Could not confirm worksheet creation. Check the reloaded tabs before trying again.' })
-        await reconcile()
-      }
-    },
+    createBlank: () => create({ type: 'blank' }),
+    // the backend searches Jira before it makes the sheet, so this can take a moment
+    createFromJira: () => create({ type: 'from_jira' }),
     async rename(id: string, input: string): Promise<RenameFailure | null> {
       if (!alive || state.mutating || state.creating || state.deletionErrors[id]) return { kind: 'error', message: 'Finish the current worksheet operation first.' }
       const name = input.trim()
@@ -295,7 +313,7 @@ export function createWorkbookState() {
       session?.query?.cancelPending()
       session?.sync?.cancelPending()
       try {
-        try { await session?.queue?.whenSaved() } catch {
+        try { await (session?.queue ?? session?.table)?.whenSaved() } catch {
           if (alive && generation === generationAtStart) {
             session?.cells?.suspend(false)
             return false

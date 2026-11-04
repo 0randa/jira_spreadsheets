@@ -8,8 +8,8 @@ import type { JqlEditorProps } from './types'
 // Local styles: the JQL input and request feedback
 import styles from './QueryBuilder.module.css'
 
-export const JqlEditor = ({ onRunJql }: JqlEditorProps) => {
-  const [jql, setJql] = useState('')
+export const JqlEditor = ({ onRunJql, initialJql = '' }: JqlEditorProps) => {
+  const [jql, setJql] = useState(initialJql)
   const [isRunning, setIsRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

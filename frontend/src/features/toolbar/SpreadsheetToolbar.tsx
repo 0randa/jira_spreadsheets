@@ -36,6 +36,8 @@ type Props = {
   queryControl: ReactNode
   onCopy: () => void
   onPaste: () => void
+  // false on sheets that can't save formatting yet (From Jira); the format controls are greyed out
+  canFormat?: boolean
 }
 
 const resolvedSwatchColor = (button: HTMLButtonElement) => {
@@ -58,6 +60,7 @@ export function SpreadsheetToolbar({
   queryControl,
   onCopy,
   onPaste,
+  canFormat = true,
 }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
   const [colourOpen, setColourOpen] = useState(false)
@@ -121,7 +124,7 @@ export function SpreadsheetToolbar({
       />
 
       {/* Font family dropdown */}
-      <DropdownMenu
+      {canFormat ? <DropdownMenu
         trigger={selectedFont(selectedCell.current) ?? 'Arial'}
         shouldFitContainer
       >
@@ -129,7 +132,7 @@ export function SpreadsheetToolbar({
           <DropdownItem onClick={() => setFont('Arial')}>Arial</DropdownItem>
           <DropdownItem onClick={() => setFont('Georgia')}>Georgia</DropdownItem>
         </DropdownItemGroup>
-      </DropdownMenu>
+      </DropdownMenu> : <Button isDisabled>Arial</Button>}
 
       {/* Font size dropdown */}
       <Select
@@ -138,6 +141,7 @@ export function SpreadsheetToolbar({
         value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
         spacing="compact"
         isSearchable
+        isDisabled={!canFormat}
         menuPortalTarget={document.body}
         onChange={option => {
           if (option) setFontSize(option.value)
@@ -149,18 +153,21 @@ export function SpreadsheetToolbar({
         appearance="subtle"
         icon={BoldIcon}
         label="Bold"
+        isDisabled={!canFormat}
         onClick={() => toggleFormatting('isBold', null, null, null)}
       />
       <IconButton
         appearance="subtle"
         icon={ItalicsIcon}
         label="Italics"
+        isDisabled={!canFormat}
         onClick={() => toggleFormatting('isItalic', null, null, null)}
       />
       <IconButton
         appearance="subtle"
         icon={StrikethroughIcon}
         label="Strikethrough"
+        isDisabled={!canFormat}
         onClick={() => toggleFormatting('isStrikethrough', null, null, null)}
       />
 
@@ -182,6 +189,7 @@ export function SpreadsheetToolbar({
               appearance="subtle"
               icon={TextColourIcon}
               label="Text Colour"
+              isDisabled={!canFormat}
             />
           )}
         </PopupTrigger>

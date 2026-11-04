@@ -192,6 +192,10 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 255
+                position:
+                  type: integer
+                  minimum: 0
+                  description: Index among the custom columns (0 = first). Omitted appends after the last one.
       responses:
         "200":
           $ref: '#/components/responses/CustomColumns'

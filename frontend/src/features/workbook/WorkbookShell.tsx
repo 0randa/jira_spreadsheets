@@ -12,6 +12,9 @@ import { useCellQuery } from '@/features/jira-query/useCellQuery'
 import { SpreadsheetGrid } from '@/features/grid/SpreadsheetGrid'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
+import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
+import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
+import { useTable } from '@/features/jira-table/tableState'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetActionsDialog } from './WorksheetActionsDialog'
@@ -31,6 +34,9 @@ export function WorkbookShell() {
   >({})
   const { workbook, session, sessions, ...workspace } = useWorkbook()
   const sheet = useSheet(session, workbook)
+  // From Jira sheets get their own table, toolbar and refresh instead of the cell grid
+  const table = session?.table ?? null
+  const tableSnapshot = useTable(table)
   const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
   const gridRef = useRef<SpreadsheetGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
@@ -61,7 +67,8 @@ export function WorkbookShell() {
   }, [sheet.load, session?.id, formatOverridesBySheet])
   
   const toggleFormatting = (position: CellPosition, property: keyof CellFormatting, font: string | null, fontSize: number | null, fontColor: string | null) => {
-    if (!session) return
+    // From Jira can't save formatting yet; its format controls are greyed out
+    if (!session || table) return
     const key = cellKey(position.rowIdx, position.colIdx)
 
     if (sheet.load.state === 'ready') {
@@ -174,7 +181,9 @@ export function WorkbookShell() {
   return (
     <>
       <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
-        isRefreshing={sync.isRefreshing} onRefresh={sync.refresh} onExport={format => void exportSheet(format)}
+        isRefreshing={table ? tableSnapshot?.busy === 'refresh' : sync.isRefreshing}
+        onRefresh={table ? () => { gridRef.current?.commitEdit(); void table.refresh() } : sync.refresh}
+        onExport={format => void exportSheet(format)}
         isDisabled={toolbarDisabled}
         status={<>
           {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
@@ -183,10 +192,11 @@ export function WorkbookShell() {
             <Button appearance="subtle" onClick={workbook.retryList}>Retry</Button>
           </div>}
           <SheetStatus load={sheet.load} saveStatus={sheet.saveStatus} hasDraft={hasDraft}
-            retryLoad={sheet.retryLoad} retrySave={blocked ? () => {} : sheet.retrySave} refreshMessage={sync.refreshMessage}
-            filterLoading={query.filterResult?.state === 'loading'}
+            retryLoad={sheet.retryLoad} retrySave={blocked ? () => {} : sheet.retrySave}
+            refreshMessage={table ? tableSnapshot?.message ?? '' : sync.refreshMessage}
+            filterLoading={table ? tableSnapshot?.busy === 'filter' : query.filterResult?.state === 'loading'}
             filterError={query.filterResult?.state === 'error' ? query.filterResult.message : query.rawError} />
-          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.query?.getSnapshot().rawError || item.sync?.getSnapshot().refreshMessage)).map(item => {
+          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.query?.getSnapshot().rawError || item.sync?.getSnapshot().refreshMessage || item.table?.getSnapshot().message)).map(item => {
             const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
             return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
               {name}: {item.saveStatus.error ? 'Changes not saved.' : 'A Jira operation failed.'}
@@ -225,22 +235,27 @@ export function WorkbookShell() {
             onRedo={() => gridRef.current?.redo()}
             selectedFont={findSelectedFont}
             selectedSize={findSelectedSize}
+            canFormat={!table}
             queryControl={
-              <CellQueryDialog
-                key={session?.id ?? 'empty'}
-                value={query.filter}
-                onChange={query.handleFilterChange}
-                onRunJql={query.handleRunJql}
-                isApplying={query.filterResult?.state === 'loading'}
-                onApply={query.handleApplyFilter}
-              />
+              table && tableSnapshot
+                ? <SheetFilterControl key={session?.id} table={table} snapshot={tableSnapshot} />
+                : <CellQueryDialog
+                    key={session?.id ?? 'empty'}
+                    value={query.filter}
+                    onChange={query.handleFilterChange}
+                    onRunJql={query.handleRunJql}
+                    isApplying={query.filterResult?.state === 'loading'}
+                    onApply={query.handleApplyFilter}
+                  />
             }
           />
         </div>
         <div id="worksheet-content" className={styles.content}>
           <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
             ref={element => { if (element) element.inert = isChoosing || blocked || workspace.mutating }}>
-            {data && session && sheet.load.state === 'ready' && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cellFormatting={cellFormatting} cells={sheet.cells}
+            {session && table && tableSnapshot && sheet.load.state === 'ready' && <JiraTableGrid key={session.id}
+              ref={gridRef} table={table} snapshot={tableSnapshot} />}
+            {data && session && !table && sheet.load.state === 'ready' && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cellFormatting={cellFormatting} cells={sheet.cells}
               selectedCell={session.selection} onChange={sheet.onAfterChange}
               onSelection={position => {
                 selectedCellRef.current = position
@@ -249,6 +264,7 @@ export function WorkbookShell() {
           </div>
           {workspace.state === 'ready' && isChoosing && <WorksheetChooser
             onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}
+            onCreateFromJira={workbook.createFromJira}
             isPending={workspace.creating || workspace.mutating} creationBlocked={workspace.needsReconcile} />}
         </div>
         {workspace.sheets.length > 0 && <WorksheetTabs sheet={activeSheet} worksheets={workspace.sheets}

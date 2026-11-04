@@ -13,6 +13,7 @@ import styles from './QueryBuilder.module.css'
 type Props = FilterProps & JqlEditorProps & {
   tab: QueryTab
   metricError?: string
+  showMetric?: boolean
   onTabChange: (tab: QueryTab) => void
 }
 
@@ -20,9 +21,11 @@ export const QueryBuilder = ({
   value,
   onChange,
   onRunJql,
+  initialJql,
   tab,
   onTabChange,
   metricError,
+  showMetric,
 }: Props) => {
 
   const id = useId()
@@ -67,10 +70,10 @@ export const QueryBuilder = ({
       </div>
 
       <div className={styles.tabPanel} id={`${id}-basic-panel`} role="tabpanel" aria-labelledby={`${id}-basic-tab`} hidden={tab !== 'basic'}>
-        {tab === 'basic' && <BasicFilter value={value} onChange={onChange} metricError={metricError} />}
+        {tab === 'basic' && <BasicFilter value={value} onChange={onChange} metricError={metricError} showMetric={showMetric} />}
       </div>
       <div className={styles.tabPanel} id={`${id}-jql-panel`} role="tabpanel" aria-labelledby={`${id}-jql-tab`} hidden={tab !== 'jql'}>
-        {tab === 'jql' && <JqlEditor onRunJql={onRunJql} />}
+        {tab === 'jql' && <JqlEditor onRunJql={onRunJql} initialJql={initialJql} />}
       </div>
     </div>
   )
