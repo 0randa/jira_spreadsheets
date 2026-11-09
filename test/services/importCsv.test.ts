@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
+import { MAX_IMPORT_BYTES } from "../../shared/api";
 import {
   importProjectCsv,
-  MAX_IMPORT_BYTES,
   parseImportCsv,
 } from "../../src/services/importCsv";
 import { loadSheet, saveSheetCells } from "../../src/services/sheet";
