@@ -115,6 +115,8 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       td.style.fontFamily = formatting?.fontFamily ?? ''
       td.style.fontSize = formatting?.fontSize ? `${formatting.fontSize}px` : ''
       td.style.color = formatting?.fontColor ?? ''
+      td.style.backgroundColor = formatting?.fillColor ?? ''
+      td.style.textAlign = formatting?.hAlign ?? ''
     }
 
     useImperativeHandle(ref, () => ({

@@ -331,10 +331,13 @@
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Toolbar editing actions remain unfinished.
-    - Copy/Paste, Bold/Italic and font colour buttons have no handlers; font size only logs a selection; Sum opens placeholder content.
+    - Undo/redo and copy/paste work.
+    - Font, font size, bold, italic, strikethrough, text colour, fill colour and left/centre/right align apply to the selected cell, show straight away and are saved. "No fill" clears the fill.
+    - Formatting applies to one selected cell, not a range.
+    - Cell outlines (borders) can't be set yet; Sum opens placeholder content.
   - How:
     - [SpreadsheetToolbar.tsx](frontend/src/features/toolbar/SpreadsheetToolbar.tsx) composes Atlaskit controls and accepts `queryControl`.
+    - Fill swatches save the colour as a hex code; `null` means no fill, so the cell follows the theme background.
     - Grid-native editing and clipboard handling operate separately from the toolbar buttons.
   - Justification:
     - Injected query controls let worksheets reuse the toolbar while retaining their own query and cell state.

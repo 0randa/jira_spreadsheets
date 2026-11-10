@@ -9,7 +9,9 @@ export type {
   JqlCellValue as JqlValue,
   SaveCellResult,
   SaveCellsResponse,
+  HAlign,
 } from '../../../../shared/api'
+import type { HAlign } from '../../../../shared/api'
 
 // must match ROW_COUNT / COL_COUNT in src/services/sheet.ts
 export const ROW_COUNT = 200
@@ -26,7 +28,12 @@ export type CellFormatting = {
   fontFamily: string | null | undefined;
   fontSize: number | null | undefined;
   fontColor: string | null | undefined;
+  fillColor: string | null;
+  hAlign: HAlign | null;
 }
+
+// the font settings toggleFormatting changes; fill and align have their own setters
+export type FontProperty = 'isBold' | 'isItalic' | 'isStrikethrough' | 'fontFamily' | 'fontSize' | 'fontColor'
 
 export type GridWriteSource = 'jql-result' | 'refresh'
 

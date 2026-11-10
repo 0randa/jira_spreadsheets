@@ -5,7 +5,7 @@ import { cellKey } from '@/features/grid/types'
 import type { CellInput } from '@/features/grid/types'
 import { downloadCsv, downloadPdf } from '@/features/import-export/exportSheet'
 import type { ExportFormat } from '@/features/import-export/exportSheet'
-import type { CellFormatting, CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import type { CellFormatting, CellPosition, FontProperty, HAlign, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
 import { useUnsavedChangesWarning } from '@/features/grid/useUnsavedChangesWarning'
@@ -55,7 +55,9 @@ export function WorkbookShell() {
           isStrikethrough: cell.isStrikethrough,
           fontFamily: cell.fontFamily ?? 'Arial',
           fontSize: cell.fontSize,
-          fontColor: cell.fontColor
+          fontColor: cell.fontColor,
+          fillColor: cell.fillColor,
+          hAlign: cell.hAlign,
         })
       }
     }
@@ -67,22 +69,51 @@ export function WorkbookShell() {
     return formatting
   }, [sheet.load, session?.id, formatOverridesBySheet])
   
-  const toggleFormatting = (position: CellPosition, property: keyof CellFormatting, font: string | null, fontSize: number | null, fontColor: string | null) => {
+  // the cell's formatting as shown now, or its saved values if it has none yet
+  const currentFormatting = (position: CellPosition): CellFormatting => {
+    const shown = cellFormatting.get(cellKey(position.rowIdx, position.colIdx))
+    if (shown) return shown
+
+    const savedCells = sheet.load.state === 'ready' ? sheet.load.cells : []
+    const cell = savedCells.find(cell => cell.rowIdx === position.rowIdx && cell.colIdx === position.colIdx)
+    return {
+      isBold: cell?.isBold ?? false,
+      isItalic: cell?.isItalic ?? false,
+      isStrikethrough: cell?.isStrikethrough ?? false,
+      fontFamily: cell?.fontFamily ?? 'Arial',
+      fontSize: cell?.fontSize ?? null,
+      fontColor: cell?.fontColor ?? null,
+      fillColor: cell?.fillColor ?? null,
+      hAlign: cell?.hAlign ?? null,
+    }
+  }
+
+  // shows the new formatting straight away, then saves it
+  const saveFormatting = (sheetId: string, position: CellPosition, next: CellFormatting, input: CellInput) => {
+    const key = cellKey(position.rowIdx, position.colIdx)
+    setFormatOverridesBySheet(previous => {
+      const sheetOverrides = new Map(previous[sheetId] ?? [])
+      sheetOverrides.set(key, next)
+      return { ...previous, [sheetId]: sheetOverrides }
+    })
+
+    void saveCells(sheetId, [input]).then(response => {
+      const failures = response.results.filter(result => !result.ok)
+      setFormatError(failures.length > 0
+        ? `Couldn't save formatting: ${failures.map(result => result.error).join('; ')}`
+        : '')
+    }).catch(error => {
+      setFormatError(`Couldn't save formatting: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
+
+  const toggleFormatting = (position: CellPosition, property: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
     // From Jira can't save formatting yet; its format controls are greyed out
     if (!session || table) return
-    const key = cellKey(position.rowIdx, position.colIdx)
 
     if (sheet.load.state === 'ready') {
-      const cell = sheet.load.cells.find(cell => cell.rowIdx === position.rowIdx && cell.colIdx === position.colIdx)
-      const current = cellFormatting.get(key) ?? {
-        isBold: cell?.isBold ?? false,
-        isItalic: cell?.isItalic ?? false,
-        isStrikethrough: cell?.isStrikethrough ?? false,
-        fontFamily: cell?.fontFamily ?? 'Arial',
-        fontSize: cell?.fontSize ?? null,
-        fontColor: cell?.fontColor ?? null,
-      }
-      
+      const current = currentFormatting(position)
+
       let next: CellFormatting;
       if (property === 'fontFamily') {
         next = { ...current, [property]: font }
@@ -111,22 +142,29 @@ export function WorkbookShell() {
           input = { rowIdx: position.rowIdx, colIdx: position.colIdx, [property]: next[property] }
           break
       }
-      
-      // manages immediate update on the frontend
-      setFormatOverridesBySheet(previous => {
-        const sheetOverrides = new Map(previous[session.id] ?? [])
-        sheetOverrides.set(key, next)
-        return { ...previous, [session.id]: sheetOverrides }
-      })
 
-      void saveCells(session.id, [input]).then(response => {
-        const failures = response.results.filter(result => !result.ok)
-        setFormatError(failures.length > 0
-          ? `Couldn't save formatting: ${failures.map(result => result.error).join('; ')}`
-          : '')
-      }).catch(error => {
-        setFormatError(`Couldn't save formatting: ${error instanceof Error ? error.message : String(error)}`)
-      })
+      saveFormatting(session.id, position, next, input)
+    }
+  }
+
+  // null clears the fill
+  const setFillColor = (position: CellPosition, fillColor: string | null) => {
+    if (!session || table) return
+
+    if (sheet.load.state === 'ready') {
+      const next = { ...currentFormatting(position), fillColor: fillColor }
+      const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, fillColor: fillColor }
+      saveFormatting(session.id, position, next, input)
+    }
+  }
+
+  const setAlign = (position: CellPosition, hAlign: HAlign) => {
+    if (!session || table) return
+
+    if (sheet.load.state === 'ready') {
+      const next = { ...currentFormatting(position), hAlign: hAlign }
+      const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, hAlign: hAlign }
+      saveFormatting(session.id, position, next, input)
     }
   }
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
@@ -246,6 +284,8 @@ export function WorkbookShell() {
           <SpreadsheetToolbar
             selectedCell={selectedCellRef}
             onToggleFormatting={toggleFormatting}
+            onSetFillColor={setFillColor}
+            onSetAlign={setAlign}
             onCopy={() => gridRef.current?.copy()}
             onPaste={() => void gridRef.current?.paste()}
             onUndo={() => gridRef.current?.undo()}

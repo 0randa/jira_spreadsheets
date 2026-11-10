@@ -70,9 +70,18 @@ vi.mock('@atlaskit/primitives', () => ({
     children: ReactNode; onClick: () => void; 'aria-label': string
   }) => createElement('button', { onClick, 'aria-label': label }, children),
 }))
+type MockToolbarProps = {
+  queryControl: ReactNode
+  onSetFillColor: (position: { rowIdx: number; colIdx: number }, fillColor: string | null) => void
+}
 vi.mock('@/features/toolbar/SpreadsheetToolbar', () => ({
-  SpreadsheetToolbar: ({ queryControl }: { queryControl: ReactNode }) =>
-    createElement('div', null, queryControl),
+  SpreadsheetToolbar: ({ queryControl, onSetFillColor }: MockToolbarProps) => {
+    // stands in for picking a swatch while A1 is selected
+    const fillButton = createElement('button', {
+      onClick: () => onSetFillColor({ rowIdx: 0, colIdx: 0 }, '#ABCDEF'),
+    }, 'Fill A1')
+    return createElement('div', null, queryControl, fillButton)
+  },
 }))
 vi.mock('@/features/jira-query/CellQueryDialog', () => ({
   CellQueryDialog: ({ onRunJql }: { onRunJql: (jql: string, metric: 'count') => Promise<void> }) =>
@@ -234,6 +243,25 @@ test('refresh completes under the chooser without reloading the sheet', async ()
   expect(grid.write).toHaveBeenCalledWith({ rowIdx: 0, colIdx: 0 }, '7', 'refresh')
   expect(getSheet).toHaveBeenCalledOnce()
   expect(root.findByProps({ id: 'worksheet-content' }).findAllByType('h2')).toHaveLength(0)
+})
+
+test('a saved fill colour reaches the grid and a new one is saved', async () => {
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
+    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hello',
+    isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+    isStrikethrough: false, fillColor: '#FFF59D', hAlign: null, fontFamily: null, borders: null,
+  }] })
+  const root = await openWorkbook()
+  const fillColorInGrid = () => {
+    const gridProps = root.findByProps({ 'data-testid': 'mock-grid' }).props
+    return gridProps.cellFormatting.get('0:0').fillColor
+  }
+  expect(fillColorInGrid()).toBe('#FFF59D')
+
+  await act(async () => { button('Fill A1').props.onClick() })
+
+  expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, fillColor: '#ABCDEF' }])
+  expect(fillColorInGrid()).toBe('#ABCDEF')
 })
 
 test('Refresh is disabled until the listed worksheet has loaded', async () => {

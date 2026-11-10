@@ -15,8 +15,8 @@ import sum from '@/assets/sum.png'
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
-import { BoldIcon, CopyIconExp, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
-import type { CellFormatting, CellPosition } from '../grid/types'
+import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
+import type { CellPosition, FontProperty, HAlign } from '../grid/types'
 import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
 import DropdownItem from '@atlaskit/dropdown-menu/dropdown-menu-item';
 import DropdownItemGroup from '@atlaskit/dropdown-menu/dropdown-menu-item-group';
@@ -26,9 +26,26 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
   value: size,
 }))
 
+// light cell backgrounds for the fill colour popup
+const fillColours = [
+  { label: 'Gray', colour: token('color.background.accent.gray.subtler') },
+  { label: 'Blue', colour: token('color.background.accent.blue.subtler') },
+  { label: 'Teal', colour: token('color.background.accent.teal.subtler') },
+  { label: 'Green', colour: token('color.background.accent.green.subtler') },
+  { label: 'Lime', colour: token('color.background.accent.lime.subtler') },
+  { label: 'Yellow', colour: token('color.background.accent.yellow.subtler') },
+  { label: 'Orange', colour: token('color.background.accent.orange.subtler') },
+  { label: 'Red', colour: token('color.background.accent.red.subtler') },
+  { label: 'Magenta', colour: token('color.background.accent.magenta.subtler') },
+  { label: 'Purple', colour: token('color.background.accent.purple.subtler') },
+]
+
 type Props = {
   selectedCell: React.MutableRefObject<CellPosition | null>
-  onToggleFormatting: (position: CellPosition, formatting: keyof CellFormatting, font: string | null, fontSize: number | null, fontColor: string | null) => void
+  onToggleFormatting: (position: CellPosition, formatting: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => void
+  // null clears the fill
+  onSetFillColor: (position: CellPosition, fillColor: string | null) => void
+  onSetAlign: (position: CellPosition, hAlign: HAlign) => void
   onUndo: () => void
   onRedo: () => void
   selectedFont: (position: CellPosition | null) => string | null | undefined
@@ -53,6 +70,8 @@ const resolvedSwatchColor = (button: HTMLButtonElement) => {
 export function SpreadsheetToolbar({
   selectedCell,
   onToggleFormatting,
+  onSetFillColor,
+  onSetAlign,
   onUndo,
   onRedo,
   selectedFont,
@@ -64,8 +83,9 @@ export function SpreadsheetToolbar({
 }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
   const [colourOpen, setColourOpen] = useState(false)
+  const [fillOpen, setFillOpen] = useState(false)
 
-  const toggleFormatting = (formatting: keyof CellFormatting, font: string | null, fontSize: number | null, fontColor: string | null) => {
+  const toggleFormatting = (formatting: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
     const position = selectedCell.current
     if (position) onToggleFormatting(position, formatting, font, fontSize, fontColor)
   }
@@ -87,6 +107,24 @@ export function SpreadsheetToolbar({
   const setFontColor = (event: React.MouseEvent<HTMLButtonElement>) => {
     toggleFormatting('fontColor', null, null, resolvedSwatchColor(event.currentTarget))
     setColourOpen(false)
+  }
+
+  const setFillColor = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const position = selectedCell.current
+    if (position) onSetFillColor(position, resolvedSwatchColor(event.currentTarget))
+    setFillOpen(false)
+  }
+
+  // null means no fill, so the cell follows the theme's background
+  const clearFillColor = () => {
+    const position = selectedCell.current
+    if (position) onSetFillColor(position, null)
+    setFillOpen(false)
+  }
+
+  const setAlign = (hAlign: HAlign) => {
+    const position = selectedCell.current
+    if (position) onSetAlign(position, hAlign)
   }
 
   // const handleColorChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -242,6 +280,70 @@ export function SpreadsheetToolbar({
         )}
       </CompositionalPopup>
 
+      {/* Fill colour */}
+      <CompositionalPopup isOpen={fillOpen} role="dialog">
+        <PopupTrigger>
+          {triggerProps => (
+            <IconButton
+              {...triggerProps}
+              isSelected={fillOpen}
+              onClick={() => setFillOpen(open => !open)}
+              appearance="subtle"
+              icon={FillColourIcon}
+              label="Fill colour"
+              isDisabled={!canFormat}
+            />
+          )}
+        </PopupTrigger>
+        {fillOpen && (
+          <PopupContent
+            onClose={() => setFillOpen(false)}
+            placement="bottom-start"
+            label="Fill colour"
+          >
+            {() =>
+              <div style={{ padding: token('space.200') }}>
+                <b>Fill colour</b>
+                <div className={styles.swatchGrid} role="group" aria-label="Fill colour">
+                  {fillColours.map(fill => (
+                    <button
+                      key={fill.label}
+                      className={styles.swatch}
+                      style={{ backgroundColor: fill.colour }}
+                      aria-label={fill.label}
+                      onClick={setFillColor}
+                    ></button>
+                  ))}
+                </div>
+                <Button appearance="subtle" onClick={clearFillColor}>No fill</Button>
+              </div>
+            }
+          </PopupContent>
+        )}
+      </CompositionalPopup>
+
+      {/* Text align */}
+      <IconButton
+        appearance="subtle"
+        icon={AlignLeftIcon}
+        label="Align left"
+        isDisabled={!canFormat}
+        onClick={() => setAlign('left')}
+      />
+      <IconButton
+        appearance="subtle"
+        icon={AlignCenterIcon}
+        label="Align centre"
+        isDisabled={!canFormat}
+        onClick={() => setAlign('center')}
+      />
+      <IconButton
+        appearance="subtle"
+        icon={AlignRightIcon}
+        label="Align right"
+        isDisabled={!canFormat}
+        onClick={() => setAlign('right')}
+      />
 
       {/* JQL control */}
       {queryControl}
