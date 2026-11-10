@@ -73,7 +73,7 @@ vi.mock('@atlaskit/primitives', () => ({
 type MockToolbarProps = {
   queryControl: ReactNode
   onSetFillColor: (position: { rowIdx: number; colIdx: number }, fillColor: string | null) => void
-  onSetBorder: (position: { rowIdx: number; colIdx: number }, option: 'top') => void
+  onSetBorder: (position: { rowIdx: number; colIdx: number }, lines: { bottom: 'thick' }) => void
 }
 vi.mock('@/features/toolbar/SpreadsheetToolbar', () => ({
   SpreadsheetToolbar: ({ queryControl, onSetFillColor, onSetBorder }: MockToolbarProps) => {
@@ -82,8 +82,8 @@ vi.mock('@/features/toolbar/SpreadsheetToolbar', () => ({
       onClick: () => onSetFillColor({ rowIdx: 0, colIdx: 0 }, '#ABCDEF'),
     }, 'Fill A1')
     const topBorderButton = createElement('button', {
-      onClick: () => onSetBorder({ rowIdx: 0, colIdx: 0 }, 'top'),
-    }, 'Top border A1')
+      onClick: () => onSetBorder({ rowIdx: 0, colIdx: 0 }, { bottom: 'thick' }),
+    }, 'Thick bottom border A1')
     return createElement('div', null, queryControl, fillButton, topBorderButton)
   },
 }))
@@ -268,18 +268,18 @@ test('a saved fill colour reaches the grid and a new one is saved', async () => 
   expect(fillColorInGrid()).toBe('#ABCDEF')
 })
 
-test('adding a top border keeps the bottom border the cell already has', async () => {
-  const savedBottom = { color: '#000000', style: 'thick' as const }
+test('a thick bottom border keeps the top border the cell already has', async () => {
+  const savedTop = { color: '#000000', style: 'thin' as const }
   vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
     sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hello',
     isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
-    isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: { bottom: savedBottom },
+    isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: { top: savedTop },
   }] })
   const root = await openWorkbook()
 
-  await act(async () => { button('Top border A1').props.onClick() })
+  await act(async () => { button('Thick bottom border A1').props.onClick() })
 
-  const expectedBorders = { bottom: savedBottom, top: { color: '#8590A2', style: 'thin' } }
+  const expectedBorders = { top: savedTop, bottom: { color: '#8590A2', style: 'thick' } }
   expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, borders: expectedBorders }])
   const gridProps = root.findByProps({ 'data-testid': 'mock-grid' }).props
   expect(gridProps.cellFormatting.get('0:0').borders).toEqual(expectedBorders)

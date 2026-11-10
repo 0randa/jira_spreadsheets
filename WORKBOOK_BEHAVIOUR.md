@@ -335,12 +335,14 @@
     - Font, font size, bold, italic, strikethrough, text colour, fill colour and left/centre/right align apply to the selected cell, show straight away and are saved. "No fill" clears the fill.
     - Formatting applies to one selected cell, not a range.
     - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover.
-    - The Borders menu adds a top, bottom, left or right border to the selected cell (keeping its other sides), adds all four, or clears them. Every border is a thin grey line.
+    - The Borders menu has 13 options in three groups, each with an icon: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. An option sets only the sides it lists and keeps the cell's others; No Border clears them all. Outside Borders matches All Borders while formatting applies to one cell. Lines are grey: thin, thick or double.
+    - The text align menu shows an icon for each option, and its button shows the selected cell's alignment.
+    - On the selected cell, the blue selection outline hides that cell's borders until another cell is selected.
     - Sum opens placeholder content.
   - How:
     - [SpreadsheetToolbar.tsx](frontend/src/features/toolbar/SpreadsheetToolbar.tsx) composes Atlaskit controls and accepts `queryControl`.
     - Fill swatches save the colour as a hex code; `null` means no fill, so the cell follows the theme background.
-    - Borders are drawn as inset shadows so cells stay in line with the headers; every line style is drawn 1px solid.
+    - Borders are drawn as inset shadows so cells stay in line with the headers: thin 1px, medium 2px, thick 3px, and double as two 1px lines with a gap in the cell's fill or the theme surface. Dashed and dotted (API-only) are drawn 1px solid.
     - Grid-native editing and clipboard handling operate separately from the toolbar buttons.
   - Justification:
     - Injected query controls let worksheets reuse the toolbar while retaining their own query and cell state.

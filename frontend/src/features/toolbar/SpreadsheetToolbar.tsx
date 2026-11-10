@@ -16,8 +16,9 @@ import sum from '@/assets/sum.png'
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
-import { AlignLeftIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
-import type { BorderOption, CellPosition, FontProperty, HAlign } from '../grid/types'
+import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
+import type { BorderLines, CellPosition, FontProperty, HAlign } from '../grid/types'
+import { BorderMenuIcon } from './BorderMenuIcon'
 import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
 import DropdownItem from '@atlaskit/dropdown-menu/dropdown-menu-item';
 import DropdownItemGroup from '@atlaskit/dropdown-menu/dropdown-menu-item-group';
@@ -26,6 +27,32 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
   label: String(size),
   value: size,
 }))
+
+// the Borders menu, in its three groups. each option lists the sides it draws
+// and their line style; sides it leaves out keep their current line
+const borderOptionGroups: { label: string; lines: BorderLines | null }[][] = [
+  [
+    { label: 'Bottom Border', lines: { bottom: 'thin' } },
+    { label: 'Top Border', lines: { top: 'thin' } },
+    { label: 'Left Border', lines: { left: 'thin' } },
+    { label: 'Right Border', lines: { right: 'thin' } },
+  ],
+  [
+    // null clears every side
+    { label: 'No Border', lines: null },
+    { label: 'All Borders', lines: { top: 'thin', right: 'thin', bottom: 'thin', left: 'thin' } },
+    // same as All Borders while the toolbar formats one cell at a time
+    { label: 'Outside Borders', lines: { top: 'thin', right: 'thin', bottom: 'thin', left: 'thin' } },
+    { label: 'Thick Box Border', lines: { top: 'thick', right: 'thick', bottom: 'thick', left: 'thick' } },
+  ],
+  [
+    { label: 'Bottom Double Border', lines: { bottom: 'double' } },
+    { label: 'Thick Bottom Border', lines: { bottom: 'thick' } },
+    { label: 'Top and Bottom Border', lines: { top: 'thin', bottom: 'thin' } },
+    { label: 'Top and Thick Bottom Border', lines: { top: 'thin', bottom: 'thick' } },
+    { label: 'Top and Double Bottom Border', lines: { top: 'thin', bottom: 'double' } },
+  ],
+]
 
 // light cell backgrounds for the fill colour popup
 const fillColours = [
@@ -47,11 +74,13 @@ type Props = {
   // null clears the fill
   onSetFillColor: (position: CellPosition, fillColor: string | null) => void
   onSetAlign: (position: CellPosition, hAlign: HAlign) => void
-  onSetBorder: (position: CellPosition, option: BorderOption) => void
+  // null clears every side
+  onSetBorder: (position: CellPosition, lines: BorderLines | null) => void
   onUndo: () => void
   onRedo: () => void
   selectedFont: (position: CellPosition | null) => string | null | undefined
   selectedSize: (position: CellPosition | null) => number | null | undefined
+  selectedAlign: (position: CellPosition | null) => HAlign | null
   queryControl: ReactNode
   onCopy: () => void
   onPaste: () => void
@@ -79,6 +108,7 @@ export function SpreadsheetToolbar({
   onRedo,
   selectedFont,
   selectedSize,
+  selectedAlign,
   queryControl,
   onCopy,
   onPaste,
@@ -130,9 +160,18 @@ export function SpreadsheetToolbar({
     if (position) onSetAlign(position, hAlign)
   }
 
-  const setBorder = (option: BorderOption) => {
+  const setBorder = (lines: BorderLines | null) => {
     const position = selectedCell.current
-    if (position) onSetBorder(position, option)
+    if (position) onSetBorder(position, lines)
+  }
+
+  // the align button shows the selected cell's alignment, left when it has none
+  const currentAlign = selectedAlign(selectedCell.current)
+  let alignIcon = AlignLeftIcon
+  if (currentAlign === 'center') {
+    alignIcon = AlignCenterIcon
+  } else if (currentAlign === 'right') {
+    alignIcon = AlignRightIcon
   }
 
   // const handleColorChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -362,14 +401,23 @@ export function SpreadsheetToolbar({
           />
         )}
       >
-        <DropdownItemGroup>
-          <DropdownItem onClick={() => setBorder('all')}>All borders</DropdownItem>
-          <DropdownItem onClick={() => setBorder('top')}>Top border</DropdownItem>
-          <DropdownItem onClick={() => setBorder('bottom')}>Bottom border</DropdownItem>
-          <DropdownItem onClick={() => setBorder('left')}>Left border</DropdownItem>
-          <DropdownItem onClick={() => setBorder('right')}>Right border</DropdownItem>
-          <DropdownItem onClick={() => setBorder('none')}>No borders</DropdownItem>
-        </DropdownItemGroup>
+        {borderOptionGroups.map((group, groupIndex) => (
+          <DropdownItemGroup
+            key={groupIndex}
+            title={groupIndex === 0 ? 'Borders' : undefined}
+            hasSeparator={groupIndex > 0}
+          >
+            {group.map(option => (
+              <DropdownItem
+                key={option.label}
+                elemBefore={<BorderMenuIcon lines={option.lines} />}
+                onClick={() => setBorder(option.lines)}
+              >
+                {option.label}
+              </DropdownItem>
+            ))}
+          </DropdownItemGroup>
+        ))}
       </DropdownMenu> : <IconButton appearance="subtle" icon={BorderIcon} label="Borders" isTooltipDisabled={false} isDisabled />}
 
       <span className={styles.separator} aria-hidden />
@@ -381,16 +429,16 @@ export function SpreadsheetToolbar({
             {...triggerProps}
             ref={triggerRef}
             appearance="subtle"
-            icon={AlignLeftIcon}
+            icon={alignIcon}
             label="Text align"
             isTooltipDisabled={false}
           />
         )}
       >
         <DropdownItemGroup>
-          <DropdownItem onClick={() => setAlign('left')}>Align left</DropdownItem>
-          <DropdownItem onClick={() => setAlign('center')}>Align centre</DropdownItem>
-          <DropdownItem onClick={() => setAlign('right')}>Align right</DropdownItem>
+          <DropdownItem elemBefore={<AlignLeftIcon label="" />} onClick={() => setAlign('left')}>Align left</DropdownItem>
+          <DropdownItem elemBefore={<AlignCenterIcon label="" />} onClick={() => setAlign('center')}>Align centre</DropdownItem>
+          <DropdownItem elemBefore={<AlignRightIcon label="" />} onClick={() => setAlign('right')}>Align right</DropdownItem>
         </DropdownItemGroup>
       </DropdownMenu> : <IconButton appearance="subtle" icon={AlignLeftIcon} label="Text align" isTooltipDisabled={false} isDisabled />}
 
