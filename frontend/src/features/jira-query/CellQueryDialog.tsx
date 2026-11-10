@@ -3,7 +3,7 @@ import Button from '@atlaskit/button/default/button'
 import { useEffect, useId, useRef, useState } from 'react'
 
 // Local filter logic and types: count active criteria and type query callbacks
-import { countActiveFields } from './fields'
+import { countActiveFields, METRIC_OPTIONS } from './fields'
 import { buildFilterJql } from './jql'
 import { METRIC_REQUIRED } from './types'
 import type { FilterProps, QueryTab, RunJqlProps } from './types'
@@ -15,7 +15,8 @@ import { QueryBuilder } from './QueryBuilder'
 import styles from './QueryBuilder.module.css'
 
 import FilterButton from '@atlaskit/button/filter-button';
-import { FilterIconExp } from '../workbook/icons'
+import Tooltip from '@atlaskit/tooltip'
+import { AddIcon, FilterIconExp } from '../workbook/icons'
 
 type Props = FilterProps & RunJqlProps & {
   jql: string
@@ -104,23 +105,47 @@ export const CellQueryDialog = ({
     }
   }, [isOpen])
 
+  // cells get a metric from Jira; a From Jira sheet's filter just picks its rows
+  let buttonLabel = 'Filter'
+  let buttonIcon = FilterIconExp
+  if (showMetric) {
+    buttonLabel = 'Insert Metric'
+    buttonIcon = AddIcon
+  }
+
+  const triggerButton = (
+    <FilterButton
+      iconBefore={buttonIcon}
+      trailingMetric={count}
+      isSelected={isOpen}
+      onClick={() => {
+        if (!isOpen) { setTab('basic'); setJqlError(null) }
+        setTriedSave(false)
+        setIsOpen(!isOpen)
+      }}
+    >
+      {buttonLabel}
+    </FilterButton>
+  )
+
+  // shown on hover so people know what each metric adds up
+  const metricHelp = (
+    <div>
+      Put a live number from Jira in the selected cell. Choose which work items to include, then a metric:
+      <ul className={styles.metricTooltipList}>
+        {METRIC_OPTIONS.map(option => (
+          <li key={option.value}><b>{option.label}:</b> {option.description}</li>
+        ))}
+      </ul>
+    </div>
+  )
+
   return (
     <div className={styles.filterRoot} ref={rootRef}>
-      <FilterButton 
-        iconBefore={FilterIconExp} 
-        trailingMetric={count}
-        isSelected={isOpen}
-        onClick={() => {
-          if (!isOpen) { setTab('basic'); setJqlError(null) }
-          setTriedSave(false)
-          setIsOpen(!isOpen)
-        }}
-      >
-        Filter
-      </FilterButton>
+      {showMetric ? <Tooltip content={metricHelp}>{triggerButton}</Tooltip> : triggerButton}
 
       {isOpen && (
-        <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label='Filter'>
+        <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label={buttonLabel}>
           <QueryBuilder value={value} onChange={changeFilter} tab={tab} onTabChange={setTab}
             metricError={metricError} showMetric={showMetric} jql={jql} error={jqlError} isRunning={isRunningJql}
             onJqlChange={(next) => {
