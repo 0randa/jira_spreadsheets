@@ -15,8 +15,8 @@ import sum from '@/assets/sum.png'
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
-import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
-import type { CellPosition, FontProperty, HAlign } from '../grid/types'
+import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
+import type { BorderOption, CellPosition, FontProperty, HAlign } from '../grid/types'
 import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
 import DropdownItem from '@atlaskit/dropdown-menu/dropdown-menu-item';
 import DropdownItemGroup from '@atlaskit/dropdown-menu/dropdown-menu-item-group';
@@ -46,6 +46,7 @@ type Props = {
   // null clears the fill
   onSetFillColor: (position: CellPosition, fillColor: string | null) => void
   onSetAlign: (position: CellPosition, hAlign: HAlign) => void
+  onSetBorder: (position: CellPosition, option: BorderOption) => void
   onUndo: () => void
   onRedo: () => void
   selectedFont: (position: CellPosition | null) => string | null | undefined
@@ -72,6 +73,7 @@ export function SpreadsheetToolbar({
   onToggleFormatting,
   onSetFillColor,
   onSetAlign,
+  onSetBorder,
   onUndo,
   onRedo,
   selectedFont,
@@ -125,6 +127,11 @@ export function SpreadsheetToolbar({
   const setAlign = (hAlign: HAlign) => {
     const position = selectedCell.current
     if (position) onSetAlign(position, hAlign)
+  }
+
+  const setBorder = (option: BorderOption) => {
+    const position = selectedCell.current
+    if (position) onSetBorder(position, option)
   }
 
   // const handleColorChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -344,6 +351,28 @@ export function SpreadsheetToolbar({
         isDisabled={!canFormat}
         onClick={() => setAlign('right')}
       />
+
+      {/* Borders */}
+      {canFormat ? <DropdownMenu<HTMLButtonElement>
+        trigger={({ triggerRef, ...triggerProps }) => (
+          <IconButton
+            {...triggerProps}
+            ref={triggerRef}
+            appearance="subtle"
+            icon={BorderIcon}
+            label="Borders"
+          />
+        )}
+      >
+        <DropdownItemGroup>
+          <DropdownItem onClick={() => setBorder('all')}>All borders</DropdownItem>
+          <DropdownItem onClick={() => setBorder('top')}>Top border</DropdownItem>
+          <DropdownItem onClick={() => setBorder('bottom')}>Bottom border</DropdownItem>
+          <DropdownItem onClick={() => setBorder('left')}>Left border</DropdownItem>
+          <DropdownItem onClick={() => setBorder('right')}>Right border</DropdownItem>
+          <DropdownItem onClick={() => setBorder('none')}>No borders</DropdownItem>
+        </DropdownItemGroup>
+      </DropdownMenu> : <IconButton appearance="subtle" icon={BorderIcon} label="Borders" isDisabled />}
 
       {/* JQL control */}
       {queryControl}

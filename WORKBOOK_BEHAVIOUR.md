@@ -334,10 +334,12 @@
     - Undo/redo and copy/paste work.
     - Font, font size, bold, italic, strikethrough, text colour, fill colour and left/centre/right align apply to the selected cell, show straight away and are saved. "No fill" clears the fill.
     - Formatting applies to one selected cell, not a range.
-    - Cell outlines (borders) can't be set yet; Sum opens placeholder content.
+    - The Borders menu adds a top, bottom, left or right border to the selected cell (keeping its other sides), adds all four, or clears them. Every border is a thin grey line.
+    - Sum opens placeholder content.
   - How:
     - [SpreadsheetToolbar.tsx](frontend/src/features/toolbar/SpreadsheetToolbar.tsx) composes Atlaskit controls and accepts `queryControl`.
     - Fill swatches save the colour as a hex code; `null` means no fill, so the cell follows the theme background.
+    - Borders are drawn as inset shadows so cells stay in line with the headers; every line style is drawn 1px solid.
     - Grid-native editing and clipboard handling operate separately from the toolbar buttons.
   - Justification:
     - Injected query controls let worksheets reuse the toolbar while retaining their own query and cell state.
@@ -345,7 +347,7 @@
 - Backend:
   - Status: ❌ Partly implemented.
     - Manual, formula and JQL saving exist.
-    - `saveCells` saves cell borders (per side, with a colour and line style), but the toolbar doesn't set or draw them yet.
+    - `saveCells` saves cell borders (per side, with a colour and line style).
     - No separate Copy/Paste/Bold/Sum resolvers exist.
   - How:
     - `saveCells` validates and persists supported inputs.

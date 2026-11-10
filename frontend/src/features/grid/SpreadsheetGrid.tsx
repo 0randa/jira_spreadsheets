@@ -117,6 +117,16 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       td.style.color = formatting?.fontColor ?? ''
       td.style.backgroundColor = formatting?.fillColor ?? ''
       td.style.textAlign = formatting?.hAlign ?? ''
+
+      // borders are drawn as inset shadows: a real CSS border would make the
+      // cell a pixel bigger and push it out of line with the row and column headers
+      const borders = formatting?.borders
+      const shadows: string[] = []
+      if (borders?.top) shadows.push(`inset 0 1px 0 ${borders.top.color}`)
+      if (borders?.right) shadows.push(`inset -1px 0 0 ${borders.right.color}`)
+      if (borders?.bottom) shadows.push(`inset 0 -1px 0 ${borders.bottom.color}`)
+      if (borders?.left) shadows.push(`inset 1px 0 0 ${borders.left.color}`)
+      td.style.boxShadow = shadows.join(', ')
     }
 
     useImperativeHandle(ref, () => ({

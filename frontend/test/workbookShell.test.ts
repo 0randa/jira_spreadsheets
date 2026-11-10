@@ -73,14 +73,18 @@ vi.mock('@atlaskit/primitives', () => ({
 type MockToolbarProps = {
   queryControl: ReactNode
   onSetFillColor: (position: { rowIdx: number; colIdx: number }, fillColor: string | null) => void
+  onSetBorder: (position: { rowIdx: number; colIdx: number }, option: 'top') => void
 }
 vi.mock('@/features/toolbar/SpreadsheetToolbar', () => ({
-  SpreadsheetToolbar: ({ queryControl, onSetFillColor }: MockToolbarProps) => {
-    // stands in for picking a swatch while A1 is selected
+  SpreadsheetToolbar: ({ queryControl, onSetFillColor, onSetBorder }: MockToolbarProps) => {
+    // stand in for picking a swatch or a border while A1 is selected
     const fillButton = createElement('button', {
       onClick: () => onSetFillColor({ rowIdx: 0, colIdx: 0 }, '#ABCDEF'),
     }, 'Fill A1')
-    return createElement('div', null, queryControl, fillButton)
+    const topBorderButton = createElement('button', {
+      onClick: () => onSetBorder({ rowIdx: 0, colIdx: 0 }, 'top'),
+    }, 'Top border A1')
+    return createElement('div', null, queryControl, fillButton, topBorderButton)
   },
 }))
 vi.mock('@/features/jira-query/CellQueryDialog', () => ({
@@ -262,6 +266,23 @@ test('a saved fill colour reaches the grid and a new one is saved', async () => 
 
   expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, fillColor: '#ABCDEF' }])
   expect(fillColorInGrid()).toBe('#ABCDEF')
+})
+
+test('adding a top border keeps the bottom border the cell already has', async () => {
+  const savedBottom = { color: '#000000', style: 'thick' as const }
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
+    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hello',
+    isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+    isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: { bottom: savedBottom },
+  }] })
+  const root = await openWorkbook()
+
+  await act(async () => { button('Top border A1').props.onClick() })
+
+  const expectedBorders = { bottom: savedBottom, top: { color: '#8590A2', style: 'thin' } }
+  expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, borders: expectedBorders }])
+  const gridProps = root.findByProps({ 'data-testid': 'mock-grid' }).props
+  expect(gridProps.cellFormatting.get('0:0').borders).toEqual(expectedBorders)
 })
 
 test('Refresh is disabled until the listed worksheet has loaded', async () => {

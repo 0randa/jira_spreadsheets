@@ -5,7 +5,7 @@ import { cellKey } from '@/features/grid/types'
 import type { CellInput } from '@/features/grid/types'
 import { downloadCsv, downloadPdf } from '@/features/import-export/exportSheet'
 import type { ExportFormat } from '@/features/import-export/exportSheet'
-import type { CellFormatting, CellPosition, FontProperty, HAlign, SpreadsheetGridHandle } from '@/features/grid/types'
+import type { BorderOption, BorderSide, CellBorders, CellFormatting, CellPosition, FontProperty, HAlign, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
 import { useUnsavedChangesWarning } from '@/features/grid/useUnsavedChangesWarning'
@@ -24,6 +24,9 @@ import { WorkbookHeader } from './WorkbookHeader'
 import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
 import { saveCells } from '@/api/cells'
+
+// every border the toolbar adds is a thin grey line that shows in both themes
+const borderLine: BorderSide = { color: '#8590A2', style: 'thin' }
 
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
@@ -58,6 +61,7 @@ export function WorkbookShell() {
           fontColor: cell.fontColor,
           fillColor: cell.fillColor,
           hAlign: cell.hAlign,
+          borders: cell.borders,
         })
       }
     }
@@ -85,6 +89,7 @@ export function WorkbookShell() {
       fontColor: cell?.fontColor ?? null,
       fillColor: cell?.fillColor ?? null,
       hAlign: cell?.hAlign ?? null,
+      borders: cell?.borders ?? null,
     }
   }
 
@@ -164,6 +169,28 @@ export function WorkbookShell() {
     if (sheet.load.state === 'ready') {
       const next = { ...currentFormatting(position), hAlign: hAlign }
       const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, hAlign: hAlign }
+      saveFormatting(session.id, position, next, input)
+    }
+  }
+
+  const setBorder = (position: CellPosition, option: BorderOption) => {
+    if (!session || table) return
+
+    if (sheet.load.state === 'ready') {
+      const current = currentFormatting(position)
+
+      let borders: CellBorders | null
+      if (option === 'none') {
+        borders = null
+      } else if (option === 'all') {
+        borders = { top: borderLine, right: borderLine, bottom: borderLine, left: borderLine }
+      } else {
+        // keep the sides the cell already has and add this one
+        borders = { ...current.borders, [option]: borderLine }
+      }
+
+      const next = { ...current, borders: borders }
+      const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, borders: borders }
       saveFormatting(session.id, position, next, input)
     }
   }
@@ -286,6 +313,7 @@ export function WorkbookShell() {
             onToggleFormatting={toggleFormatting}
             onSetFillColor={setFillColor}
             onSetAlign={setAlign}
+            onSetBorder={setBorder}
             onCopy={() => gridRef.current?.copy()}
             onPaste={() => void gridRef.current?.paste()}
             onUndo={() => gridRef.current?.undo()}

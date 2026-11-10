@@ -10,8 +10,10 @@ export type {
   SaveCellResult,
   SaveCellsResponse,
   HAlign,
+  CellBorders,
+  BorderSide,
 } from '../../../../shared/api'
-import type { HAlign } from '../../../../shared/api'
+import type { CellBorders, HAlign } from '../../../../shared/api'
 
 // must match ROW_COUNT / COL_COUNT in src/services/sheet.ts
 export const ROW_COUNT = 200
@@ -21,6 +23,11 @@ export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
 export type CellPosition = { rowIdx: number; colIdx: number }
 
+/**
+ * How one cell looks in the grid.
+ * built from the saved cell, then replaced by toolbar changes
+ * that haven't been reloaded yet
+ */
 export type CellFormatting = {
   isBold: boolean;
   isItalic: boolean;
@@ -28,11 +35,25 @@ export type CellFormatting = {
   fontFamily: string | null | undefined;
   fontSize: number | null | undefined;
   fontColor: string | null | undefined;
+  /** Hex colour like #FFF59D, null for no fill. */
   fillColor: string | null;
+  /** Null uses the grid default, text left and numbers right. */
   hAlign: HAlign | null;
+  /** The sides that have a line, null for none. */
+  borders: CellBorders | null;
 }
 
-// the font settings toggleFormatting changes; fill and align have their own setters
+/**
+ * The choices in the toolbar's Borders menu.
+ * a side adds to the borders the cell already has,
+ * all sets every side and none clears them
+ */
+export type BorderOption = 'all' | 'top' | 'bottom' | 'left' | 'right' | 'none'
+
+/**
+ * The font settings toggleFormatting changes.
+ * fill, align and borders have their own setters
+ */
 export type FontProperty = 'isBold' | 'isItalic' | 'isStrikethrough' | 'fontFamily' | 'fontSize' | 'fontColor'
 
 export type GridWriteSource = 'jql-result' | 'refresh'

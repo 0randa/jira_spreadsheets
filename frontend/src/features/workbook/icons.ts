@@ -18,6 +18,7 @@ import PaintBucketIcon from '@atlaskit/icon/core/paint-bucket';
 import AlignTextLeftIcon from '@atlaskit/icon/core/align-text-left';
 import AlignTextCenterIcon from '@atlaskit/icon/core/align-text-center';
 import AlignTextRightIcon from '@atlaskit/icon/core/align-text-right';
+import BorderIconModule from '@atlaskit/icon/core/border';
 
 // These Atlaskit entry points ship as CommonJS. Vite 8 exposes their module
 // object to ESM callers, while the Node test runner unwraps the default export.
@@ -47,3 +48,4 @@ export const FillColourIcon = iconComponent(PaintBucketIcon)
 export const AlignLeftIcon = iconComponent(AlignTextLeftIcon)
 export const AlignCenterIcon = iconComponent(AlignTextCenterIcon)
 export const AlignRightIcon = iconComponent(AlignTextRightIcon)
+export const BorderIcon = iconComponent(BorderIconModule)
