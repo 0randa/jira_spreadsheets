@@ -15,6 +15,8 @@ vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn(async () => ({ results: [] })) }))
 // Query execution has dedicated connected tests; keep this suite on worksheet interactions.
 vi.mock('@/features/jira-query/CellQueryDialog', () => ({ CellQueryDialog: () => null }))
+// the formula bar has its own text box, which would clash with the tab rename box these tests look for
+vi.mock('@/features/toolbar/FormulaBar', () => ({ FormulaBar: () => null }))
 vi.mock('@atlaskit/button/default/button', () => ({
   default: forwardRef<HTMLButtonElement, {
     children?: ReactNode; onClick?: () => void; onDoubleClick?: () => void; isDisabled?: boolean; 'aria-label'?: string

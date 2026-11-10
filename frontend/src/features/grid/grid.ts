@@ -102,3 +102,16 @@ export const cellReferenceToPosition = (reference: string): CellPosition | null 
   if (!Number.isSafeInteger(column) || !Number.isSafeInteger(row)) return null
   return { rowIdx: row - 1, colIdx: column - 1 }
 }
+
+/** Convert zero-based coordinates into a spreadsheet address, e.g. row 3 column 2 is C4. */
+export const positionToReference = ({ rowIdx, colIdx }: CellPosition): string => {
+  // columns count A..Z, then AA, AB.. like a base-26 number with no zero
+  let letters = ''
+  let column = colIdx + 1
+  while (column > 0) {
+    const remainder = (column - 1) % 26
+    letters = String.fromCharCode(65 + remainder) + letters
+    column = Math.floor((column - 1) / 26)
+  }
+  return `${letters}${rowIdx + 1}`
+}

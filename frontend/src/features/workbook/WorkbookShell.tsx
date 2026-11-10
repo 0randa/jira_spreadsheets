@@ -13,6 +13,8 @@ import { useCellQuery } from '@/features/jira-query/useCellQuery'
 import { SpreadsheetGrid } from '@/features/grid/SpreadsheetGrid'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
+import { FormulaBar } from '@/features/toolbar/FormulaBar'
+import { changesToInputs } from '@/features/grid/grid'
 import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
 import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
 import { useTable } from '@/features/jira-table/tableState'
@@ -270,6 +272,19 @@ export function WorkbookShell() {
     return currentFormatting(position).hAlign
   }
 
+  // the formula bar shows the selected cell's text as written, e.g. =SUM(A1:A3)
+  const selection = session?.selection ?? null
+  let formulaBarText = ''
+  if (selection) formulaBarText = sheet.cells?.snapshot(selection)?.display ?? ''
+
+  // saves a formula bar edit the same way as typing in the cell, so it gets
+  // the same undo step and save queue
+  const commitFormulaBar = (position: CellPosition, text: string) => {
+    const oldText = sheet.cells?.snapshot(position)?.display ?? ''
+    const change: CellChange = [position.rowIdx, position.colIdx, oldText, text]
+    sheet.enqueue(changesToInputs([change], 'edit'))
+  }
+
   return (
     <>
       <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
@@ -347,6 +362,9 @@ export function WorkbookShell() {
                   />
             }
           />
+          {/* From Jira sheets edit through their own table, so they don't get the bar yet */}
+          {!table && sheet.cells && <FormulaBar key={session?.id} position={selection}
+            text={formulaBarText} onCommit={commitFormulaBar} />}
         </div>
         <div id="worksheet-content" className={styles.content}>
           <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}

@@ -428,6 +428,7 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Editing and Basic/raw Count queries work; Metric and other spreadsheet features remain unfinished.
+    - A formula bar under the toolbar shows the selected cell's name (e.g. `C4`) and its text as written, so a formula shows as `=SUM(A1:A3)`, not its result. Editing it saves on Enter or click-away and cancels on Escape, with the same undo step and save as typing in the cell. Import CSV sheets have it too; From Jira and Sprint Capacity sheets don't yet.
   - How:
     - `WorkbookShell` renders the active Handsontable grid from a retained `workbookState` session.
     - `useSheet` connects that session to grid changes and status controls.

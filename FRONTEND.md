@@ -176,6 +176,8 @@ The grid receives one array built when loading succeeds. Handsontable mutates th
 
 Only the grid wrapper and its private grid-adapter helpers, such as `cellHistory.ts`, access the Handsontable instance. Workbook, toolbar and query components use callbacks and the typed `SpreadsheetGridHandle`, which exposes `isReady()`, `commitEdit()`, `getData()` and `writeCell(position, value, source)`. Worksheet navigation uses `commitEdit()` before changing views; export calls `commitEdit()` before `getData()` so an in-progress edit is included. Connected query/refresh hooks use semantic cell commands; the grid wrapper attaches their display/history adapter without exposing the Handsontable instance.
 
+The formula bar follows it too: it reads the selected cell's text from `cellState.snapshot()` and saves edits through `useSheet().enqueue`, the same path as an in-cell edit, so it never touches Handsontable.
+
 Live edits follow the same rule. `workbookState` subscribes once per workbook. On an event for a loaded session it calls `cellState.prepareRemote()` (waits for this session's saves, notes cell revisions), refetches with `getSheet`, then `cellState.remote()` writes only cells untouched since, not being edited and with no query in flight. Remote writes skip the save queue and undo history. Resubscribing (token renewal or a subscription error) refetches every loaded session.
 
 ### 2.4 Worksheet-type capabilities and toolbar dispatch
