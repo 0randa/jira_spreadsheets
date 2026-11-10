@@ -334,6 +334,7 @@
     - Undo/redo and copy/paste work.
     - Font, font size, bold, italic, strikethrough, text colour, fill colour and left/centre/right align apply to the selected cell, show straight away and are saved. "No fill" clears the fill.
     - Formatting applies to one selected cell, not a range.
+    - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover.
     - The Borders menu adds a top, bottom, left or right border to the selected cell (keeping its other sides), adds all four, or clears them. Every border is a thin grey line.
     - Sum opens placeholder content.
   - How:

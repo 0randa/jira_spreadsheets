@@ -6,6 +6,7 @@ import { PopupTrigger } from '@atlaskit/popup/compositional/popup-trigger'
 import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
 import Select from '@atlaskit/select/default'
 import { token } from '@atlaskit/tokens'
+import Tooltip from '@atlaskit/tooltip'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -15,7 +16,7 @@ import sum from '@/assets/sum.png'
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
-import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
+import { AlignLeftIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
 import type { BorderOption, CellPosition, FontProperty, HAlign } from '../grid/types'
 import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
 import DropdownItem from '@atlaskit/dropdown-menu/dropdown-menu-item';
@@ -145,12 +146,14 @@ export function SpreadsheetToolbar({
         appearance="subtle"
         icon={UndoIconExp}
         label="Undo action"
+        isTooltipDisabled={false}
         onClick={onUndo}
       />
       <IconButton
         appearance="subtle"
         icon={RedoIconExp}
         label="Redo action"
+        isTooltipDisabled={false}
         onClick={onRedo}
       />
 
@@ -159,45 +162,56 @@ export function SpreadsheetToolbar({
         appearance="subtle"
         icon={CopyIconExp}
         label="Copy"
+        isTooltipDisabled={false}
         onClick={onCopy}
       />
       <IconButton
         appearance="subtle"
         icon={PasteIcon}
         label="Paste"
+        isTooltipDisabled={false}
         onClick={onPaste}
       />
 
+      <span className={styles.separator} aria-hidden />
+
       {/* Font family dropdown */}
-      {canFormat ? <DropdownMenu
-        trigger={selectedFont(selectedCell.current) ?? 'Arial'}
-        shouldFitContainer
-      >
-        <DropdownItemGroup>
-          <DropdownItem onClick={() => setFont('Arial')}>Arial</DropdownItem>
-          <DropdownItem onClick={() => setFont('Georgia')}>Georgia</DropdownItem>
-        </DropdownItemGroup>
-      </DropdownMenu> : <Button isDisabled>Arial</Button>}
+      <Tooltip content="Font">
+        {canFormat ? <DropdownMenu
+          trigger={selectedFont(selectedCell.current) ?? 'Arial'}
+          shouldFitContainer
+        >
+          <DropdownItemGroup>
+            <DropdownItem onClick={() => setFont('Arial')}>Arial</DropdownItem>
+            <DropdownItem onClick={() => setFont('Georgia')}>Georgia</DropdownItem>
+          </DropdownItemGroup>
+        </DropdownMenu> : <Button isDisabled>Arial</Button>}
+      </Tooltip>
 
       {/* Font size dropdown */}
-      <Select
-        aria-label="Font size"
-        options={textSizes}
-        value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
-        spacing="compact"
-        isSearchable
-        isDisabled={!canFormat}
-        menuPortalTarget={document.body}
-        onChange={option => {
-          if (option) setFontSize(option.value)
-        }}
-      />
+      <Tooltip content="Font size">
+        <Select
+          aria-label="Font size"
+          options={textSizes}
+          value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
+          spacing="compact"
+          isSearchable
+          isDisabled={!canFormat}
+          menuPortalTarget={document.body}
+          onChange={option => {
+            if (option) setFontSize(option.value)
+          }}
+        />
+      </Tooltip>
+
+      <span className={styles.separator} aria-hidden />
 
       {/* Bold, italics and strikethrough */}
       <IconButton
         appearance="subtle"
         icon={BoldIcon}
         label="Bold"
+        isTooltipDisabled={false}
         isDisabled={!canFormat}
         onClick={() => toggleFormatting('isBold', null, null, null)}
       />
@@ -205,6 +219,7 @@ export function SpreadsheetToolbar({
         appearance="subtle"
         icon={ItalicsIcon}
         label="Italics"
+        isTooltipDisabled={false}
         isDisabled={!canFormat}
         onClick={() => toggleFormatting('isItalic', null, null, null)}
       />
@@ -212,6 +227,7 @@ export function SpreadsheetToolbar({
         appearance="subtle"
         icon={StrikethroughIcon}
         label="Strikethrough"
+        isTooltipDisabled={false}
         isDisabled={!canFormat}
         onClick={() => toggleFormatting('isStrikethrough', null, null, null)}
       />
@@ -234,6 +250,7 @@ export function SpreadsheetToolbar({
               appearance="subtle"
               icon={TextColourIcon}
               label="Text Colour"
+              isTooltipDisabled={false}
               isDisabled={!canFormat}
             />
           )}
@@ -287,6 +304,8 @@ export function SpreadsheetToolbar({
         )}
       </CompositionalPopup>
 
+      <span className={styles.separator} aria-hidden />
+
       {/* Fill colour */}
       <CompositionalPopup isOpen={fillOpen} role="dialog">
         <PopupTrigger>
@@ -298,6 +317,7 @@ export function SpreadsheetToolbar({
               appearance="subtle"
               icon={FillColourIcon}
               label="Fill colour"
+              isTooltipDisabled={false}
               isDisabled={!canFormat}
             />
           )}
@@ -329,29 +349,6 @@ export function SpreadsheetToolbar({
         )}
       </CompositionalPopup>
 
-      {/* Text align */}
-      <IconButton
-        appearance="subtle"
-        icon={AlignLeftIcon}
-        label="Align left"
-        isDisabled={!canFormat}
-        onClick={() => setAlign('left')}
-      />
-      <IconButton
-        appearance="subtle"
-        icon={AlignCenterIcon}
-        label="Align centre"
-        isDisabled={!canFormat}
-        onClick={() => setAlign('center')}
-      />
-      <IconButton
-        appearance="subtle"
-        icon={AlignRightIcon}
-        label="Align right"
-        isDisabled={!canFormat}
-        onClick={() => setAlign('right')}
-      />
-
       {/* Borders */}
       {canFormat ? <DropdownMenu<HTMLButtonElement>
         trigger={({ triggerRef, ...triggerProps }) => (
@@ -361,6 +358,7 @@ export function SpreadsheetToolbar({
             appearance="subtle"
             icon={BorderIcon}
             label="Borders"
+            isTooltipDisabled={false}
           />
         )}
       >
@@ -372,30 +370,58 @@ export function SpreadsheetToolbar({
           <DropdownItem onClick={() => setBorder('right')}>Right border</DropdownItem>
           <DropdownItem onClick={() => setBorder('none')}>No borders</DropdownItem>
         </DropdownItemGroup>
-      </DropdownMenu> : <IconButton appearance="subtle" icon={BorderIcon} label="Borders" isDisabled />}
+      </DropdownMenu> : <IconButton appearance="subtle" icon={BorderIcon} label="Borders" isTooltipDisabled={false} isDisabled />}
+
+      <span className={styles.separator} aria-hidden />
+
+      {/* Text align */}
+      {canFormat ? <DropdownMenu<HTMLButtonElement>
+        trigger={({ triggerRef, ...triggerProps }) => (
+          <IconButton
+            {...triggerProps}
+            ref={triggerRef}
+            appearance="subtle"
+            icon={AlignLeftIcon}
+            label="Text align"
+            isTooltipDisabled={false}
+          />
+        )}
+      >
+        <DropdownItemGroup>
+          <DropdownItem onClick={() => setAlign('left')}>Align left</DropdownItem>
+          <DropdownItem onClick={() => setAlign('center')}>Align centre</DropdownItem>
+          <DropdownItem onClick={() => setAlign('right')}>Align right</DropdownItem>
+        </DropdownItemGroup>
+      </DropdownMenu> : <IconButton appearance="subtle" icon={AlignLeftIcon} label="Text align" isTooltipDisabled={false} isDisabled />}
+
+      <span className={styles.separator} aria-hidden />
+
+      {/* Sum popup */}
+      <Tooltip content="Sum">
+        <Popup
+          isOpen={sumOpen}
+          onClose={() => setSumOpen(false)}
+          content={() => (
+            <div style={{ padding: token('space.200') }}>Content</div>
+          )}
+          trigger={triggerProps => (
+            <Button
+              {...triggerProps}
+              aria-label="Sum"
+              isSelected={sumOpen}
+              onClick={() => setSumOpen(!sumOpen)}
+            >
+              <img src={sum} alt="" width={10} height={15} />
+            </Button>
+          )}
+          placement="bottom-start"
+        />
+      </Tooltip>
+
+      <span className={styles.separator} aria-hidden />
 
       {/* JQL control */}
       {queryControl}
-
-      {/* Sum popup */}
-      <Popup
-        isOpen={sumOpen}
-        onClose={() => setSumOpen(false)}
-        content={() => (
-          <div style={{ padding: token('space.200') }}>Content</div>
-        )}
-        trigger={triggerProps => (
-          <Button
-            {...triggerProps}
-            aria-label="Sum"
-            isSelected={sumOpen}
-            onClick={() => setSumOpen(!sumOpen)}
-          >
-            <img src={sum} alt="" width={10} height={15} />
-          </Button>
-        )}
-        placement="bottom-start"
-      />
     </div>
   )
 }
