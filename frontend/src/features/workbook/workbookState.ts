@@ -1,5 +1,6 @@
-import type { Cell, CreateSheetRequest, SheetSummary } from '../../../../shared/api'
-import { createSheet, getSheet, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
+import type { Cell, SheetSummary } from '../../../../shared/api'
+import { createSheet, getSheet, importCsv, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
+import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
 import { subscribeSheetEvents } from '@/api/realtime'
 import { cellsToSnapshots, createCellState } from '@/features/grid/cellState'
@@ -217,13 +218,16 @@ export function createWorkbookState() {
     await listen()
     for (const id of sessions.keys()) void syncRemote(id)
   }
-  const create = async (request: CreateSheetRequest) => {
+  // An { error } result means nothing was made; a throw means we can't tell, so reconcile.
+  const create = async (send: () => Promise<{ sheet: SheetSummary } | { error: { message: string } }>) => {
     if (!alive || state.state !== 'ready' || state.creating || state.mutating || state.needsReconcile) return
     const generationAtStart = generation
     publish({ creating: true, createError: '' })
     try {
-      const { sheet } = await createSheet(request)
+      const result = await send()
       if (!alive || generationAtStart !== generation) return
+      if ('error' in result) { publish({ creating: false, createError: result.error.message }); return }
+      const { sheet } = result
       const sheets = [...state.sheets.filter(item => item.id !== sheet.id), sheet].sort((a, b) => a.order - b.order)
       publish({ sheets, activeId: sheet.id, isChoosing: false, creating: false })
       ensureSession(sheet.id)
@@ -259,9 +263,15 @@ export function createWorkbookState() {
     openChooser() { if (state.state === 'ready' && !state.creating && !state.mutating) publish({ isChoosing: true, createError: state.needsReconcile ? state.createError : '' }) },
     closeChooser() { if (state.activeId && !state.creating && !state.mutating) publish({ isChoosing: false }) },
     reconcile,
-    createBlank: () => create({ type: 'blank' }),
+    createBlank: () => create(() => createSheet({ type: 'blank' })),
     // the backend searches Jira before it makes the sheet, so this can take a moment
-    createFromJira: () => create({ type: 'from_jira' }),
+    createFromJira: () => create(() => createSheet({ type: 'from_jira' })),
+    // parse problems are shown straight away and nothing is sent
+    async importCsvFile(file: File) {
+      const parsed = csvToImport(file.name, await file.text())
+      if ('error' in parsed) { if (!state.creating) publish({ createError: parsed.error }); return }
+      await create(() => importCsv(parsed))
+    },
     async rename(id: string, input: string): Promise<RenameFailure | null> {
       if (!alive || state.mutating || state.creating || state.deletionErrors[id]) return { kind: 'error', message: 'Finish the current worksheet operation first.' }
       const name = input.trim()

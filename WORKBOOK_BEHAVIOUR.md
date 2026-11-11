@@ -558,10 +558,10 @@
   - Imported/manual cells and later JQL-backed cells can coexist in the same worksheet.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - No imported worksheet toolbar is connected.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (local tests; hosted Jira verification pending).
+    - Imported sheets show the Blank Grid toolbar, formatting and cell-level Jira Query.
+  - How: `import_csv` sheets load through the ordinary cell session in `workbookState.ts`; `WorkbookShell` only switches the toolbar for From Jira sheets.
+  - Justification: Reuses the Blank Grid path, so no imported-sheet toolbar code is needed.
 
 - Backend:
   - Status: ✅ Implemented (shared cell backend).
@@ -581,15 +581,18 @@
   - Do not report the import as successful until the required worksheet/cell persistence completes.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - Chooser shows Not yet available with Back; CSV parsing and imported worksheets are not implemented.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (local tests; hosted Jira verification pending).
+    - The Import CSV card opens a `.csv` file picker. The file is parsed in the browser and sent to `importCsv`; on success the new sheet opens.
+    - Values split on commas only. Plain decimals such as `123` are stored as numbers; `00123`, `1,000`, `1e5` and `=A1` stay text.
+    - Files that aren't `.csv`, can't be parsed, exceed 200 rows or 26 columns, or exceed 400 KiB are rejected with a message and nothing is sent.
+    - A backend import error is shown and no sheet is created. A lost response reloads the worksheet list instead of retrying.
+  - How: `import-export/csvImport.ts` (papaparse) builds the request; `workbookState.importCsvFile` sends it through `api/sheets.ts` and the shared creation path; `WorksheetChooser` owns the hidden file input.
+  - Justification: Checking every backend limit before sending keeps a thrown backend error meaning "outcome unknown", which the shared creation path already reconciles.
 
 - Backend:
   - Status: ✅ Implemented (local tests; hosted Forge verification pending).
     - `importCsv` accepts frontend-parsed CSV cells, validates before writing, persists values/scalar types/formulas/supported formatting, and publishes a new independent `import_csv` sheet only after all batches complete.
-    - Failed imports clean staged data; cleanup failures return an explicit error. CSV parsing and the chooser are not changed by this backend-only work.
+    - Failed imports clean staged data; cleanup failures return an explicit error.
   - How: `services/importCsv.ts`, `resolvers/importCsv.ts`, `repositories/importCsv.ts`, and bulk insertion in `repositories/cells.ts`; API types in `shared/api.ts` and `openapi.yaml`.
   - Justification: Existing cell validation, name allocation and editing paths are reused. Numeric meaning is stored in the existing `value_type` column, while identifiers such as `00123` remain text. No JQL or Jira sync metadata is introduced during import.
 

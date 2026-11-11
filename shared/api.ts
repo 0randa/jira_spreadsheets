@@ -241,6 +241,10 @@ export type ImportCellInput = { rowIdx: number; colIdx: number } & CellFormat & 
   | { kind?: undefined; value?: undefined; valueType?: never }
 );
 
+// One bounded invoke keeps the import contract simple. Callers reject larger
+// files rather than silently truncating or creating partial sheets.
+export const MAX_IMPORT_BYTES = 400 * 1024;
+
 export type ImportCsvRequest = {
   fileName: string;
   cells: ImportCellInput[];

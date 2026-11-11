@@ -279,7 +279,7 @@ export function WorkbookShell() {
           </div>
           {workspace.state === 'ready' && isChoosing && <WorksheetChooser
             onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}
-            onCreateFromJira={workbook.createFromJira}
+            onCreateFromJira={workbook.createFromJira} onImportCsv={file => void workbook.importCsvFile(file)}
             isPending={workspace.creating || workspace.mutating} creationBlocked={workspace.needsReconcile} />}
         </div>
         {workspace.sheets.length > 0 && <WorksheetTabs sheet={activeSheet} worksheets={workspace.sheets}
