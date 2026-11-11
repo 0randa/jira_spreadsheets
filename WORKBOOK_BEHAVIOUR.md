@@ -335,7 +335,7 @@
     - Font, font size, bold, italic, strikethrough, text colour, fill colour and left/centre/right align apply to the selected cell, show straight away and are saved. "No fill" clears the fill.
     - Formatting applies to one selected cell, not a range.
     - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover.
-    - The Borders menu has 13 options in three groups, each with an icon: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. An option sets only the sides it lists and keeps the cell's others; No Border clears them all. Outside Borders matches All Borders while formatting applies to one cell. Lines are grey: thin, thick or double.
+    - The Borders menu has 13 options in three groups, each with an icon: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. An option sets only the sides it lists and keeps the cell's others; No Border clears them all, plus the neighbouring cells' lines along its edges, saved in one request. Outside Borders matches All Borders while formatting applies to one cell. Lines are grey: thin, thick or double.
     - The text align menu shows an icon for each option, and its button shows the selected cell's alignment.
     - On the selected cell, the blue selection outline hides that cell's borders until another cell is selected.
     - Sum opens placeholder content.

@@ -29,6 +29,25 @@ import { saveCells } from '@/api/cells'
 const borderColour = '#8590A2'
 const borderSides = ['top', 'right', 'bottom', 'left'] as const
 
+// each neighbouring cell, and its side that touches this cell.
+// `as const` keeps `side` as 'top' | 'bottom' | ... instead of any string,
+// so it can index CellBorders
+const touchingSides = [
+  { rowStep: -1, colStep: 0, side: 'bottom' },
+  { rowStep: 1, colStep: 0, side: 'top' },
+  { rowStep: 0, colStep: -1, side: 'right' },
+  { rowStep: 0, colStep: 1, side: 'left' },
+] as const
+
+/**
+ * One cell's new formatting, for saveFormatting.
+ *
+ * @property position the cell
+ * @property next its full formatting, shown straight away
+ * @property input just the changed field, sent to saveCells
+ */
+type FormatChange = { position: CellPosition; next: CellFormatting; input: CellInput }
+
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState('')
@@ -94,16 +113,24 @@ export function WorkbookShell() {
     }
   }
 
-  // shows the new formatting straight away, then saves it
-  const saveFormatting = (sheetId: string, position: CellPosition, next: CellFormatting, input: CellInput) => {
-    const key = cellKey(position.rowIdx, position.colIdx)
+  /**
+   * Shows new formatting straight away, then saves it.
+   * all the cells go in one saveCells call,
+   * and a failed save shows an error above the grid
+   *
+   * @param sheetId the open worksheet
+   * @param changes one entry per cell to change
+   */
+  const saveFormatting =(sheetId: string, changes: FormatChange[]) => {
     setFormatOverridesBySheet(previous => {
       const sheetOverrides = new Map(previous[sheetId] ?? [])
-      sheetOverrides.set(key, next)
+      for (const change of changes) {
+        sheetOverrides.set(cellKey(change.position.rowIdx, change.position.colIdx), change.next)
+      }
       return { ...previous, [sheetId]: sheetOverrides }
     })
 
-    void saveCells(sheetId, [input]).then(response => {
+    void saveCells(sheetId, changes.map(change => change.input)).then(response => {
       const failures = response.results.filter(result => !result.ok)
       setFormatError(failures.length > 0
         ? `Couldn't save formatting: ${failures.map(result => result.error).join('; ')}`
@@ -113,7 +140,18 @@ export function WorkbookShell() {
     })
   }
 
-  const toggleFormatting = (position: CellPosition, property: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
+  /**
+   * Changes one font setting on a cell from the toolbar.
+   * bold, italic and strikethrough flip on or off,
+   * font, size and colour are set to the value given
+   *
+   * @param position the selected cell
+   * @param property which font setting to change
+   * @param font the new font, only for fontFamily
+   * @param fontSize the new size, only for fontSize
+   * @param fontColor the new colour, only for fontColor
+   */
+  const toggleFormatting =(position: CellPosition, property: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
     // From Jira can't save formatting yet; its format controls are greyed out
     if (!session || table) return
 
@@ -149,7 +187,7 @@ export function WorkbookShell() {
           break
       }
 
-      saveFormatting(session.id, position, next, input)
+      saveFormatting(session.id, [{ position, next, input }])
     }
   }
 
@@ -160,7 +198,7 @@ export function WorkbookShell() {
     if (sheet.load.state === 'ready') {
       const next = { ...currentFormatting(position), fillColor: fillColor }
       const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, fillColor: fillColor }
-      saveFormatting(session.id, position, next, input)
+      saveFormatting(session.id, [{ position, next, input }])
     }
   }
 
@@ -170,7 +208,7 @@ export function WorkbookShell() {
     if (sheet.load.state === 'ready') {
       const next = { ...currentFormatting(position), hAlign: hAlign }
       const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, hAlign: hAlign }
-      saveFormatting(session.id, position, next, input)
+      saveFormatting(session.id, [{ position, next, input }])
     }
   }
 
@@ -195,7 +233,32 @@ export function WorkbookShell() {
 
       const next = { ...current, borders: borders }
       const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, borders: borders }
-      saveFormatting(session.id, position, next, input)
+      const changes: FormatChange[] = [{ position, next, input }]
+
+      // a neighbour draws a shared edge inside its own cell, so No Border
+      // also clears the neighbours' lines along this cell's edges
+      if (!lines) {
+        for (const neighbour of touchingSides) {
+          const neighbourPosition = {
+            rowIdx: position.rowIdx + neighbour.rowStep,
+            colIdx: position.colIdx + neighbour.colStep,
+          }
+          const neighbourFormatting = currentFormatting(neighbourPosition)
+          // skips off-grid cells and neighbours with no line on this edge
+          if (!neighbourFormatting.borders?.[neighbour.side]) continue
+
+          const remaining: CellBorders = { ...neighbourFormatting.borders }
+          delete remaining[neighbour.side]
+          const neighbourBorders = Object.keys(remaining).length > 0 ? remaining : null
+          changes.push({
+            position: neighbourPosition,
+            next: { ...neighbourFormatting, borders: neighbourBorders },
+            input: { ...neighbourPosition, borders: neighbourBorders },
+          })
+        }
+      }
+
+      saveFormatting(session.id, changes)
     }
   }
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
