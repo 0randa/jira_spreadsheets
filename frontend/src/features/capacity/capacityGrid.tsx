@@ -525,14 +525,6 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
 
     return (
       <div className={styles.root}>
-          <div className={styles.notices}>
-            {snapshot.notice && (
-              <p role="status" className={styles.notice}>
-                {snapshot.notice}
-              </p>
-            )}
-        </div>
-
         <div className={styles.table}>
           {snapshot.rows.length === 0 ? (
             <p
