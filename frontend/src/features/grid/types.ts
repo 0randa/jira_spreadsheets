@@ -12,8 +12,9 @@ export type {
   HAlign,
   CellBorders,
   BorderSide,
+  BorderStyle,
 } from '../../../../shared/api'
-import type { CellBorders, HAlign } from '../../../../shared/api'
+import type { BorderStyle, CellBorders, HAlign } from '../../../../shared/api'
 
 // must match ROW_COUNT / COL_COUNT in src/services/sheet.ts
 export const ROW_COUNT = 200
@@ -44,11 +45,15 @@ export type CellFormatting = {
 }
 
 /**
- * The choices in the toolbar's Borders menu.
- * a side adds to the borders the cell already has,
- * all sets every side and none clears them
+ * The sides one Borders menu option draws, and their line style.
+ * sides left out keep whatever line the cell already has
  */
-export type BorderOption = 'all' | 'top' | 'bottom' | 'left' | 'right' | 'none'
+export type BorderLines = {
+  top?: BorderStyle;
+  right?: BorderStyle;
+  bottom?: BorderStyle;
+  left?: BorderStyle;
+}
 
 /**
  * The font settings toggleFormatting changes.

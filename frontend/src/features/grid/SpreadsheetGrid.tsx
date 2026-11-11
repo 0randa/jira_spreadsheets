@@ -10,6 +10,8 @@ import type { CellState, CellSnapshot } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
 import { COL_COUNT, ROW_COUNT, cellKey } from './types'
 import type {
+  BorderSide,
+  CellBorders,
   CellInput,
   CellFormatting,
   CellPosition,
@@ -47,6 +49,31 @@ const moveTo = ({ input, display }: CellSnapshot, { rowIdx, colIdx }: CellPositi
 })
 
 registerAllModules()
+
+// one inset shadow along a cell side, `width` pixels in from the edge
+const insetLine = (side: keyof CellBorders, width: number, colour: string) => {
+  if (side === 'top') return `inset 0 ${width}px 0 ${colour}`
+  if (side === 'bottom') return `inset 0 -${width}px 0 ${colour}`
+  if (side === 'left') return `inset ${width}px 0 0 ${colour}`
+  return `inset -${width}px 0 0 ${colour}`
+}
+
+// The shadows that draw one border side.
+// earlier shadows paint over later ones, so a double line is
+// a line at 1px, a gap in the cell's background at 2px, and a line at 3px
+const sideShadows = (side: keyof CellBorders, line: BorderSide, gapColour: string) => {
+  if (line.style === 'double') {
+    return [
+      insetLine(side, 1, line.color),
+      insetLine(side, 2, gapColour),
+      insetLine(side, 3, line.color),
+    ]
+  }
+  if (line.style === 'thick') return [insetLine(side, 3, line.color)]
+  if (line.style === 'medium') return [insetLine(side, 2, line.color)]
+  // thin, dashed and dotted are all drawn as one solid pixel
+  return [insetLine(side, 1, line.color)]
+}
 
 
 type Props = {
@@ -121,11 +148,13 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       // borders are drawn as inset shadows: a real CSS border would make the
       // cell a pixel bigger and push it out of line with the row and column headers
       const borders = formatting?.borders
+      // the gap in a double line should look like the cell behind it
+      const gapColour = formatting?.fillColor ?? 'var(--ds-surface, #FFFFFF)'
       const shadows: string[] = []
-      if (borders?.top) shadows.push(`inset 0 1px 0 ${borders.top.color}`)
-      if (borders?.right) shadows.push(`inset -1px 0 0 ${borders.right.color}`)
-      if (borders?.bottom) shadows.push(`inset 0 -1px 0 ${borders.bottom.color}`)
-      if (borders?.left) shadows.push(`inset 1px 0 0 ${borders.left.color}`)
+      if (borders?.top) shadows.push(...sideShadows('top', borders.top, gapColour))
+      if (borders?.right) shadows.push(...sideShadows('right', borders.right, gapColour))
+      if (borders?.bottom) shadows.push(...sideShadows('bottom', borders.bottom, gapColour))
+      if (borders?.left) shadows.push(...sideShadows('left', borders.left, gapColour))
       td.style.boxShadow = shadows.join(', ')
     }
 

@@ -1373,7 +1373,7 @@
     "@babel/types" "^7.20.0"
     bind-event-listener "^3.0.0"
 
-"@atlaskit/tooltip@^24.4.0":
+"@atlaskit/tooltip@^24.4.0", "@atlaskit/tooltip@^24.4.2":
   version "24.4.2"
   resolved "https://registry.npmjs.org/@atlaskit/tooltip/-/tooltip-24.4.2.tgz"
   integrity sha512-z1h10TeuajGT/dGnTdCLSH4vx2w5Tm6RW9affXkDxL/Mzar/cmGUSSjiIE1i4N/Jik8MqRVzMcejvZuXoKQEug==

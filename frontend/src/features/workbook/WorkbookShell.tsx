@@ -5,7 +5,7 @@ import { cellKey } from '@/features/grid/types'
 import type { CellInput } from '@/features/grid/types'
 import { downloadCsv, downloadPdf } from '@/features/import-export/exportSheet'
 import type { ExportFormat } from '@/features/import-export/exportSheet'
-import type { BorderOption, BorderSide, CellBorders, CellFormatting, CellPosition, FontProperty, HAlign, SpreadsheetGridHandle } from '@/features/grid/types'
+import type { BorderLines, CellBorders, CellFormatting, CellPosition, FontProperty, HAlign, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
 import { useUnsavedChangesWarning } from '@/features/grid/useUnsavedChangesWarning'
@@ -25,8 +25,9 @@ import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
 import { saveCells } from '@/api/cells'
 
-// every border the toolbar adds is a thin grey line that shows in both themes
-const borderLine: BorderSide = { color: '#8590A2', style: 'thin' }
+// every border the toolbar adds is this grey, which shows in both themes
+const borderColour = '#8590A2'
+const borderSides = ['top', 'right', 'bottom', 'left'] as const
 
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
@@ -173,20 +174,23 @@ export function WorkbookShell() {
     }
   }
 
-  const setBorder = (position: CellPosition, option: BorderOption) => {
+  // null clears every side
+  const setBorder = (position: CellPosition, lines: BorderLines | null) => {
     if (!session || table) return
 
     if (sheet.load.state === 'ready') {
       const current = currentFormatting(position)
 
-      let borders: CellBorders | null
-      if (option === 'none') {
-        borders = null
-      } else if (option === 'all') {
-        borders = { top: borderLine, right: borderLine, bottom: borderLine, left: borderLine }
-      } else {
-        // keep the sides the cell already has and add this one
-        borders = { ...current.borders, [option]: borderLine }
+      let borders: CellBorders | null = null
+      if (lines) {
+        // keep the sides the cell already has, and draw the ones this option lists
+        borders = { ...current.borders }
+        for (const side of borderSides) {
+          const style = lines[side]
+          if (style) {
+            borders[side] = { color: borderColour, style: style }
+          }
+        }
       }
 
       const next = { ...current, borders: borders }
@@ -260,6 +264,12 @@ export function WorkbookShell() {
     }
   }
 
+  // reads the shown formatting, so the align button updates before the save finishes
+  const findSelectedAlign = (position: CellPosition | null) => {
+    if (!position) return null
+    return currentFormatting(position).hAlign
+  }
+
   return (
     <>
       <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
@@ -320,6 +330,7 @@ export function WorkbookShell() {
             onRedo={() => gridRef.current?.redo()}
             selectedFont={findSelectedFont}
             selectedSize={findSelectedSize}
+            selectedAlign={findSelectedAlign}
             canFormat={!table}
             queryControl={
               table && tableSnapshot

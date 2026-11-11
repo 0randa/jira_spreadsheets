@@ -8,6 +8,14 @@
   flex-direction: row;
 }
 
+/* thin line between groups of toolbar controls */
+.separator {
+  width: 1px;
+  height: 24px;
+  margin: 0 var(--ds-space-050, 4px);
+  background: var(--ds-border, #dfe1e6);
+}
+
 .buttonStyle button {
   display: flex;
   align-items: center;
