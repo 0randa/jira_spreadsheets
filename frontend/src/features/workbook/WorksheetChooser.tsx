@@ -32,12 +32,15 @@ type Props = {
   onBack?: () => void
   onCreateBlank?: () => void
   onCreateFromJira?: () => void
+  onImportCsv?: (file: File) => void
   isPending?: boolean
   creationBlocked?: boolean
 }
 
-export function WorksheetChooser({ onBack, onCreateBlank, onCreateFromJira, isPending = false, creationBlocked = false }: Props) {
+export function WorksheetChooser({ onBack, onCreateBlank, onCreateFromJira, onImportCsv, isPending = false, creationBlocked = false }: Props) {
+  const fileRef = useRef<HTMLInputElement>(null)
   const creators: Partial<Record<string, () => void>> = { blank: onCreateBlank, jira: onCreateFromJira }
+  const isAvailable = (id: string) => Boolean(creators[id]) || (id === 'csv' && Boolean(onImportCsv))
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -56,6 +59,12 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateFromJira, isPe
         }
       }}
     >
+      <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(event) => {
+        const file = event.target.files?.[0]
+        // clear it so picking the same file again still fires onChange
+        event.target.value = ''
+        if (file) onImportCsv?.(file)
+      }} />
       {(unavailable || onBack) && <div className={styles.back}>
         <Button isDisabled={isPending} appearance="subtle" iconBefore={ArrowLeftIcon} onClick={back}>Back</Button>
       </div>}
@@ -73,12 +82,17 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateFromJira, isPe
             {worksheetOptions.map((option) => (
               <Pressable
                 key={option.id}
-                isDisabled={isPending || (Boolean(creators[option.id]) && creationBlocked)}
+                isDisabled={isPending || (isAvailable(option.id) && creationBlocked)}
                 xcss={cardStyles}
                 data-card-colour={option.colour}
                 aria-label={option.name}
                 aria-describedby={`worksheet-description-${option.id}`}
-                onClick={() => { const create = creators[option.id]; if (create) create(); else setUnavailable(option.name) }}
+                onClick={() => {
+                  // the CSV card opens the file picker; onImportCsv runs once a file is chosen
+                  if (option.id === 'csv' && onImportCsv) { fileRef.current?.click(); return }
+                  const create = creators[option.id]
+                  if (create) create(); else setUnavailable(option.name)
+                }}
               >
                 <span className={`${styles.preview} ${styles[option.colour]}`} aria-hidden="true">
                   {Array.from({ length: 9 }, (_, index) => <span key={index} />)}
