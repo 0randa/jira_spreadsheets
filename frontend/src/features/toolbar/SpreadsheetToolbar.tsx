@@ -54,6 +54,45 @@ const borderOptionGroups: { label: string; lines: BorderLines | null }[][] = [
   ],
 ]
 
+/**
+ * The text colour popup's swatches.
+ * three rows of ten: bold, normal and subtle
+ */
+const textColours = [
+  { label: 'Default', colour: token('color.text') },
+  { label: 'Blue bold', colour: token('color.text.accent.blue.bolder') },
+  { label: 'Teal bold', colour: token('color.text.accent.teal.bolder') },
+  { label: 'Green bold', colour: token('color.text.accent.green.bolder') },
+  { label: 'Lime bold', colour: token('color.text.accent.lime.bolder') },
+  { label: 'Yellow bold', colour: token('color.text.accent.yellow.bolder') },
+  { label: 'Orange bold', colour: token('color.text.accent.orange.bolder') },
+  { label: 'Red bold', colour: token('color.text.accent.red.bolder') },
+  { label: 'Magenta bold', colour: token('color.text.accent.magenta.bolder') },
+  { label: 'Purple bold', colour: token('color.text.accent.purple.bolder') },
+
+  { label: 'Gray', colour: token('color.text.accent.gray') },
+  { label: 'Blue', colour: token('color.text.accent.blue') },
+  { label: 'Teal', colour: token('color.text.accent.teal') },
+  { label: 'Green', colour: token('color.text.accent.green') },
+  { label: 'Lime', colour: token('color.text.accent.lime') },
+  { label: 'Yellow', colour: token('color.text.accent.yellow') },
+  { label: 'Orange', colour: token('color.text.accent.orange') },
+  { label: 'Red', colour: token('color.text.accent.red') },
+  { label: 'Magenta', colour: token('color.text.accent.magenta') },
+  { label: 'Purple', colour: token('color.text.accent.purple') },
+
+  { label: 'Gray subtle', colour: token('color.border.accent.gray.subtle') },
+  { label: 'Blue subtle', colour: token('color.border.accent.blue.subtle') },
+  { label: 'Teal subtle', colour: token('color.border.accent.teal.subtle') },
+  { label: 'Green subtle', colour: token('color.border.accent.green.subtle') },
+  { label: 'Lime subtle', colour: token('color.border.accent.lime.subtle') },
+  { label: 'Yellow subtle', colour: token('color.border.accent.yellow.subtle') },
+  { label: 'Orange subtle', colour: token('color.border.accent.orange.subtle') },
+  { label: 'Red subtle', colour: token('color.border.accent.red.subtle') },
+  { label: 'Magenta subtle', colour: token('color.border.accent.magenta.subtle') },
+  { label: 'Purple subtle', colour: token('color.border.accent.purple.subtle') },
+]
+
 // light cell backgrounds for the fill colour popup
 const fillColours = [
   { label: 'Gray', colour: token('color.background.accent.gray.subtler') },
@@ -304,38 +343,16 @@ export function SpreadsheetToolbar({
               <div style={{ padding: token('space.200') }}>
                 <b>Text colour</b>
                   <div className={styles.swatchGrid} role="group" aria-label="Text colour">
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text')}} aria-label="Default" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.blue.bolder')}} aria-label="Blue bold" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.teal.bolder')}} aria-label="Teal bold" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.green.bolder')}} aria-label="Green bold" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.lime.bolder')}} aria-label="Lime bold" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.yellow.bolder')}} aria-label="Yellow bold" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.orange.bolder')}} aria-label="Orange bold" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.red.bolder')}} aria-label="Red bold" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.magenta.bolder')}} aria-label="Magenta bold" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.purple.bolder')}} aria-label="Purple bold" aria-pressed="false" onClick={setFontColor}></button>
-
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.gray')}} aria-label="Gray" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.blue')}} aria-label="Blue" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.teal')}} aria-label="Teal" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.green')}} aria-label="Green" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.lime')}} aria-label="Lime" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.yellow')}} aria-label="Yellow" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.orange')}} aria-label="Orange" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.red')}} aria-label="Red" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.magenta')}} aria-label="Magenta" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.text.accent.purple')}} aria-label="Purple" aria-pressed="false" onClick={setFontColor}></button>
-
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.gray.subtle')}} aria-label="Gray subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.blue.subtle')}} aria-label="Blue subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.teal.subtle')}} aria-label="Teal subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.green.subtle')}} aria-label="Green subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.lime.subtle')}} aria-label="Lime subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.yellow.subtle')}} aria-label="Yellow subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.orange.subtle')}} aria-label="Orange subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.red.subtle')}} aria-label="Red subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.magenta.subtle')}} aria-label="Magenta subtle" aria-pressed="false" onClick={setFontColor}></button>
-                    <button className={styles.swatch} style={{backgroundColor: token('color.border.accent.purple.subtle')}} aria-label="Purple subtle" aria-pressed="false" onClick={setFontColor}></button>
+                    {textColours.map(text => (
+                      <button
+                        key={text.label}
+                        className={styles.swatch}
+                        style={{ backgroundColor: text.colour }}
+                        aria-label={text.label}
+                        aria-pressed="false"
+                        onClick={setFontColor}
+                      ></button>
+                    ))}
                   </div>
               </div>
             }
