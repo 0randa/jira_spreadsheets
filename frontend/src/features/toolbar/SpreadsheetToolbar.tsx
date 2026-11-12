@@ -180,6 +180,7 @@ export function SpreadsheetToolbar({
   const [sumOpen, setSumOpen] = useState(false)
   const [colourOpen, setColourOpen] = useState(false)
   const [fillOpen, setFillOpen] = useState(false)
+  const [borderOpen, setBorderOpen] = useState(false)
 
   /**
    * Changes one font setting on the selected cell.
@@ -263,13 +264,14 @@ export function SpreadsheetToolbar({
   }
 
   /**
-   * Applies a Borders menu option to the selected cell.
+   * Applies a Borders option to the selected cell, then closes the popup.
    *
    * @param lines the sides to draw and their style, or null for No Border
    */
   const setBorder = (lines: BorderLines | null) => {
     const position = selectedCell.current
     if (position) onSetBorder(position, lines)
+    setBorderOpen(false)
   }
 
   // the align button shows the selected cell's alignment, left when it has none
@@ -473,37 +475,53 @@ export function SpreadsheetToolbar({
         )}
       </CompositionalPopup>
 
-      {/* Borders */}
-      {canFormat ? <DropdownMenu<HTMLButtonElement>
-        trigger={({ triggerRef, ...triggerProps }) => (
-          <IconButton
-            {...triggerProps}
-            ref={triggerRef}
-            appearance="subtle"
-            icon={BorderIcon}
+      {/* Borders: icon-only buttons, one row per group, names on hover */}
+      <CompositionalPopup isOpen={borderOpen} role="dialog">
+        <PopupTrigger>
+          {triggerProps => (
+            <IconButton
+              {...triggerProps}
+              isSelected={borderOpen}
+              onClick={() => setBorderOpen(open => !open)}
+              appearance="subtle"
+              icon={BorderIcon}
+              label="Borders"
+              isTooltipDisabled={false}
+              isDisabled={!canFormat}
+            />
+          )}
+        </PopupTrigger>
+        {borderOpen && (
+          <PopupContent
+            onClose={() => setBorderOpen(false)}
+            placement="bottom-start"
             label="Borders"
-            isTooltipDisabled={false}
-          />
-        )}
-      >
-        {borderOptionGroups.map((group, groupIndex) => (
-          <DropdownItemGroup
-            key={groupIndex}
-            title={groupIndex === 0 ? 'Borders' : undefined}
-            hasSeparator={groupIndex > 0}
           >
-            {group.map(option => (
-              <DropdownItem
-                key={option.label}
-                elemBefore={<BorderMenuIcon lines={option.lines} />}
-                onClick={() => setBorder(option.lines)}
-              >
-                {option.label}
-              </DropdownItem>
-            ))}
-          </DropdownItemGroup>
-        ))}
-      </DropdownMenu> : <IconButton appearance="subtle" icon={BorderIcon} label="Borders" isTooltipDisabled={false} isDisabled />}
+            {() =>
+              <div className={styles.borderGrid} role="group" aria-label="Borders">
+                {borderOptionGroups.map((group, groupIndex) => (
+                  <div key={groupIndex} className={styles.borderRow}>
+                    {group.map(option => (
+                      <Tooltip key={option.label} content={option.label}>
+                        {tooltipProps => (
+                          <button
+                            {...tooltipProps}
+                            className={styles.borderOption}
+                            aria-label={option.label}
+                            onClick={() => setBorder(option.lines)}
+                          >
+                            <BorderMenuIcon lines={option.lines} />
+                          </button>
+                        )}
+                      </Tooltip>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            }
+          </PopupContent>
+        )}
+      </CompositionalPopup>
 
       <span className={styles.separator} aria-hidden />
 
