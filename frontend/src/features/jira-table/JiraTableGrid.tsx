@@ -6,6 +6,7 @@ import type Handsontable from 'handsontable'
 import { HyperFormula } from 'hyperformula'
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import type { SpreadsheetGridHandle } from '@/features/grid/types'
+import { ROW_HEADER_WIDTH } from '@/features/grid/types'
 // the blank grid's module registers every Handsontable plugin; registering twice throws
 import '@/features/grid/SpreadsheetGrid'
 import { JIRA_COLUMNS, changesToRenames, changesToRowInputs } from './table'
@@ -116,6 +117,7 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         data={snapshot.data}
         colHeaders
         rowHeaders
+        rowHeaderWidth={ROW_HEADER_WIDTH}
         fixedRowsTop={1}
         width="100%"
         height="100%"

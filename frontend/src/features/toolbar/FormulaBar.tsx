@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react'
 
 import { positionToReference } from '../grid/grid'
 import type { CellPosition } from '../grid/types'
+import { ROW_HEADER_WIDTH } from '../grid/types'
 import styles from './FormulaBar.module.css'
 
 type Props = {
@@ -63,7 +64,7 @@ export function FormulaBar({ position, text, onCommit }: Props) {
 
   return (
     <div className={styles.formulaBar}>
-      <span className={styles.cellName} aria-label="Selected cell">{cellName}</span>
+      <span className={styles.cellName} style={{ width: ROW_HEADER_WIDTH }} aria-label="Selected cell">{cellName}</span>
       <span className={styles.fx} aria-hidden>fx</span>
       <Textfield
         className={styles.input}

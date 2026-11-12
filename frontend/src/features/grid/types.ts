@@ -20,7 +20,13 @@ import type { BorderStyle, CellBorders, HAlign } from '../../../../shared/api'
 export const ROW_COUNT = 200
 export const COL_COUNT = 26
 
-export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
+/**
+ * Width of the grid's row number column, in px.
+ * fixed on every grid so the formula bar's cell name box lines up with it
+ */
+export const ROW_HEADER_WIDTH = 50
+
+export const cellKey =(rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
 export type CellPosition = { rowIdx: number; colIdx: number }
 

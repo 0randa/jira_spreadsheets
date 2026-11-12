@@ -15,6 +15,7 @@ import {
 
 import type { RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
 import type { CellPosition, FontProperty } from '@/features/grid/types'
+import { ROW_HEADER_WIDTH } from '@/features/grid/types'
 import type { CapacityState } from './capacityState'
 
 import { WorksheetActionsDialog } from '@/features/workbook/WorksheetActionsDialog'
@@ -543,6 +544,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
               fixedRowsTop={1}
               cells={cells}
               rowHeaders
+              rowHeaderWidth={ROW_HEADER_WIDTH}
               width="100%"
               height="100%"
               colWidths={widths}

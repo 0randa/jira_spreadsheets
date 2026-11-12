@@ -8,7 +8,7 @@ import { forwardRef, memo, useImperativeHandle, useEffect, useRef, useMemo } fro
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState, CellSnapshot } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
-import { COL_COUNT, ROW_COUNT, cellKey } from './types'
+import { COL_COUNT, ROW_COUNT, ROW_HEADER_WIDTH, cellKey } from './types'
 import type {
   BorderSide,
   CellBorders,
@@ -248,6 +248,7 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         minCols={COL_COUNT}
         maxCols={COL_COUNT}
         rowHeaders
+        rowHeaderWidth={ROW_HEADER_WIDTH}
         colHeaders
         width="100%"
         height="100%"
