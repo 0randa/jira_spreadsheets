@@ -30,7 +30,7 @@ test("creation fetches project issues and stored rows reopen without Jira", asyn
   const created = await addFromJiraSheet("10000", repo, search);
   expect(search).toHaveBeenCalledWith("project = 10000");
   const loaded = await loadSheet("10000", repo, created.sheet.id, repo);
-  expect(loaded.rows?.[0]).toEqual({ rowKey: "issue:1", jiraValues: issue("1"), inputs: {} });
+  expect(loaded.rows?.[0]).toEqual({ rowKey: "issue:1", jiraValues: issue("1"), inputs: {}, formats: {} });
   expect(loaded.cells).toEqual([]);
   expect(loaded.config).toEqual({ jql: "", editorMode: "basic" });
 });

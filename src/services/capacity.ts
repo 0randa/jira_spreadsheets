@@ -417,7 +417,7 @@ export const addProjectCustomColumn = async <R extends JiraRow>(
         position < 0 ||
         position > customColumns.length
       ) {
-        throw new Error("Invalid column position.")
+        throw new Error("Invalid custom column position.")
       }
 
       customColumns.splice(position, 0, {

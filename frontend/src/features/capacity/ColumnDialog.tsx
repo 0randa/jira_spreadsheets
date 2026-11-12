@@ -36,7 +36,7 @@ export function ColumnDialog({ config, onClose }: { config: ColumnDialogConfig; 
     }
     setPending(true)
     setError('')
-    let failure: string | null = null
+    let failure: string | null
     try {
       failure = await config.onConfirm(value)
     } catch (caught) {

@@ -69,14 +69,13 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
   useEffect(() => {
     if (!pickingSprint) return
     let cancelled = false
-    setSprints(null)
-    setSprintError('')
     listSprints().then(
-      response => { 
-        if (!cancelled) setSprints(response.sprints) 
+      response => {
+        if (cancelled) return
+        setSprints(response.sprints)
         const active = response.sprints.find(sprint => sprint.state === 'active')
         if (active) setChoice({ label: active.name, value: active.id })
-        },
+      },
       (error: unknown) => { if (!cancelled) setSprintError(error instanceof Error ? error.message : 'Could not load sprints.') },
     )
     return () => { cancelled = true }
@@ -167,7 +166,10 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
                   // the CSV card opens the file picker; onImportCsv runs once a file is chosen
                   if (option.id === 'csv' && onImportCsv) { fileRef.current?.click(); return }
                   if (option.id === 'sprint' && onCreateSprint) {
+                    // reset here, not in the loading effect, so opening the picker renders once
                     setChoice(null)
+                    setSprints(null)
+                    setSprintError('')
                     setPickingSprint(true)
                   } else {
                     const create = creators[option.id]
