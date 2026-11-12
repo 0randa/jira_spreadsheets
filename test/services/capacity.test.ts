@@ -157,6 +157,7 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
         hasMissingEstimates: true,
       },
       inputs: { available_hours: 24 },
+      formats: {},
     },
     {
       rowKey: "assignee:carol",
@@ -166,6 +167,7 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
         hasMissingEstimates: false,
       },
       inputs: {},
+      formats: {},
     },
   ]);
   const changedAt = sheet.jiraChangedAt;
@@ -294,7 +296,7 @@ test("slices 7/8: stable custom IDs preserve values on rename; delete cleans val
   ).rejects.toThrow();
 });
 
-test("all mutations reject another project or sheet type; overlapping operations cannot interleave", async () => {
+test("all mutations reject another project or sheet type; a held lease retries then reports busy", async () => {
   const { repo, sheet } = capacityFixture();
   await expect(
     addProjectCustomColumn("other", "s1", "Notes", repo),
@@ -311,11 +313,24 @@ test("all mutations reject another project or sheet type; overlapping operations
     });
   });
   await ready;
-  await expect(
-    addProjectCustomColumn("10000", "s1", "Notes", repo),
-  ).rejects.toThrow("busy");
+  // refresh only takes the lease after Jira answers, so edits don't wait on Jira
+  await addProjectCustomColumn("10000", "s1", "Notes", repo);
   finish([]);
   await refresh;
+  // another writer holds the lease: retry with backoff, then give up
+  const otherWriter = { projectId: "10000", sheetId: "s1", token: "other" };
+  await repo.acquireCapacityLease(otherWriter);
+  vi.useFakeTimers();
+  try {
+    const blocked = expect(
+      addProjectCustomColumn("10000", "s1", "Notes", repo),
+    ).rejects.toThrow("busy");
+    await vi.runAllTimersAsync();
+    await blocked;
+  } finally {
+    vi.useRealTimers();
+  }
+  await repo.releaseCapacityLease(otherWriter);
   sheet.type = "blank";
   await expect(
     addProjectCustomColumn("10000", "s1", "Notes", repo),

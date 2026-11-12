@@ -1,7 +1,8 @@
-import type {
-  CellFormat,
-  CellValueType,
-  ImportCsvResponse,
+import {
+  MAX_IMPORT_BYTES,
+  type CellFormat,
+  type CellValueType,
+  type ImportCsvResponse,
 } from "../../shared/api";
 import {
   addSheet,
@@ -11,10 +12,6 @@ import {
   type SheetRepo,
 } from "./sheet";
 import { isObject } from "../utils/helper";
-
-// One bounded invoke keeps the first import contract simple. The caller must
-// reject larger files rather than silently truncating or creating partial sheets.
-export const MAX_IMPORT_BYTES = 400 * 1024;
 
 export type ImportedCellWrite = CellFormat & {
   rowIdx: number;

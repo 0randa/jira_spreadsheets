@@ -14,6 +14,8 @@ vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getS
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn(async () => ({ results: [] })) }))
 // Query execution has dedicated connected tests; keep this suite on worksheet interactions.
+// the sprint picker's Select loads compiled CSS that Node can't import
+vi.mock('@atlaskit/select', () => ({ default: () => null }))
 vi.mock('@/features/jira-query/CellQueryDialog', () => ({ CellQueryDialog: () => null }))
 vi.mock('@atlaskit/button/default/button', () => ({
   default: forwardRef<HTMLButtonElement, {
@@ -102,6 +104,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       paste: async () => {},
       undo: () => {},
       redo: () => {},
+      getSelectedRanges: () => [],
     }), [])
     return createElement('div', { ...props, 'data-testid': 'worksheet-grid' })
   }),
@@ -188,9 +191,9 @@ test('independent values survive switching and the chooser with only one mounted
   expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Start your spreadsheet')
   expect(grid.active).toBe(0)
   expect(root.findAllByProps({ 'aria-label': 'Worksheets' })).toHaveLength(0)
-  for (const name of ['Sprint Capacity Planning', 'Import CSV']) {
+  for (const name of ['Sprint Capacity Planning']) {
     await click(name)
-    expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Not yet available')
+    expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Choose a sprint')
     await click('Back')
     expect(grid.active).toBe(0)
   }

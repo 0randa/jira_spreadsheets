@@ -331,10 +331,19 @@
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Toolbar editing actions remain unfinished.
-    - Copy/Paste, Bold/Italic and font colour buttons have no handlers; font size only logs a selection; Sum opens placeholder content.
+    - Undo/redo and copy/paste work.
+    - Font, font size, bold, italic, strikethrough, text colour, fill colour, borders and left/centre/right align apply to every selected cell (a dragged range, a row or column header, or several Ctrl-click ranges), show straight away and are saved in one request. "No fill" clears the fill.
+    - Bold, italic and strikethrough follow the active cell, as in Excel: if it has the style, it's removed from the whole selection, otherwise it's added to all of it.
+    - Sprint Capacity sheets still format one cell at a time.
+    - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover. When the toolbar is too narrow, formatting groups that don't fit fold, from the right, into a ⋮ More tools popup; the Jira query control always stays in the row.
+    - The Borders button opens a compact popup of 13 icon-only options in three rows, with each name shown on hover: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. On a range, an option draws only the edges of the range it names, as in Excel: Bottom Border is the bottom row's bottom, Outside Borders and Thick Box are the outline, and All Borders also draws every line between the cells, each once. Sides an option doesn't draw keep their line. No Border clears every selected cell, plus the lines neighbouring cells outside the selection draw along its edges, saved in one request. Lines are grey: thin, thick or double.
+    - The text align menu shows an icon for each option, and its button shows the selected cell's alignment.
+    - On the selected cell, the blue selection outline hides that cell's borders until another cell is selected.
+    - Sum opens placeholder content.
   - How:
     - [SpreadsheetToolbar.tsx](frontend/src/features/toolbar/SpreadsheetToolbar.tsx) composes Atlaskit controls and accepts `queryControl`.
+    - Fill swatches save the colour as a hex code; `null` means no fill, so the cell follows the theme background.
+    - Borders are drawn as inset shadows so cells stay in line with the headers: thin 1px, medium 2px, thick 3px, and double as two 1px lines with a gap in the cell's fill or the theme surface. Dashed and dotted (API-only) are drawn 1px solid.
     - Grid-native editing and clipboard handling operate separately from the toolbar buttons.
   - Justification:
     - Injected query controls let worksheets reuse the toolbar while retaining their own query and cell state.
@@ -342,7 +351,7 @@
 - Backend:
   - Status: ❌ Partly implemented.
     - Manual, formula and JQL saving exist.
-    - `saveCells` saves cell borders (per side, with a colour and line style), but the toolbar doesn't set or draw them yet.
+    - `saveCells` saves cell borders (per side, with a colour and line style).
     - No separate Copy/Paste/Bold/Sum resolvers exist.
   - How:
     - `saveCells` validates and persists supported inputs.
@@ -560,10 +569,10 @@
   - Imported/manual cells and later JQL-backed cells can coexist in the same worksheet.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - No imported worksheet toolbar is connected.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (local tests; hosted Jira verification pending).
+    - Imported sheets show the Blank Grid toolbar, formatting and cell-level Jira Query.
+  - How: `import_csv` sheets load through the ordinary cell session in `workbookState.ts`; `WorkbookShell` only switches the toolbar for From Jira sheets.
+  - Justification: Reuses the Blank Grid path, so no imported-sheet toolbar code is needed.
 
 - Backend:
   - Status: ✅ Implemented (shared cell backend).
@@ -583,15 +592,18 @@
   - Do not report the import as successful until the required worksheet/cell persistence completes.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - Chooser shows Not yet available with Back; CSV parsing and imported worksheets are not implemented.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented (local tests; hosted Jira verification pending).
+    - The Import CSV card opens a `.csv` file picker. The file is parsed in the browser and sent to `importCsv`; on success the new sheet opens.
+    - Values split on commas only. Plain decimals such as `123` are stored as numbers; `00123`, `1,000`, `1e5` and `=A1` stay text.
+    - Files that aren't `.csv`, can't be parsed, exceed 200 rows or 26 columns, or exceed 400 KiB are rejected with a message and nothing is sent.
+    - A backend import error is shown and no sheet is created. A lost response reloads the worksheet list instead of retrying.
+  - How: `import-export/csvImport.ts` (papaparse) builds the request; `workbookState.importCsvFile` sends it through `api/sheets.ts` and the shared creation path; `WorksheetChooser` owns the hidden file input.
+  - Justification: Checking every backend limit before sending keeps a thrown backend error meaning "outcome unknown", which the shared creation path already reconciles.
 
 - Backend:
   - Status: ✅ Implemented (local tests; hosted Forge verification pending).
     - `importCsv` accepts frontend-parsed CSV cells, validates before writing, persists values/scalar types/formulas/supported formatting, and publishes a new independent `import_csv` sheet only after all batches complete.
-    - Failed imports clean staged data; cleanup failures return an explicit error. CSV parsing and the chooser are not changed by this backend-only work.
+    - Failed imports clean staged data; cleanup failures return an explicit error.
   - How: `services/importCsv.ts`, `resolvers/importCsv.ts`, `repositories/importCsv.ts`, and bulk insertion in `repositories/cells.ts`; API types in `shared/api.ts` and `openapi.yaml`.
   - Justification: Existing cell validation, name allocation and editing paths are reused. Numeric meaning is stored in the existing `value_type` column, while identifiers such as `00123` remain text. No JQL or Jira sync metadata is introduced during import.
 

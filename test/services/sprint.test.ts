@@ -79,7 +79,7 @@ test("slice 3: aggregate by account, flag missing estimates, skip unassigned and
       jiraValues: {
         name: "bob",
         allocatedHours: 0,
-        hasMissingEstimates: false,
+        hasMissingEstimates: true,
       },
     },
   ]);

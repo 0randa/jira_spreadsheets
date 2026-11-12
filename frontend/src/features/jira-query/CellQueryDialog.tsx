@@ -1,10 +1,11 @@
 // Atlaskit and React: popup controls, dismissal listeners, and tab state
 import Button from '@atlaskit/button/default/button'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 // Local filter logic and types: count active criteria and type query callbacks
 import { countActiveFields, METRIC_OPTIONS } from './fields'
 import { buildFilterJql } from './jql'
+import { filterPanelLeft } from './filterPanelLeft'
 import { METRIC_REQUIRED } from './types'
 import type { FilterProps, QueryTab, RunJqlProps } from './types'
 
@@ -46,6 +47,8 @@ export const CellQueryDialog = ({
   const isSaving = tab === 'basic' ? isApplying : isRunningJql
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const popupRef = useRef<HTMLDivElement>(null)
+  const [panelLeft, setPanelLeft] = useState(0)
   const dialogId = useId()
   const close = () => {
     setIsOpen(false)
@@ -105,6 +108,21 @@ export const CellQueryDialog = ({
     }
   }, [isOpen])
 
+  // keep the open panel inside the window.
+  // a layout effect runs before the browser paints, so the panel never flashes off-screen
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    const popup = popupRef.current
+    if (!isOpen || !root || !popup) return
+    setPanelLeft(filterPanelLeft(root.getBoundingClientRect().left, popup.offsetWidth, window.innerWidth))
+
+    // a resize can fold toolbar groups and move the Filter button after this runs,
+    // so close the panel instead of leaving it in the wrong place. the filter itself is kept
+    const closePanel = () => setIsOpen(false)
+    window.addEventListener('resize', closePanel)
+    return () => window.removeEventListener('resize', closePanel)
+  }, [isOpen])
+
   // cells get a metric from Jira; a From Jira sheet's filter just picks its rows
   let buttonLabel = 'Filter'
   let buttonIcon = FilterIconExp
@@ -145,7 +163,7 @@ export const CellQueryDialog = ({
       {showMetric ? <Tooltip content={metricHelp}>{triggerButton}</Tooltip> : triggerButton}
 
       {isOpen && (
-        <div id={dialogId} className={styles.filterPopup} role='dialog' aria-label={buttonLabel}>
+        <div id={dialogId} ref={popupRef} className={styles.filterPopup} style={{ left: panelLeft }} role='dialog' aria-label={buttonLabel}>
           <QueryBuilder value={value} onChange={changeFilter} tab={tab} onTabChange={setTab}
             metricError={metricError} showMetric={showMetric} jql={jql} error={jqlError} isRunning={isRunningJql}
             onJqlChange={(next) => {

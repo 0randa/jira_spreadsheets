@@ -95,7 +95,7 @@ test("slices 5/7/8: mutations forward changed data with trusted project and user
     request({
       sheetId: "s1",
       name: "Notes",
-      position: 0,
+      index: 0,
     }),
   );
   expect(handlers.addProjectCustomColumn).toHaveBeenCalledWith(

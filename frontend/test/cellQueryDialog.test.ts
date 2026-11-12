@@ -12,6 +12,7 @@ import type { FilterState, RunJqlProps } from '@/features/jira-query/types'
 
 // Frontend UI: the dialog whose tab-specific actions are tested
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
+import { filterPanelLeft } from '@/features/jira-query/filterPanelLeft'
 import { BasicFilter } from '@/features/jira-query/BasicFilter'
 import { MetricSelect } from '@/features/jira-query/MetricSelect'
 import { JqlError } from '@/features/jira-query/JqlError'
@@ -169,4 +170,17 @@ test('the JQL tab shows the JQL it is given', () => {
   act(() => root.findAllByType('button')[0].props.onClick())
   act(() => root.findAllByType('button').find(button => button.children.includes('JQL'))!.props.onClick())
   expect(root.findByType('textarea').props.value).toBe('status = Done')
+})
+
+test('the Filter panel opens under the button when it fits in the window', () => {
+  expect(filterPanelLeft(100, 588, 1280)).toBe(0)
+})
+
+test('the Filter panel moves left so it stays inside the window\'s right edge', () => {
+  // button at 397 in a 600px window: the panel ends 16px from the right edge
+  expect(filterPanelLeft(397, 568, 600)).toBe(600 - 16 - 568 - 397)
+})
+
+test('a Filter panel wider than the room is pinned to the window\'s left edge', () => {
+  expect(filterPanelLeft(397, 700, 600)).toBe(16 - 397)
 })

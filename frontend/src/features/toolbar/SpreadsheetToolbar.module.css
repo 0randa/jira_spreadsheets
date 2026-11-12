@@ -6,6 +6,84 @@
   padding: var(--ds-space-150, 12px);
   gap: var(--ds-space-050, 4px);
   flex-direction: row;
+  /* lets the row shrink below its content, so groups fold into ⋮ instead.
+     no overflow: hidden, since the Filter panel hangs below the row */
+  min-width: 0;
+}
+
+/* one group of controls, kept together and never squashed */
+.group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--ds-space-050, 4px);
+}
+
+/* the ⋮ popup: folded groups in a wrapping row */
+.moreMenu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-050, 4px);
+  max-width: 360px;
+  padding: var(--ds-space-100, 8px);
+}
+
+/* no separator after the last group in the ⋮ popup */
+.moreMenu .group:last-child .separator {
+  display: none;
+}
+
+/* thin line between groups of toolbar controls */
+.separator {
+  width: 1px;
+  height: 24px;
+  margin: 0 var(--ds-space-050, 4px);
+  background: var(--ds-border, #dfe1e6);
+}
+
+/* the Borders popup: rows of icon buttons, split by thin lines */
+.borderGrid {
+  display: flex;
+  flex-direction: column;
+  padding: var(--ds-space-100, 8px);
+}
+
+.borderRow {
+  display: flex;
+  gap: var(--ds-space-050, 4px);
+}
+
+.borderRow + .borderRow {
+  margin-top: var(--ds-space-100, 8px);
+  padding-top: var(--ds-space-100, 8px);
+  border-top: 1px solid var(--ds-border, #dfe1e6);
+}
+
+.borderOption {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: var(--ds-space-0, 0);
+  border: none;
+  border-radius: var(--ds-radius-small, 4px);
+  background: transparent;
+  color: var(--ds-icon, #44546f);
+  cursor: pointer;
+}
+
+.borderOption:hover {
+  background: var(--ds-background-neutral-subtle-hovered, #091e420f);
+}
+
+.borderOption:active {
+  background: var(--ds-background-neutral-subtle-pressed, #091e4224);
+}
+
+.borderOption:focus-visible {
+  outline: 2px solid var(--ds-border-focused, #4688ec);
+  outline-offset: 2px;
 }
 
 .buttonStyle button {
