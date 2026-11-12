@@ -302,7 +302,8 @@ export function createWorkbookState() {
       cells: null,
       queue: null,
       saveStatus: SAVED_STATUS,
-      selection: null,
+      // every sheet opens on A1, like Excel
+      selection: { rowIdx: 0, colIdx: 0 },
       query: null,
       sync: null,
       capacity: null,

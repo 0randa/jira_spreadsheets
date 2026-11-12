@@ -3,6 +3,7 @@
 import type { CellChange, ChangeSource } from 'handsontable'
 import type { CustomColumn, FromJiraRow, RowInput } from '../../../../shared/api'
 import { cellReferenceToPosition } from '@/features/grid/grid'
+import type { CellPosition } from '@/features/grid/types'
 
 type JiraValues = FromJiraRow['jiraValues']
 
@@ -166,3 +167,17 @@ export const changesToRowInputs = (
 /** Whether any issue has a custom value that a filter change would clear. */
 export const hasCustomValues = (rows: FromJiraRow[]) =>
   rows.some(row => Object.values(row.inputs).some(value => value !== null && value !== ''))
+
+/**
+ * What the formula bar shows for a From Jira cell.
+ * the text as typed, so a custom formula shows as =G2*2 rather than its result.
+ * Jira columns are read-only there, the same as in the table
+ *
+ * @param data the table's cells, row 1 being the column names
+ * @param position the selected cell
+ * @returns its text, and whether the bar can edit it
+ */
+export const formulaBarCell = (data: string[][], position: CellPosition) => ({
+  text: data[position.rowIdx]?.[position.colIdx] ?? '',
+  isReadOnly: position.colIdx < JIRA_COLUMNS.length,
+})
