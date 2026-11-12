@@ -544,7 +544,7 @@ User-facing column/editability rules belong in `WORKBOOK_BEHAVIOUR.md`.
 **Import scope:** `.csv` only. XLSX import/export is outside the MVP.
 
 The backend import path is implemented as `invoke("importCsv", { fileName, cells })`.
-The frontend remains unchanged. A caller must parse the CSV first and send zero-based
+A caller must parse the CSV first and send zero-based
 ordinary cell inputs; `fileName` must end in `.csv` (case insensitive). The backend
 does not read file bytes or validate a CSV dialect from the supplied name.
 
@@ -561,7 +561,8 @@ const response = await invoke("importCsv", {
 Successful responses contain `{ sheet, importedCells }`. All parsed inputs are
 validated with the existing cell/format validators before a sheet number is
 allocated. Limits are 200 rows × 26 columns, 5,200 unique input positions, 32,767
-characters per value, and 400 KiB for the UTF-8 JSON payload. Oversized or invalid
+characters per value, and 400 KiB for the UTF-8 JSON payload (`MAX_IMPORT_BYTES`
+in `shared/api.ts`, shared with the frontend parser). Oversized or invalid
 input rejects the call instead of truncating. Empty input can create an empty sheet;
 unformatted empty cells are skipped and do not count in `importedCells`.
 

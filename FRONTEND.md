@@ -209,9 +209,9 @@ CSV/PDF export ownership (implemented):
 - `jspdf` and `jspdf-autotable` are dynamically imported so they load only when a PDF is exported.
 - The MVP does not require a dedicated backend export-history or file-generation service.
 
-CSV import ownership (planned):
-- The frontend owns file selection and `.csv` parsing in `import-export/`.
-- Parsed CSV values are normalised into ordinary worksheet cells before persistence.
+CSV import ownership (implemented):
+- `WorksheetChooser` owns the hidden `.csv` file input; `workbookState.importCsvFile` reads the file and sends it through the shared creation path.
+- `import-export/csvImport.ts` parses with papaparse into ordinary `importCsv` cells and rejects anything the backend would reject before sending.
 - The backend owns creating the imported worksheet, validating cell writes and storing those cells.
 - XLSX import/export is outside the MVP.
 
@@ -291,7 +291,7 @@ This is proposed guidance, not an inventory of implemented features. Add modules
 | `jira-query/` | Reusable Basic/raw query-editor UI; cell-level and sheet-level owners provide different submission handlers |
 | `jira-table/` | Issue-row mapping, Jira-owned fields and editable custom-data rules |
 | `sprint-capacity/` | Sprint selection, assignee rows and capacity calculations |
-| `import-export/` | Client-side CSV/PDF export (`exportSheet.ts`, implemented) and CSV import parsing (planned); imported cells reuse shared worksheet infrastructure. The Export menu UI stays in `WorkbookHeader` |
+| `import-export/` | Client-side CSV/PDF export (`exportSheet.ts`) and CSV import parsing (`csvImport.ts`); imported cells reuse shared worksheet infrastructure. The Export menu UI stays in `WorkbookHeader` |
 
 Preserve these principles as the application grows:
 
@@ -394,8 +394,7 @@ frontend/
 │   │   │
 │   │   └── import-export/
 │   │       ├── exportSheet.ts           # LOGIC: sheet snapshot → CSV / PDF file (implemented)
-│   │       ├── ImportCsvDialog.tsx      # UI: choose/validate .csv and display import progress/errors
-│   │       └── csvImport.ts             # LOGIC: parse CSV values → normalised ordinary cells
+│   │       └── csvImport.ts             # LOGIC: CSV text → importCsv request, limits checked (implemented)
 │   │
 │   ├── assets/                          # ASSETS: retain existing images until consumers are replaced
 │   │

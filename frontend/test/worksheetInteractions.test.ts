@@ -188,7 +188,7 @@ test('independent values survive switching and the chooser with only one mounted
   expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Start your spreadsheet')
   expect(grid.active).toBe(0)
   expect(root.findAllByProps({ 'aria-label': 'Worksheets' })).toHaveLength(0)
-  for (const name of ['Sprint Capacity Planning', 'Import CSV']) {
+  for (const name of ['Sprint Capacity Planning']) {
     await click(name)
     expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Not yet available')
     await click('Back')

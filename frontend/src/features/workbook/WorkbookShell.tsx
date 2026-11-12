@@ -381,6 +381,7 @@ export function WorkbookShell() {
               onCreateBlank={workbook.createBlank}
               onCreateSprint={workbook.createSprint}
               onCreateFromJira={workbook.createFromJira}
+              onImportCsv={file => void workbook.importCsvFile(file)}
               isPending={workspace.creating || workspace.mutating}
               creationBlocked={workspace.needsReconcile}
             />

@@ -154,7 +154,7 @@ test('chooser cards and Back preserve the existing named sheet and mounted grid'
 
   act(() => button('Add worksheet').props.onClick())
   expect(button('Refresh').props.disabled).toBe(true)
-  for (const name of ['Sprint Capacity Planning', 'Import CSV']) {
+  for (const name of ['Sprint Capacity Planning']) {
     act(() => button(name).props.onClick())
     expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Not yet available')
     act(() => button('Back').props.onClick())
