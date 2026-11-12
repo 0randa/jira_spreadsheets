@@ -105,6 +105,17 @@ test('the first load keeps the visit times and marks the sheet seen once', async
   expect(vi.mocked(markSheetSeen).mock.calls).toEqual([['s1'], ['s2']])
 })
 
+test('a finished refresh moves the sync times but keeps the last visit', async () => {
+  const times = { lastSeenAt: '2026-11-10 09:00:00.000', jiraChangedAt: '2026-11-11 09:00:00.000', lastSyncedAt: '2026-11-11 09:00:00.000' }
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [], ...times }))
+  const store = await open()
+  vi.mocked(refreshSheet).mockResolvedValue({ results: [], lastSyncedAt: '2026-11-12 10:42:00.000', jiraChangedAt: '2026-11-12 10:40:00.000' })
+  await store.getSession('s1')!.sync!.refresh()
+  expect(store.getSession('s1')?.visit).toEqual({
+    lastSeenAt: '2026-11-10 09:00:00.000', jiraChangedAt: '2026-11-12 10:40:00.000', lastSyncedAt: '2026-11-12 10:42:00.000',
+  })
+})
+
 test('slow worksheet loads never change the latest selected tab', async () => {
   const first = deferred<GetSheetResponse>()
   vi.mocked(getSheet).mockImplementationOnce(() => first.promise)

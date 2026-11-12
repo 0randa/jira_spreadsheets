@@ -1,7 +1,7 @@
 import { test, assert, expect } from 'vitest';
 import type { Request } from '@forge/resolver';
 
-import { projectsForEvent, refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
+import { addSheetTimes, projectsForEvent, refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
 import { readSheetId } from '../../src/utils/payload';
 import type { CellRow, ResultSave, SheetRepo, SheetRow } from '../../src/services/sheet';
 import { capacityFixture } from '../helpers/capacity';
@@ -579,4 +579,20 @@ test('refreshProject passes notify on to each sheet', async () => {
         { repo: project, searchIssues: async () => [] }, undefined, notify);
 
     expect(sheets).toEqual(['s2', 's3']);
+});
+
+test('addSheetTimes adds the sheet times after a refresh, null when unset', async () => {
+    const sheet: SheetRow = {
+        id: 's1', projectId: '10000', name: 'Sheet 1', type: 'blank', order: 0,
+        lastSyncedAt: '2026-11-12 10:42:00.000', jiraChangedAt: '2026-11-12 10:40:00.000',
+    };
+    const response = { results: [{ cell: 'A1', ok: true as const, count: 7 }] };
+    expect(await addSheetTimes('s1', response, { findSheet: async () => sheet })).toEqual({
+        ...response,
+        lastSyncedAt: '2026-11-12 10:42:00.000',
+        jiraChangedAt: '2026-11-12 10:40:00.000',
+    });
+    expect(await addSheetTimes('s1', response, { findSheet: async () => null })).toEqual({
+        ...response, lastSyncedAt: null, jiraChangedAt: null,
+    });
 });

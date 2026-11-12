@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
+import type { RefreshSheetResponse } from '../../../../shared/api'
 import { refreshSheet } from '@/api/sync'
 import { cellReferenceToPosition } from './grid'
 import { cellKey } from './types'
@@ -9,8 +10,15 @@ import type { CellState } from './cellState'
 const idle = { isRefreshing: false, refreshMessage: '' }
 const noSubscription = () => () => {}
 
-/** Retain refresh state and revision tickets with their originating worksheet. */
-export function createRefreshController(sheetId: string, cells: CellState) {
+/**
+ * Retain refresh state and revision tickets with their originating worksheet.
+ *
+ * @param sheetId the worksheet to refresh
+ * @param cells its cell state, which takes the new results
+ * @param onRefreshed gets the response of each refresh that finished, e.g. for its sync times
+ * @returns the refresh controller
+ */
+export function createRefreshController(sheetId: string, cells: CellState, onRefreshed?: (response: RefreshSheetResponse) => void) {
   let state = idle
   let alive = true
   let started = false
@@ -32,6 +40,7 @@ export function createRefreshController(sheetId: string, cells: CellState) {
       if (!alive || ticket !== generation) return
       const response = await refreshSheet(sheetId)
       if (!alive || ticket !== generation) return
+      onRefreshed?.(response)
       for (const result of response.results) {
         const position = cellReferenceToPosition(result.cell)
         if (!position) continue

@@ -1,4 +1,4 @@
-import type { Cell, SheetSummary, GetSheetResponse } from '../../../../shared/api'
+import type { Cell, SheetSummary, GetSheetResponse, RefreshSheetResponse } from '../../../../shared/api'
 import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet } from '@/api/sheets'
 import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
@@ -73,6 +73,22 @@ export function createWorkbookState() {
     state = { ...state, ...patch, revision: state.revision + 1 }
     listeners.forEach(listener => listener())
   }
+  /**
+   * Moves the header's sync times to the ones a refresh or refetch sent back.
+   * lastSeenAt stays, so the changed-since-last-visit notice doesn't change while open
+   *
+   * @param session the sheet that was refreshed
+   * @param times the sheet's times after it, from refreshSheet or getSheet
+   */
+  const updateSyncTimes = (session: WorksheetSession, times: Pick<RefreshSheetResponse, 'lastSyncedAt' | 'jiraChangedAt'>) => {
+    if (!session.visit) return
+    session.visit = {
+      ...session.visit,
+      lastSyncedAt: times.lastSyncedAt ?? session.visit.lastSyncedAt,
+      jiraChangedAt: times.jiraChangedAt ?? session.visit.jiraChangedAt,
+    }
+    publish()
+  }
   const load = async (session: WorksheetSession) => {
     const generationAtStart = generation
     session.load = { state: 'loading' }
@@ -105,7 +121,7 @@ export function createWorkbookState() {
         const capacity = createCapacityState(session.id, response)
         session.capacity = capacity
         session.queue = capacity.queue
-        session.sync = createCapacityRefreshController(session.id, capacity)
+        session.sync = createCapacityRefreshController(session.id, capacity, times => updateSyncTimes(session, times))
 
         session.cleanup.push(
           capacity.queue.onChange(status => {
@@ -126,7 +142,7 @@ export function createWorkbookState() {
       }
 
       if (response.sheet.type === 'from_jira') {
-        const table = createTableState(session.id, response)
+        const table = createTableState(session.id, response, times => updateSyncTimes(session, times))
         session.table = table
 
         session.cleanup.push(
@@ -154,7 +170,7 @@ export function createWorkbookState() {
       session.cells = cells
       session.queue = queue
       session.query = createQueryController(cells)
-      session.sync = createRefreshController(session.id, cells)
+      session.sync = createRefreshController(session.id, cells, times => updateSyncTimes(session, times))
       session.cleanup.push(queue.onChange(status => { session.saveStatus = status; publish() }),
         session.query.subscribe(publish), session.sync.subscribe(publish))
       session.load = {
@@ -296,6 +312,7 @@ export function createWorkbookState() {
         if (!alive || sessions.get(id) !== session) break
 
         cells.remote(seen, cellsToSnapshots(response.cells))
+        updateSyncTimes(session, response)
       } while (rerun.get(id))
     } catch {
       // A missed update; the next event, resubscription or reload catches up.

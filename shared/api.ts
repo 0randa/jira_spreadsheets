@@ -396,6 +396,9 @@ export type RefreshSheetResponse = {
     rowCount: number;
     changed: boolean;
   };
+  // the sheet's times after this run, same meaning as in GetSheetResponse
+  lastSyncedAt?: string | null;
+  jiraChangedAt?: string | null;
 };
 
 // ---- filter options (src/resolvers/filter.ts) ----
