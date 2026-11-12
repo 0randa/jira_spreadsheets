@@ -5,7 +5,7 @@ vi.mock("@forge/sql", () => ({
   sql: { prepare: (query: string) => { prepare(query); return { bindParams: (...params: unknown[]) => { bindParams(...params); return { execute }; } }; } },
 }));
 
-import { clearCells, deleteLines, formatCells, listCells, saveResults, upsertCells } from "../../src/repositories/cells";
+import { clearCells, deleteLines, formatCells, insertLines, listCells, saveResults, upsertCells } from "../../src/repositories/cells";
 
 // a query with its whitespace squashed, so tests can match on it
 const query = (call: number) => String(prepare.mock.calls[call][0]).replace(/\s+/g, " ");
@@ -126,6 +126,20 @@ test("deleting rows runs the same statements on row_idx", async () => {
   expect(bindParams).toHaveBeenNthCalledWith(3, 2, "s1", 12);
   expect(query(3)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
   expect(query(0)).not.toContain("col_idx");
+});
+
+test("inserting rows drops the ones pushed off the end, then parks and unparks the rest", async () => {
+  await insertLines("s1", "row_idx", 10, 2, 200);
+
+  expect(prepare).toHaveBeenCalledTimes(4);
+  expect(query(0)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
+  expect(bindParams).toHaveBeenNthCalledWith(1, "s1");
+  expect(query(1)).toContain("DELETE FROM cells WHERE sheet_id = ? AND row_idx >= ?");
+  expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 198);
+  expect(query(2)).toContain("UPDATE cells SET row_idx = -(row_idx + ?) - 1 WHERE sheet_id = ? AND row_idx >= ?");
+  expect(bindParams).toHaveBeenNthCalledWith(3, 2, "s1", 10);
+  expect(query(3)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
+  expect(bindParams).toHaveBeenNthCalledWith(4, "s1");
 });
 
 const startedAt = new Date("2026-11-02T10:00:09.123Z");

@@ -1,6 +1,6 @@
 import { test, assert } from "vitest";
 
-import { shiftFormulaRefs } from "../../src/services/formulaRefs";
+import { insertFormulaRefs, shiftFormulaRefs } from "../../src/services/formulaRefs";
 
 // delete column C (index 2) unless a test says otherwise
 const deleteC = (expr: string) => shiftFormulaRefs(expr, "col", 2, 1);
@@ -86,4 +86,24 @@ test("deleting rows keeps $ markers and leaves columns alone", () => {
 
 test("deleting several rows moves references by that many", () => {
   assert.equal(shiftFormulaRefs("=A10", "row", 0, 3), "=A7");
+});
+
+test("inserting rows moves later refs down and grows ranges across the insert", () => {
+  // 2 rows inserted above row 3
+  const insertAbove3 = (expr: string) => insertFormulaRefs(expr, "row", 2, 2, 200);
+
+  assert.equal(insertAbove3("=A2+A3+$B$5"), "=A2+A5+$B$7");
+  assert.equal(insertAbove3("=SUM(A1:A5)"), "=SUM(A1:A7)");
+  assert.equal(insertAbove3("=SUM(A3:A4)"), "=SUM(A5:A6)");
+  assert.equal(insertAbove3('=A199&"A3"'), '=#REF!&"A3"');
+  assert.equal(insertAbove3("=SUM(A1:A200)"), "=SUM(A1:A200)");
+});
+
+test("inserting columns moves later refs right and keeps $ and case", () => {
+  // 1 column inserted left of C
+  const insertAtC = (expr: string) => insertFormulaRefs(expr, "col", 2, 1, 26);
+
+  assert.equal(insertAtC("=B1+c1+$D$2"), "=B1+d1+$E$2");
+  assert.equal(insertAtC("=SUM(B1:E1)"), "=SUM(B1:F1)");
+  assert.equal(insertAtC("=Z1+SUM(Y1:Z1)"), "=#REF!+SUM(Z1:Z1)");
 });

@@ -365,6 +365,26 @@ export type DeleteRowsRequest = {
 // the whole sheet after the delete, named like DeleteColumnsResponse
 export type DeleteRowsResponse = GetSheetResponse;
 
+// invoke("insertColumns", payload)
+export type InsertColumnsRequest = {
+  sheetId: string;
+  startCol: number; // 0-based, where the new columns go
+  count: number; // how many columns, at least 1
+};
+
+// the whole sheet after the insert, named like DeleteColumnsResponse
+export type InsertColumnsResponse = GetSheetResponse;
+
+// invoke("insertRows", payload)
+export type InsertRowsRequest = {
+  sheetId: string;
+  startRow: number; // 0-based, where the new rows go
+  count: number; // how many rows, at least 1
+};
+
+// the whole sheet after the insert, named like DeleteColumnsResponse
+export type InsertRowsResponse = GetSheetResponse;
+
 // ---- jira counts (src/resolvers/query.ts) ----
 
 // invoke("runQuery", payload)

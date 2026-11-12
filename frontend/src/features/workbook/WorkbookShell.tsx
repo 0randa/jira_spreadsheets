@@ -27,6 +27,7 @@ import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
 import { useWorkbook } from './useWorkbook'
 import { cellsInRanges, isInRange, rangeBorders } from './rangeFormatting'
+import type { LineChange } from './workbookState'
 import styles from './WorkbookShell.module.css'
 import { CapacityGrid, type CapacityGridHandle } from '@/features/capacity/capacityGrid'
 import { saveCells } from '@/api/cells'
@@ -400,11 +401,11 @@ export function WorkbookShell() {
   const onGridSelection = useCallback((position: CellPosition) => gridEvents.current.onSelection(position), [])
 
   const sessionId = session?.id ?? null
-  // the delete reply has the saved formatting at its new places, so this sheet's
-  // local formatting (kept by old position) is dropped once the delete is done
-  const onDeleteLines = useCallback(async (axis: 'row' | 'col', start: number, count: number) => {
+  // the insert or delete reply has the saved formatting at its new places, so this sheet's
+  // local formatting (kept by old position) is dropped once it's done
+  const onChangeLines = useCallback(async (change: LineChange, axis: 'row' | 'col', start: number, count: number) => {
     if (!sessionId) return
-    await workbook.deleteLines(sessionId, axis, start, count)
+    await workbook.changeLines(sessionId, change, axis, start, count)
     setFormatOverridesBySheet(previous => ({ ...previous, [sessionId]: new Map() }))
   }, [workbook, sessionId])
   const isChoosing = workspace.isChoosing
@@ -681,8 +682,8 @@ export function WorkbookShell() {
                 selectedCell={session.selection}
                 onChange={onGridChange}
                 onSelection={onGridSelection}
-                onDeleteLines={onDeleteLines}
-                isLocked={session.deletingLines}
+                onChangeLines={onChangeLines}
+                isLocked={session.changingLines}
               />
             )}
 

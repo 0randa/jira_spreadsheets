@@ -8,6 +8,8 @@ const {
   deleteSheetColumns,
   deleteSheetRows,
   ensureMigrated,
+  insertSheetColumns,
+  insertSheetRows,
   loadSheet,
   markProjectSheetSeen,
   notifySheet,
@@ -21,6 +23,8 @@ const {
   deleteSheetColumns: vi.fn(),
   deleteSheetRows: vi.fn(),
   ensureMigrated: vi.fn(),
+  insertSheetColumns: vi.fn(),
+  insertSheetRows: vi.fn(),
   loadSheet: vi.fn(),
   markProjectSheetSeen: vi.fn(),
   notifySheet: vi.fn(),
@@ -37,6 +41,8 @@ vi.mock("../../src/services/sheet", async importOriginal => ({
   saveSheetCells,
   saveSheetLayout,
   deleteSheetRows,
+  insertSheetColumns,
+  insertSheetRows,
 }));
 vi.mock("../../src/services/capacity", () => ({ addCapacitySheet }));
 vi.mock("../../src/clients/jira", () => ({ searchCapacityIssues, searchFromJiraIssues: vi.fn() }));
@@ -55,6 +61,8 @@ import {
   saveCells,
   saveSheetLayout as saveLayout,
   deleteRows,
+  insertColumns,
+  insertRows,
 } from "../../src/resolvers/sheet";
 
 const request = (payload: unknown): Request => ({
@@ -231,4 +239,24 @@ test("deleting rows or columns tells other viewers, a failed delete doesn't", as
   await expect(deleteRows(request({ sheetId: "s1", startRow: 4, count: 2 })))
     .rejects.toThrow("Bad range");
   expect(notifySheet).toHaveBeenCalledTimes(2);
+});
+
+test("inserting rows or columns forwards the range and tells other viewers", async () => {
+  const response = { sheet: { id: "s1" }, cells: [] };
+  insertSheetRows.mockResolvedValueOnce(response);
+  insertSheetColumns.mockResolvedValueOnce(response);
+
+  expect(await insertRows(request({
+    sheetId: "s1", startRow: 4, count: 2, projectId: "other",
+  }))).toEqual(response);
+  await insertColumns(request({ sheetId: "s1", startCol: 2, count: 1 }));
+
+  expect(insertSheetRows).toHaveBeenCalledWith(
+    "10000", "abc", "s1", { startRow: 4, count: 2 }, expect.any(Object),
+  );
+  expect(insertSheetColumns).toHaveBeenCalledWith(
+    "10000", "abc", "s1", { startCol: 2, count: 1 }, expect.any(Object),
+  );
+  expect(notifySheet).toHaveBeenCalledTimes(2);
+  expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "cell_changed");
 });

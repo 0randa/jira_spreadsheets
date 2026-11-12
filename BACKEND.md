@@ -112,6 +112,8 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `deleteSheet` | `{ sheetId }` | Remove a project-owned worksheet and dependent rows |
 | `deleteColumns` | `{ sheetId, startCol, count }` | Delete Blank/Import CSV columns, move later cells left and rewrite formula references; returns the sheet like `getSheet` |
 | `deleteRows` | `{ sheetId, startRow, count }` | Delete Blank/Import CSV rows, move later cells up and rewrite formula references; returns the sheet like `getSheet` |
+| `insertColumns` | `{ sheetId, startCol, count }` | Insert blank Blank/Import CSV columns, move cells from there on right and rewrite formula references; refuses if a column pushed off the end isn't blank; returns the sheet like `getSheet` |
+| `insertRows` | `{ sheetId, startRow, count }` | Insert blank Blank/Import CSV rows, move cells from there on down and rewrite formula references; refuses if a row pushed off the end isn't blank; returns the sheet like `getSheet` |
 | `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
 | `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
@@ -132,7 +134,7 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 - `createSheet` accepts `blank`, `import_csv`, `sprint_capacity` and `from_jira`.
 - Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer). From Jira omits `config`; the backend saves `{ jql: "", editorMode: "basic" }`, where `""` means the whole project (Schema §Q.2).
 - Settings are validated before sheet number allocation, serialized to `sheets.config_json`, and decoded on repository reads. `getSheet` returns optional top-level `config`; tab summaries stay unchanged. Invalid stored JSON/settings fail explicitly; SQL NULL remains readable for existing sheets.
-- `config_json` also holds `columnWidths` on any sheet type. `saveSheetLayout` merges them in with one `JSON_MERGE_PATCH` statement, so settings and other columns are kept; `getSheet` always returns `columnWidths` (`{}` when none). `deleteColumns` shifts saved widths left with the cells.
+- `config_json` also holds `columnWidths` on any sheet type. `saveSheetLayout` merges them in with one `JSON_MERGE_PATCH` statement, so settings and other columns are kept; `getSheet` always returns `columnWidths` (`{}` when none). `deleteColumns` shifts saved widths left with the cells, and `insertColumns` shifts them right.
 - Jira-backed creation fetches its Jira result before allocating a worksheet, then fills stored rows. From Jira starts on all visible project issues; Sprint Capacity uses the selected sprint. A SQL failure after insertion leaves a sheet that Refresh can reconcile. CSV import processing remains separate.
 - `runQuery({ metric, jql })` is a selected-cell aggregate operation used by Blank Grid. `metric` is `count`, `storyPoints` or `timeSpent`.
 
@@ -781,7 +783,7 @@ What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 - **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
 - **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
 - Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
-- Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns` and `deleteRows` announce `cell_changed`. `saveRowInputs` (when any input saved) and the custom-column calls announce `cell_changed`; a template refresh that changed rows and a `setFromJiraFilter` that changed anything announce `jira_changed`. Tab changes and column widths aren't announced.
+- Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns`, `deleteRows`, `insertColumns` and `insertRows` announce `cell_changed`. `saveRowInputs` (when any input saved) and the custom-column calls announce `cell_changed`; a template refresh that changed rows and a `setFromJiraFilter` that changed anything announce `jira_changed`. Tab changes and column widths aren't announced.
 - Not built yet: sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security

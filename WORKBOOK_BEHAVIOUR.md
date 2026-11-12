@@ -428,25 +428,27 @@
 
 - Behaviour:
   - Use the shared editable grid with cell-level Jira Query and Metric when implemented.
-  - Right-click, as in Excel/Sheets: Cut, Copy, Delete row(s) and Delete column(s) for the last selected range (e.g. "Delete rows 3–5", "Delete columns B–D"), on Blank Grid and Import CSV sheets.
-    - Later cells move up or left with their formatting; the grid stays 200 × 26. Formula references follow their cells, and references to deleted cells become `#REF!`.
-    - The grid is read-only while a delete runs. A delete can't be undone, and clears the undo history.
-    - A failed delete shows "Couldn't delete the rows. The sheet was reloaded." next to Refresh, and reloads the sheet without retrying.
+  - Right-click, as in Excel/Sheets: Cut, Copy, Insert row above/below, Insert column left/right, Delete row(s) and Delete column(s) for the last selected range (e.g. "Insert 3 rows above", "Delete rows 3–5", "Delete columns B–D"), on Blank Grid and Import CSV sheets.
+    - Insert adds as many blank lines as are selected; later cells move down or right with their formatting. Delete moves later cells up or left. The grid stays 200 × 26 either way.
+    - Formula references follow their cells. A range grows when an insert falls inside it; references to deleted cells, or pushed past row 200 or column Z, become `#REF!`.
+    - An insert would push the last lines off the grid, so it's disabled while any of them has a value, e.g. "Insert row above (clear row 200 first)". Formatting-only cells there are dropped.
+    - The grid is read-only while an insert or delete runs. Neither can be undone, and both clear the undo history.
+    - A failure shows e.g. "Couldn't insert the rows. The sheet was reloaded." next to Refresh, and reloads the sheet without retrying.
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Editing, Basic/raw Count queries and deleting rows/columns work; Metric and other spreadsheet features remain unfinished.
+    - Editing, Basic/raw Count queries and inserting and deleting rows/columns work; Metric and other spreadsheet features remain unfinished.
     - A formula bar under the toolbar shows the selected cell's name (e.g. `C4`), in a box as wide as the grid's row numbers and split from the rest by a line in line with their edge, and its text as written, so a formula shows as `=SUM(A1:A3)`, not its result. Editing it saves on Enter or click-away and cancels on Escape, with the same undo step and save as typing in the cell. Import CSV, From Jira and Sprint Capacity sheets have it too. On those two, custom columns and their names can be edited from it, as can Available (hrs) on Sprint Capacity; Jira values show but can't be edited.
     - Every sheet opens on A1. Each tab remembers its last selected cell while the page is open, and selects it again when you switch back.
   - How:
     - `WorkbookShell` renders the active Handsontable grid from a retained `workbookState` session.
     - `useSheet` connects that session to grid changes and status controls.
     - Query and refresh hooks use the session's retained controllers.
-    - `SpreadsheetGrid`'s context menu calls `workbookState.deleteLines`, which waits for pending saves (`prepareRemote`), calls `deleteRows`/`deleteColumns`, and shows the returned sheet with `cells.remote`, including its formatting.
+    - `SpreadsheetGrid`'s context menu calls `workbookState.changeLines`, which waits for pending saves (`prepareRemote`), calls `insertRows`/`insertColumns`/`deleteRows`/`deleteColumns`, and shows the returned sheet with `cells.remote`, including its formatting.
   - Justification:
     - Sessions outlive the mounted grid, so switching views preserves worksheet state and pending operations.
     - Keeping this state inside the grid component alone would tie its lifetime to whichever worksheet is currently visible.
-    - Saving pending edits first and locking the grid stops an edit from landing on a cell that moved during the delete.
+    - Saving pending edits first and locking the grid stops an edit from landing on a cell that moved during the insert or delete.
 
 - Backend:
   - Status: ❌ Partly implemented.
@@ -456,6 +458,7 @@
     - Store manual values and JQL definitions through the shared cell model.
     - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
     - `deleteColumns` and `deleteRows` delete a column or row range, move later cells back with their formatting and rewrite formula references (`#REF!` for deleted ones).
+    - `insertColumns` and `insertRows` insert blank lines, move cells from there on forward with their formatting and rewrite formula references. They refuse if a line pushed off the 200 × 26 grid has a value, formula or query.
   - Justification:
     - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
     - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.

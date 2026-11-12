@@ -240,6 +240,46 @@ export const deleteLines = async (
 };
 
 /**
+ * Inserts some blank columns or rows and moves the cells from there on forward.
+ * the grid doesn't grow, so the last count lines fall off the end.
+ * the service checks those are blank first, this drops whatever's left there.
+ * parks and unparks like deleteLines
+ *
+ * @param sheetId the sheet's uuid
+ * @param column "col_idx" to insert columns, "row_idx" to insert rows
+ * @param start where the new lines go, 0-based
+ * @param count how many to insert
+ * @param size how many columns or rows the grid has
+ */
+export const insertLines = async (
+  sheetId: string,
+  column: "col_idx" | "row_idx",
+  start: number,
+  count: number,
+  size: number,
+): Promise<void> => {
+  // the column name only ever comes from the type above
+  // unparks cells: -1 back to 0, -2 to 1, ...
+  const unpark = `UPDATE cells SET ${column} = -${column} - 1
+    WHERE sheet_id = ? AND ${column} < 0`;
+
+  await sql.prepare(unpark).bindParams(sheetId).execute();
+  await sql
+    .prepare(`DELETE FROM cells WHERE sheet_id = ? AND ${column} >= ?`)
+    .bindParams(sheetId, size - count)
+    .execute();
+  // park each cell at -(its new position) - 1
+  await sql
+    .prepare(
+      `UPDATE cells SET ${column} = -(${column} + ?) - 1
+       WHERE sheet_id = ? AND ${column} >= ?`,
+    )
+    .bindParams(count, sheetId, start)
+    .execute();
+  await sql.prepare(unpark).bindParams(sheetId).execute();
+};
+
+/**
  * Saves refreshed jql results, one cell at a time.
  * a cell whose query changed since the refresh started is skipped,
  * and so is one already saved by a run that started later.
