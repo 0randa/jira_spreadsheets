@@ -617,6 +617,91 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
+  /insertColumns:
+    post:
+      tags: [Sheet]
+      operationId: insertColumns
+      summary: Insert blank columns and move the cells from there on right
+      description: |
+        `invoke("insertColumns", { sheetId, startCol, count })`.
+
+        Inserts `count` blank columns at `startCol` (0-based) and moves every
+        cell from there on right by `count`, keeping formatting. The grid
+        stays 26 columns wide, so the last `count` columns fall off the end.
+        Formula references move too: `=C1` becomes `=D1` after inserting a
+        column at C, a range the insert falls inside grows, and a reference
+        pushed past Z becomes `#REF!`.
+
+        Fails with `Sheet not found.`, `Columns can only be inserted on Blank
+        and Import CSV sheets.`, `Choose columns inside the grid.`, or
+        `Clear the last column first.` (`Clear the last 2 columns first.`)
+        when a column that would fall off has a value, formula or query.
+        Formatting-only cells there are dropped.
+        Saved column widths move right the same way.
+        The writes aren't atomic, so on a failure reload with `getSheet` and
+        **don't retry**: a retry would insert another column.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InsertColumnsRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              startCol: 2
+              count: 1
+      responses:
+        "200":
+          description: The whole sheet after the insert, the same as getSheet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
+  /insertRows:
+    post:
+      tags: [Sheet]
+      operationId: insertRows
+      summary: Insert blank rows and move the cells from there on down
+      description: |
+        `invoke("insertRows", { sheetId, startRow, count })`.
+
+        Inserts `count` blank rows at `startRow` (0-based) and moves every
+        cell from there on down by `count`, keeping formatting. The grid
+        stays 200 rows tall, so the last `count` rows fall off the end.
+        Formula references move too: `=A3` becomes `=A4` after inserting a
+        row above row 3, a range the insert falls inside grows, and a
+        reference pushed past row 200 becomes `#REF!`.
+
+        Fails with `Sheet not found.`, `Rows can only be inserted on Blank
+        and Import CSV sheets.`, `Choose rows inside the grid.`, or
+        `Clear the last row first.` (`Clear the last 2 rows first.`)
+        when a row that would fall off has a value, formula or query.
+        Formatting-only cells there are dropped.
+        The writes aren't atomic, so on a failure reload with `getSheet` and
+        **don't retry**: a retry would insert another row.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InsertRowsRequest"
+            example:
+              sheetId: 3f1c9a2e-0000-4000-8000-000000000000
+              startRow: 2
+              count: 1
+      responses:
+        "200":
+          description: The whole sheet after the insert, the same as getSheet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetSheetResponse"
+        default:
+          $ref: "#/components/responses/Failed"
+
   /saveSheetLayout:
     post:
       tags: [Sheet]
@@ -1260,6 +1345,42 @@ components:
           minimum: 0
           maximum: 199
           description: First row to delete, 0-based
+        count:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: How many rows, with startRow + count at most 200
+
+    InsertColumnsRequest:
+      type: object
+      required: [sheetId, startCol, count]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        startCol:
+          type: integer
+          minimum: 0
+          maximum: 25
+          description: Where the new columns go, 0-based
+        count:
+          type: integer
+          minimum: 1
+          maximum: 26
+          description: How many columns, with startCol + count at most 26
+
+    InsertRowsRequest:
+      type: object
+      required: [sheetId, startRow, count]
+      properties:
+        sheetId:
+          type: string
+          format: uuid
+        startRow:
+          type: integer
+          minimum: 0
+          maximum: 199
+          description: Where the new rows go, 0-based
         count:
           type: integer
           minimum: 1

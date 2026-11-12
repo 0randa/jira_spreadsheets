@@ -6,6 +6,8 @@ import type {
   DeleteColumnsResponse,
   DeleteRowsResponse,
   GetSheetResponse,
+  InsertColumnsResponse,
+  InsertRowsResponse,
   ListSheetsResponse,
   MarkSheetSeenResponse,
   SaveCellsResponse,
@@ -27,6 +29,8 @@ import {
   addSheet,
   deleteSheetColumns,
   deleteSheetRows,
+  insertSheetColumns,
+  insertSheetRows,
   listProjectSheets,
   loadSheet,
   markProjectSheetSeen,
@@ -244,6 +248,62 @@ export const deleteRows = async (
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
   const response = await deleteSheetRows(
+    projectId,
+    accountId,
+    sheetId,
+    { startRow, count },
+    repo,
+  );
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
+};
+
+/**
+ * Inserts some blank columns and moves the cells from there on right.
+ * frontend calls: invoke("insertColumns", { sheetId, startCol, count })
+ * on an error, reload the sheet and don't retry
+ *
+ * @param req the request forge passes in
+ * @returns { sheet, cells } the whole sheet after the insert
+ * @throws if sheetId is missing, the range is bad, the last columns
+ *   aren't blank or the sheet isn't this project's
+ */
+export const insertColumns = async (
+  req: Request,
+): Promise<InsertColumnsResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { startCol, count } = req.payload as Record<string, unknown>;
+  const { projectId, accountId } = getProjectContext(req);
+  await ensureMigrated();
+  const response = await insertSheetColumns(
+    projectId,
+    accountId,
+    sheetId,
+    { startCol, count },
+    repo,
+  );
+  await notifySheet(projectId, sheetId, "cell_changed");
+  return response;
+};
+
+/**
+ * Inserts some blank rows and moves the cells from there on down.
+ * frontend calls: invoke("insertRows", { sheetId, startRow, count })
+ * on an error, reload the sheet and don't retry
+ *
+ * @param req the request forge passes in
+ * @returns { sheet, cells } the whole sheet after the insert
+ * @throws if sheetId is missing, the range is bad, the last rows
+ *   aren't blank or the sheet isn't this project's
+ */
+export const insertRows = async (
+  req: Request,
+): Promise<InsertRowsResponse> => {
+  const sheetId = readSheetId(req.payload);
+  const { startRow, count } = req.payload as Record<string, unknown>;
+  const { projectId, accountId } = getProjectContext(req);
+  await ensureMigrated();
+  const response = await insertSheetRows(
     projectId,
     accountId,
     sheetId,

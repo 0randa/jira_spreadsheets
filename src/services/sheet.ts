@@ -13,6 +13,8 @@ import type {
   DeleteRowsResponse,
   GetSheetResponse,
   HAlign,
+  InsertColumnsResponse,
+  InsertRowsResponse,
   ListSheetsResponse,
   MarkSheetSeenResponse,
   SaveCellResult,
@@ -1213,7 +1215,7 @@ export const insertSheetColumns = async (
   sheetId: string,
   input: unknown,
   repo: SheetRepo,
-): Promise<GetSheetResponse> => {
+): Promise<InsertColumnsResponse> => {
   const { startCol, count } = (input ?? {}) as Record<string, unknown>;
   return insertSheetLines(
     projectId, accountId, sheetId, "col", startCol, count, repo,
@@ -1238,7 +1240,7 @@ export const insertSheetRows = async (
   sheetId: string,
   input: unknown,
   repo: SheetRepo,
-): Promise<GetSheetResponse> => {
+): Promise<InsertRowsResponse> => {
   const { startRow, count } = (input ?? {}) as Record<string, unknown>;
   return insertSheetLines(
     projectId, accountId, sheetId, "row", startRow, count, repo,
