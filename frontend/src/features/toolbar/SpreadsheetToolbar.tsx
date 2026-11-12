@@ -10,13 +10,11 @@ import Tooltip from '@atlaskit/tooltip'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 
-// Frontend assets: images for the existing toolbar controls
-import sum from '@/assets/sum.png'
-
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
-import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, TextColourIcon, UndoIconExp } from '../workbook/icons'
+import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, UndoIconExp } from '../workbook/icons'
+import { SumIcon, TextColourIcon } from './ToolbarIcons'
 import type { BorderLines, CellPosition, FontProperty, HAlign } from '../grid/types'
 import { BorderMenuIcon } from './BorderMenuIcon'
 import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
@@ -548,26 +546,25 @@ export function SpreadsheetToolbar({
       <span className={styles.separator} aria-hidden />
 
       {/* Sum popup */}
-      <Tooltip content="Sum">
-        <Popup
-          isOpen={sumOpen}
-          onClose={() => setSumOpen(false)}
-          content={() => (
-            <div style={{ padding: token('space.200') }}>Content</div>
-          )}
-          trigger={triggerProps => (
-            <Button
-              {...triggerProps}
-              aria-label="Sum"
-              isSelected={sumOpen}
-              onClick={() => setSumOpen(!sumOpen)}
-            >
-              <img src={sum} alt="" width={10} height={15} />
-            </Button>
-          )}
-          placement="bottom-start"
-        />
-      </Tooltip>
+      <Popup
+        isOpen={sumOpen}
+        onClose={() => setSumOpen(false)}
+        content={() => (
+          <div style={{ padding: token('space.200') }}>Content</div>
+        )}
+        trigger={triggerProps => (
+          <IconButton
+            {...triggerProps}
+            appearance="subtle"
+            icon={SumIcon}
+            label="Sum"
+            isTooltipDisabled={false}
+            isSelected={sumOpen}
+            onClick={() => setSumOpen(!sumOpen)}
+          />
+        )}
+        placement="bottom-start"
+      />
 
       <span className={styles.separator} aria-hidden />
 
