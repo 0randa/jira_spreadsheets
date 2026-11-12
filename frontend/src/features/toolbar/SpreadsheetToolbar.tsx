@@ -281,12 +281,9 @@ export function SpreadsheetToolbar({
     alignIcon = AlignRightIcon
   }
 
-  // const handleColorChange = (e: ChangeEvent<HTMLInputElement>) => {
-  //   const newColour = e.target.value;
-  // }
-
-  return (
-    <div className={styles.navbar}>
+  /** Undo/redo and copy/paste. */
+  const historyControls = (
+    <>
       {/* Undo and redo */}
       <IconButton
         appearance="subtle"
@@ -318,9 +315,12 @@ export function SpreadsheetToolbar({
         isTooltipDisabled={false}
         onClick={onPaste}
       />
+    </>
+  )
 
-      <span className={styles.separator} aria-hidden />
-
+  /** The font menu and font size picker. */
+  const fontControls = (
+    <>
       {/* Font family dropdown */}
       <Tooltip content="Font">
         {canFormat ? <DropdownMenu
@@ -349,9 +349,12 @@ export function SpreadsheetToolbar({
           }}
         />
       </Tooltip>
+    </>
+  )
 
-      <span className={styles.separator} aria-hidden />
-
+  /** Bold, italics, strikethrough and text colour. */
+  const textStyleControls = (
+    <>
       {/* Bold, italics and strikethrough */}
       <IconButton
         appearance="subtle"
@@ -378,14 +381,7 @@ export function SpreadsheetToolbar({
         onClick={() => toggleFormatting('isStrikethrough', null, null, null)}
       />
 
-      {/* Font colour */}
-      {/* <div className={styles.buttonStyle}>
-        <Button appearance="subtle" aria-label="Font colour">
-          <img src={fontColour} alt="" width={15} height={15} />
-          <input type='color' style={{opacity: 0}}/>
-        </Button>
-      </div> */}
-
+      {/* Text colour */}
       <CompositionalPopup isOpen={colourOpen} role="dialog">
         <PopupTrigger>
           {triggerProps => (
@@ -427,9 +423,12 @@ export function SpreadsheetToolbar({
           </PopupContent>
         )}
       </CompositionalPopup>
+    </>
+  )
 
-      <span className={styles.separator} aria-hidden />
-
+  /** Fill colour and borders. */
+  const colourControls = (
+    <>
       {/* Fill colour */}
       <CompositionalPopup isOpen={fillOpen} role="dialog">
         <PopupTrigger>
@@ -520,9 +519,12 @@ export function SpreadsheetToolbar({
           </PopupContent>
         )}
       </CompositionalPopup>
+    </>
+  )
 
-      <span className={styles.separator} aria-hidden />
-
+  /** The text align menu. */
+  const alignControls = (
+    <>
       {/* Text align */}
       {canFormat ? <DropdownMenu<HTMLButtonElement>
         trigger={({ triggerRef, ...triggerProps }) => (
@@ -542,9 +544,12 @@ export function SpreadsheetToolbar({
           <DropdownItem elemBefore={<AlignRightIcon label="" />} onClick={() => setAlign('right')}>Align right</DropdownItem>
         </DropdownItemGroup>
       </DropdownMenu> : <IconButton appearance="subtle" icon={AlignLeftIcon} label="Text align" isTooltipDisabled={false} isDisabled />}
+    </>
+  )
 
-      <span className={styles.separator} aria-hidden />
-
+  /** The Sum button and its popup. */
+  const sumControl = (
+    <>
       {/* Sum popup */}
       <Popup
         isOpen={sumOpen}
@@ -565,9 +570,23 @@ export function SpreadsheetToolbar({
         )}
         placement="bottom-start"
       />
+    </>
+  )
 
+  return (
+    <div className={styles.navbar}>
+      {historyControls}
       <span className={styles.separator} aria-hidden />
-
+      {fontControls}
+      <span className={styles.separator} aria-hidden />
+      {textStyleControls}
+      <span className={styles.separator} aria-hidden />
+      {colourControls}
+      <span className={styles.separator} aria-hidden />
+      {alignControls}
+      <span className={styles.separator} aria-hidden />
+      {sumControl}
+      <span className={styles.separator} aria-hidden />
       {/* JQL control */}
       {queryControl}
     </div>
