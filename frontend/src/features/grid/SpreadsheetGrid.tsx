@@ -57,14 +57,32 @@ type Props = {
   selectedCell: CellPosition | null
   onSelection: (position: CellPosition) => void
   onChange: (changes: CellChange[] | null, source: ChangeSource) => void
-  // right-click delete; the owner saves it and shows the moved cells
-  onDeleteLines?: (axis: 'row' | 'col', start: number, count: number) => Promise<void>
-  // read-only while a row or column delete runs
+  // right-click insert and delete; the owner saves it and shows the moved cells
+  onChangeLines?: (change: 'insert' | 'delete', axis: 'row' | 'col', start: number, count: number) => Promise<void>
+  // read-only while a row or column insert or delete runs
   isLocked?: boolean
 }
 
 /** The selected lines, first to last, from a Handsontable range. Header cells (-1) count as line 0. */
 type SelectedLines = { firstRow: number; lastRow: number; firstCol: number; lastCol: number }
+
+/** Which side of the selection an insert goes. */
+type InsertSide = 'above' | 'below' | 'left' | 'right'
+
+/**
+ * Names some lines, e.g. "row 3", "rows 3–5", "columns B–D".
+ *
+ * @param axis 'row' or 'col'
+ * @param first the first line, 0-based
+ * @param last the last line, 0-based
+ * @returns the name
+ */
+const lineRange = (axis: 'row' | 'col', first: number, last: number) => {
+  const name = axis === 'row' ? 'row' : 'column'
+  const label = (index: number) => axis === 'row' ? String(index + 1) : columnLabel(index)
+  if (first === last) return `${name} ${label(first)}`
+  return `${name}s ${label(first)}–${label(last)}`
+}
 
 /**
  * The menu text for deleting some lines, e.g. "Delete row 3", "Delete rows 3–5", "Delete columns B–D".
@@ -74,11 +92,19 @@ type SelectedLines = { firstRow: number; lastRow: number; firstCol: number; last
  * @param last the last line, 0-based
  * @returns the label
  */
-const deleteLabel = (axis: 'row' | 'col', first: number, last: number) => {
-  const name = axis === 'row' ? 'row' : 'column'
-  const label = (index: number) => axis === 'row' ? String(index + 1) : columnLabel(index)
-  if (first === last) return `Delete ${name} ${label(first)}`
-  return `Delete ${name}s ${label(first)}–${label(last)}`
+const deleteLabel = (axis: 'row' | 'col', first: number, last: number) => `Delete ${lineRange(axis, first, last)}`
+
+/**
+ * The menu text for inserting some lines, e.g. "Insert row above", "Insert 3 columns left".
+ *
+ * @param side where the new lines go
+ * @param count how many, the number of selected lines
+ * @returns the label
+ */
+const insertLabel = (side: InsertSide, count: number) => {
+  const name = side === 'above' || side === 'below' ? 'row' : 'column'
+  if (count === 1) return `Insert ${name} ${side}`
+  return `Insert ${count} ${name}s ${side}`
 }
 
 // const hyperformulaInstance = HyperFormula.buildEmpty({
@@ -87,7 +113,7 @@ const deleteLabel = (axis: 'row' | 'col', first: number, last: number) => {
 // });
 
 export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
-  function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange, onDeleteLines, isLocked = false }, ref) {
+  function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange, onChangeLines, isLocked = false }, ref) {
     const hotRef = useRef<HotTableRef>(null)
 
     const hyperformulaInstance = useMemo(() => {
@@ -209,31 +235,106 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       }
     }
 
+    /** Clears undo history, since its steps point at cells that have moved. */
+    const clearUndo = () => {
+      const undoRedo = hotRef.current?.hotInstance?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
+      undoRedo?.clear()
+    }
+
     /**
-     * Deletes the selected rows or columns, then clears undo history,
-     * since its steps point at cells that have moved
+     * Deletes the selected rows or columns, then clears undo history.
      *
      * @param axis 'row' or 'col'
      */
     const deleteSelected = async (axis: 'row' | 'col') => {
       const lines = selectedLines()
-      if (!lines || !onDeleteLines) return
+      if (!lines || !onChangeLines) return
       const first = axis === 'row' ? lines.firstRow : lines.firstCol
       const last = axis === 'row' ? lines.lastRow : lines.lastCol
-      await onDeleteLines(axis, first, last - first + 1)
-      const undoRedo = hotRef.current?.hotInstance?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
-      undoRedo?.clear()
+      await onChangeLines('delete', axis, first, last - first + 1)
+      clearUndo()
     }
 
-    // right-click like Excel/Sheets. Custom keys, not Handsontable's remove_row:
-    // that would shrink the fixed 200 x 26 grid. Rebuilt only when the lock changes
+    /**
+     * Works out an insert from the selection: as many lines as are selected,
+     * before the first one (above, left) or after the last (below, right).
+     * the grid doesn't grow, so the last lines get pushed off the end
+     *
+     * @param side where the new lines go
+     * @returns the insert, with pushedOff naming the lines that would fall off
+     *   if one has a value, or null with nothing selected
+     */
+    const insertTarget = (side: InsertSide) => {
+      const hot = hotRef.current?.hotInstance
+      const lines = selectedLines()
+      if (!hot || !lines) return null
+
+      const axis: 'row' | 'col' = side === 'above' || side === 'below' ? 'row' : 'col'
+      const first = axis === 'row' ? lines.firstRow : lines.firstCol
+      const last = axis === 'row' ? lines.lastRow : lines.lastCol
+      const count = last - first + 1
+      let start = first
+      if (side === 'below' || side === 'right') start = last + 1
+      const size = axis === 'row' ? hot.countRows() : hot.countCols()
+
+      // the backend refuses rather than lose them, so say which to clear
+      let pushedOff = ''
+      for (let index = size - count; index < size; index++) {
+        const values = axis === 'row' ? hot.getDataAtRow(index) : hot.getDataAtCol(index)
+        const hasValue = values.some(value => value !== null && value !== undefined && value !== '')
+        if (hasValue) pushedOff = lineRange(axis, size - count, size - 1)
+      }
+      return { axis, start, count, fits: start + count <= size, pushedOff }
+    }
+
+    /**
+     * Inserts blank lines next to the selection, then clears undo history.
+     *
+     * @param side where the new lines go
+     */
+    const insertSelected = async (side: InsertSide) => {
+      const target = insertTarget(side)
+      if (!target || !onChangeLines) return
+      await onChangeLines('insert', target.axis, target.start, target.count)
+      clearUndo()
+    }
+
+    /**
+     * Builds one insert item for the right-click menu.
+     *
+     * @param side where the new lines go
+     * @returns the item, disabled while locked or when the lines can't be inserted
+     */
+    const insertItem = (side: InsertSide) => ({
+      name: () => {
+        const target = insertTarget(side)
+        if (!target) return insertLabel(side, 1)
+        const label = insertLabel(side, target.count)
+        if (target.pushedOff) return `${label} (clear ${target.pushedOff} first)`
+        return label
+      },
+      disabled: () => {
+        const target = insertTarget(side)
+        if (!onChangeLines || isLocked || !target) return true
+        return !target.fits || target.pushedOff !== ''
+      },
+      callback: () => void insertSelected(side),
+    })
+
+    // right-click like Excel/Sheets. Custom keys, not Handsontable's insert/remove_row:
+    // those would grow or shrink the fixed 200 x 26 grid. Rebuilt only when the lock changes
     const contextMenu = useMemo(() => {
-      const canDelete = () => Boolean(onDeleteLines) && !isLocked && selectedLines() !== null
+      const canDelete = () => Boolean(onChangeLines) && !isLocked && selectedLines() !== null
       return {
         items: {
           cut: {},
           copy: {},
           separator: { name: '---------' },
+          insert_above: insertItem('above'),
+          insert_below: insertItem('below'),
+          insert_left: insertItem('left'),
+          insert_right: insertItem('right'),
+          separator_delete: { name: '---------' },
           delete_rows: {
             name: () => {
               const lines = selectedLines()
@@ -253,7 +354,7 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         },
       }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [onDeleteLines, isLocked])
+    }, [onChangeLines, isLocked])
 
     const remember = (values: unknown[][], ranges: CopyRange[]) => {
       if (!cells || !ranges.length) { internalClip = null; return }

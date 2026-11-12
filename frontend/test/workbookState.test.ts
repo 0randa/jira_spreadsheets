@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createWorkbookState } from '@/features/workbook/workbookState'
-import { listSheets, createSheet, getSheet, importCsv, markSheetSeen, renameSheet, deleteSheet, deleteRows } from '@/api/sheets'
+import { listSheets, createSheet, getSheet, importCsv, markSheetSeen, renameSheet, deleteSheet, deleteRows, insertColumns } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
 import { subscribeSheetEvents } from '@/api/realtime'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SheetSummary } from '../../shared/api'
 
-vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), markSheetSeen: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn(), deleteRows: vi.fn(), deleteColumns: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), markSheetSeen: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn(), deleteRows: vi.fn(), deleteColumns: vi.fn(), insertRows: vi.fn(), insertColumns: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
@@ -372,9 +372,9 @@ test('deleting rows waits for pending saves, then shows the moved cells and thei
   const saved = manual('moves up')
   vi.mocked(deleteRows).mockResolvedValue(saved)
 
-  const operation = store.deleteLines('s1', 'row', 0, 1)
+  const operation = store.changeLines('s1', 'delete', 'row', 0, 1)
   await tick()
-  expect(session.deletingLines).toBe(true)
+  expect(session.changingLines).toBe(true)
   expect(deleteRows).not.toHaveBeenCalled()
   save.resolve({ results: [{ rowIdx: 1, colIdx: 0, ok: true }] })
   await operation
@@ -383,7 +383,7 @@ test('deleting rows waits for pending saves, then shows the moved cells and thei
   expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('moves up')
   expect(session.cells!.snapshot({ rowIdx: 1, colIdx: 0 })?.display).toBe('')
   expect(session.load).toMatchObject({ state: 'ready', cells: saved.cells })
-  expect(session).toMatchObject({ deletingLines: false, lineError: '' })
+  expect(session).toMatchObject({ changingLines: false, lineError: '' })
 })
 
 test('a failed row delete shows a message and reloads the sheet', async () => {
@@ -392,10 +392,10 @@ test('a failed row delete shows a message and reloads the sheet', async () => {
   vi.mocked(deleteRows).mockRejectedValue(new Error('Choose rows inside the grid.'))
   vi.mocked(getSheet).mockResolvedValueOnce(manual('reloaded'))
 
-  await store.deleteLines('s1', 'row', 0, 1)
+  await store.changeLines('s1', 'delete', 'row', 0, 1)
   await tick()
 
-  expect(session).toMatchObject({ deletingLines: false, lineError: "Couldn't delete the rows. The sheet was reloaded." })
+  expect(session).toMatchObject({ changingLines: false, lineError: "Couldn't delete the rows. The sheet was reloaded." })
   expect(getSheet).toHaveBeenCalledTimes(2)
   expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('reloaded')
 })
@@ -488,4 +488,26 @@ test('a failed CSV import shows the backend message', async () => {
   store.openChooser()
   await store.importCsvFile(new File(['a'], 'data.csv'))
   expect(store.getSnapshot()).toMatchObject({ activeId: 's1', isChoosing: true, createError: 'Import failed.', needsReconcile: false })
+})
+
+test('inserting a column waits for pending saves, then shows the cells moved right', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  const save = deferred<SaveCellsResponse>()
+  vi.mocked(saveCells).mockReturnValueOnce(save.promise)
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'moves right' }, display: 'moves right' }])
+  const saved = manual('moves right')
+  saved.cells[0] = { ...saved.cells[0], colIdx: 1 }
+  vi.mocked(insertColumns).mockResolvedValue(saved)
+
+  const operation = store.changeLines('s1', 'insert', 'col', 0, 1)
+  await tick()
+  expect(insertColumns).not.toHaveBeenCalled()
+  save.resolve({ results: [{ rowIdx: 0, colIdx: 0, ok: true }] })
+  await operation
+
+  expect(insertColumns).toHaveBeenCalledExactlyOnceWith('s1', 0, 1)
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('')
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 1 })?.display).toBe('moves right')
+  expect(session).toMatchObject({ changingLines: false, lineError: '' })
 })

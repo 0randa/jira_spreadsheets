@@ -1,5 +1,5 @@
 import type { Cell, SheetSummary, GetSheetResponse, RefreshSheetResponse } from '../../../../shared/api'
-import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet, deleteRows, deleteColumns } from '@/api/sheets'
+import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet, deleteRows, deleteColumns, insertRows, insertColumns } from '@/api/sheets'
 import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
 import { subscribeSheetEvents } from '@/api/realtime'
@@ -50,12 +50,15 @@ export type WorksheetSession = {
   table: TableState | null
   // the visit times from the first load, for the header's update notice
   visit: SheetVisit | null
-  // a row or column delete is running; the grid stays read-only until it's done
-  deletingLines: boolean
-  // why the last row or column delete failed, '' when it didn't
+  // a row or column insert or delete is running; the grid stays read-only until it's done
+  changingLines: boolean
+  // why the last row or column insert or delete failed, '' when it didn't
   lineError: string
   cleanup: (() => void)[]
 }
+
+/** Whether rows or columns are being inserted or deleted. */
+export type LineChange = 'insert' | 'delete'
 
 /** Why a rename didn't go through: a name clash, or anything else. */
 export type RenameFailure = { kind: 'conflict' | 'error'; message: string }
@@ -308,7 +311,7 @@ export function createWorkbookState() {
       capacity: null,
       table: null,
       visit: null,
-      deletingLines: false,
+      changingLines: false,
       lineError: '',
       cleanup: [],
     }
@@ -626,28 +629,31 @@ export function createWorkbookState() {
     retryList: list,
 
     /**
-     * Deletes rows or columns on a Blank Grid or Import CSV sheet and shows the result.
+     * Inserts or deletes rows or columns on a Blank Grid or Import CSV sheet and shows the result.
      * our pending saves go first, so they land before the cells move.
      * on an error the sheet is reloaded, not retried, since some lines may have moved
      *
      * @param id the sheet
+     * @param change 'insert' or 'delete'
      * @param axis 'row' or 'col'
-     * @param start the first row or column to delete, 0-based
-     * @param count how many to delete
+     * @param start where to insert, or the first row or column to delete, 0-based
+     * @param count how many to insert or delete
      */
-    async deleteLines(id: string, axis: 'row' | 'col', start: number, count: number) {
+    async changeLines(id: string, change: LineChange, axis: 'row' | 'col', start: number, count: number) {
       const session = sessions.get(id)
-      if (!alive || !session?.cells || session.deletingLines || state.deletionErrors[id]) return
+      if (!alive || !session?.cells || session.changingLines || state.deletionErrors[id]) return
       const cells = session.cells
-      session.deletingLines = true
+      session.changingLines = true
       session.lineError = ''
       publish()
 
       try {
         const seen = await cells.prepareRemote()
-        const response = axis === 'row'
-          ? await deleteRows(id, start, count)
-          : await deleteColumns(id, start, count)
+        let response
+        if (change === 'insert' && axis === 'row') response = await insertRows(id, start, count)
+        else if (change === 'insert') response = await insertColumns(id, start, count)
+        else if (axis === 'row') response = await deleteRows(id, start, count)
+        else response = await deleteColumns(id, start, count)
         if (!alive || sessions.get(id) !== session) return
 
         cells.remote(seen, cellsToSnapshots(response.cells))
@@ -655,10 +661,10 @@ export function createWorkbookState() {
       } catch {
         if (!alive || sessions.get(id) !== session) return
         const lines = axis === 'row' ? 'rows' : 'columns'
-        session.lineError = `Couldn't delete the ${lines}. The sheet was reloaded.`
+        session.lineError = `Couldn't ${change} the ${lines}. The sheet was reloaded.`
         void syncRemote(id)
       } finally {
-        session.deletingLines = false
+        session.changingLines = false
         publish()
       }
     },

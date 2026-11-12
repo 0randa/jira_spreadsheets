@@ -1,4 +1,4 @@
-import type { RenameSheetRequest, RenameSheetResponse, DeleteSheetResponse, DeleteRowsResponse, DeleteColumnsResponse, CreateSheetRequest, CreateSheetResponse, GetSheetResponse, ImportCsvRequest, MarkSheetSeenResponse, ImportCsvResponse, ListSheetsResponse } from '../../../shared/api'
+import type { RenameSheetRequest, RenameSheetResponse, DeleteSheetResponse, DeleteRowsResponse, DeleteColumnsResponse, InsertRowsResponse, InsertColumnsResponse, CreateSheetRequest, CreateSheetResponse, GetSheetResponse, ImportCsvRequest, MarkSheetSeenResponse, ImportCsvResponse, ListSheetsResponse } from '../../../shared/api'
 import { loadInvoke } from './bridge'
 
 export const listSheets = async () => {
@@ -79,6 +79,40 @@ export const deleteRows = async (sheetId: string, startRow: number, count: numbe
 export const deleteColumns = async (sheetId: string, startCol: number, count: number) => {
   const invoke = await loadInvoke()
   const response = await invoke<DeleteColumnsResponse>('deleteColumns', { sheetId, startCol, count })
+  if ('sheet' in response) return response
+  throw new Error('Unexpected worksheet response.')
+}
+
+/**
+ * Inserts blank rows on a Blank Grid or Import CSV sheet. Rows from there on move down.
+ * the grid stays 200 rows, so it fails if the last rows aren't blank
+ *
+ * @param sheetId the sheet to change
+ * @param startRow where the new rows go, 0-based
+ * @param count how many rows, at least 1
+ * @returns the whole sheet after the insert, like getSheet
+ * @throws if the call fails or the response isn't the expected shape
+ */
+export const insertRows = async (sheetId: string, startRow: number, count: number) => {
+  const invoke = await loadInvoke()
+  const response = await invoke<InsertRowsResponse>('insertRows', { sheetId, startRow, count })
+  if ('sheet' in response) return response
+  throw new Error('Unexpected worksheet response.')
+}
+
+/**
+ * Inserts blank columns on a Blank Grid or Import CSV sheet. Columns from there on move right.
+ * the grid stays 26 columns, so it fails if the last columns aren't blank
+ *
+ * @param sheetId the sheet to change
+ * @param startCol where the new columns go, 0-based
+ * @param count how many columns, at least 1
+ * @returns the whole sheet after the insert, like getSheet
+ * @throws if the call fails or the response isn't the expected shape
+ */
+export const insertColumns = async (sheetId: string, startCol: number, count: number) => {
+  const invoke = await loadInvoke()
+  const response = await invoke<InsertColumnsResponse>('insertColumns', { sheetId, startCol, count })
   if ('sheet' in response) return response
   throw new Error('Unexpected worksheet response.')
 }
