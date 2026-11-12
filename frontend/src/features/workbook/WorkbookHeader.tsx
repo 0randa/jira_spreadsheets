@@ -16,6 +16,8 @@ type Props = {
   onRefresh: () => void
   onExport: (format: ExportFormat) => void
   isDisabled?: boolean
+  refreshMessage?: string
+  refreshFailed?: boolean
 }
 
 function ExportMenu({ onExport, isDisabled }: { onExport: (format: ExportFormat) => void; isDisabled: boolean }) {
@@ -46,25 +48,59 @@ function ExportMenu({ onExport, isDisabled }: { onExport: (format: ExportFormat)
   )
 }
 
-export function WorkbookHeader({ status, hasWorksheet, isRefreshing, onRefresh, onExport, isDisabled = false }: Props) {
+export function WorkbookHeader({
+  status,
+  hasWorksheet,
+  isRefreshing,
+  onRefresh,
+  onExport,
+  isDisabled = false,
+  refreshMessage = '',
+  refreshFailed = false,
+}: Props) {
   return (
     <header className={styles.header}>
       <div className={styles.headerSummary}>
         <div className={styles.title}>
-          <img className={styles.logo} src={`${import.meta.env.BASE_URL}logo.webp`} alt="" width={32} height={32} />
+          <img
+            className={styles.logo}
+            src={`${import.meta.env.BASE_URL}logo.webp`}
+            alt=""
+            width={32}
+            height={32}
+          />
           <h2 className={styles.heading}>Spreadsheets</h2>
         </div>
-        {status && <div className={styles.headerStatus}>{status}</div>}
+        {status && (
+          <div className={styles.headerStatus}>{status}</div>
+        )}
       </div>
+
       {hasWorksheet && (
         <div className={styles.headerActions}>
-          <Button appearance="default" aria-label="Refresh" iconBefore={RefreshIcon}
+          {refreshMessage && (
+            <span
+              role={refreshFailed ? 'alert' : 'status'}
+              className={`${styles.refreshMessage} ${
+                refreshFailed ? styles.refreshMessageError : ''
+              }`}
+            >
+              {refreshMessage}
+            </span>
+          )}
+
+          <Button
+            appearance="default"
+            aria-label="Refresh"
+            iconBefore={RefreshIcon}
             isDisabled={isRefreshing || isDisabled}
-            onClick={onRefresh}>
+            onClick={onRefresh}
+          >
             <span>
               {isRefreshing ? 'Refreshing...' : 'Refresh Jira data'}
             </span>
           </Button>
+
           <ExportMenu onExport={onExport} isDisabled={isDisabled} />
         </div>
       )}

@@ -9,6 +9,7 @@ export type SaveStatus = {
   retryable: boolean
   error: string | null
 }
+export type SaveHandle = Pick<SaveQueue, 'whenSaved' | 'retry' | 'onChange'>
 export const SAVED_STATUS: SaveStatus = { pending: false, saving: false, unsaved: false, retryable: false, error: null }
 
 export type SaveQueue = {

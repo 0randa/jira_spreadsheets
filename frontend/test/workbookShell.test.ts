@@ -29,6 +29,8 @@ vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/features/workbook/icons', () => Object.fromEntries(
   ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
 ))
+// the sprint picker's Select loads compiled CSS that Node can't import
+vi.mock('@atlaskit/select', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/undo', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/redo', () => ({ default: () => null }))
@@ -156,7 +158,7 @@ test('chooser cards and Back preserve the existing named sheet and mounted grid'
   expect(button('Refresh').props.disabled).toBe(true)
   for (const name of ['Sprint Capacity Planning']) {
     act(() => button(name).props.onClick())
-    expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Not yet available')
+    expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Choose a sprint')
     act(() => button('Back').props.onClick())
     expect(root.findByProps({ id: 'worksheet-content' }).findByType('h2').children).toContain('Start your spreadsheet')
   }
