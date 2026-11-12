@@ -6,9 +6,9 @@
   padding: var(--ds-space-150, 12px);
   gap: var(--ds-space-050, 4px);
   flex-direction: row;
-  /* lets the row shrink below its content, so groups fold into ⋮ instead */
+  /* lets the row shrink below its content, so groups fold into ⋮ instead.
+     no overflow: hidden, since the Filter panel hangs below the row */
   min-width: 0;
-  overflow: hidden;
 }
 
 /* one group of controls, kept together and never squashed */
