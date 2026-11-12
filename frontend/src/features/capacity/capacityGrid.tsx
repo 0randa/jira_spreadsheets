@@ -14,7 +14,7 @@ import {
 } from 'react'
 
 import type { RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
-import type { CellFormatting, CellPosition } from '@/features/grid/types'
+import type { CellPosition, FontProperty } from '@/features/grid/types'
 import type { CapacityState } from './capacityState'
 
 import { WorksheetActionsDialog } from '@/features/workbook/WorksheetActionsDialog'
@@ -34,7 +34,7 @@ export type CapacityGridHandle = {
   getFormat: (position: CellPosition | null) => RowInputFormat | undefined
   toggleFormat: (
     position: CellPosition,
-    property: keyof CellFormatting,
+    property: FontProperty,
     font: string | null,
     fontSize: number | null,
     fontColor: string | null,

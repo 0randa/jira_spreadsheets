@@ -104,6 +104,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       paste: async () => {},
       undo: () => {},
       redo: () => {},
+      getSelectedRanges: () => [],
     }), [])
     return createElement('div', { ...props, 'data-testid': 'worksheet-grid' })
   }),
