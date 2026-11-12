@@ -369,14 +369,16 @@
 
 - Frontend:
   - Status: ✅ Implemented.
-    - Supported Count queries and connected sessions work; additional metrics and the Metric control remain unfinished.
+    - The Metric control offers Count of work items, Story points and Time taken (hours); all three run and are saved.
+    - The toolbar button is **Insert Metric** with a + icon. Hovering it explains what it does and what each metric adds up; the Metric control shows a one-line hint for the chosen metric. From Jira sheets keep a plain **Filter** button.
     - Saved filters remains disabled.
     - The API marks counts as approximate; the UI has no approximation indicator.
   - How:
     - `WorkbookShell` injects `CellQueryDialog` through `queryControl`, using `useCellQuery` callbacks from the active worksheet.
     - `useFilterOptions` loads and caches selectable filter values, ignores stale replies and surfaces lookup failures.
     - `jql.ts` builds supported Basic JQL by quoting/escaping ordinary values, grouping choices within a field with `IN`, joining fields with `AND`, and preserving expressions such as `currentUser()` and `EMPTY`.
-    - Filter opens Basic; Save appears only on Basic. Empty Basic criteria count the current project's issues.
+    - Insert Metric opens Basic; Save appears only on Basic. Empty Basic criteria count the current project's issues.
+    - Metric descriptions live with the options in `fields.ts`, so the tooltip and the hint use the same wording.
     - Raw JQL uses Run query, trims input and rejects empty text.
     - Basic and raw JQL remain independent; they do not synchronise.
     - Cancel closes the popup but retains Basic selections.

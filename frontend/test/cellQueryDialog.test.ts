@@ -27,7 +27,8 @@ vi.mock('@atlaskit/button/default/button', () => ({
 }))
 vi.mock('@/features/jira-query/BasicFilter', () => ({ BasicFilter: () => null }))
 vi.mock('@/features/jira-query/MetricSelect', () => ({ MetricSelect: () => null }))
-vi.mock('@/features/workbook/icons', () => ({ FilterIconExp: () => null }))
+vi.mock('@/features/workbook/icons', () => ({ AddIcon: () => null, FilterIconExp: () => null }))
+vi.mock('@atlaskit/tooltip', () => ({ default: ({ children }: { children: ReactNode }) => children }))
 vi.mock('@atlaskit/button/filter-button', () => vi.importMock('@atlaskit/button/default/button'))
 
 let renderer: ReactTestRenderer | undefined
