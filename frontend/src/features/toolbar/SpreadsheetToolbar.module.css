@@ -6,6 +6,32 @@
   padding: var(--ds-space-150, 12px);
   gap: var(--ds-space-050, 4px);
   flex-direction: row;
+  /* lets the row shrink below its content, so groups fold into ⋮ instead */
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* one group of controls, kept together and never squashed */
+.group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--ds-space-050, 4px);
+}
+
+/* the ⋮ popup: folded groups in a wrapping row */
+.moreMenu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-050, 4px);
+  max-width: 360px;
+  padding: var(--ds-space-100, 8px);
+}
+
+/* no separator after the last group in the ⋮ popup */
+.moreMenu .group:last-child .separator {
+  display: none;
 }
 
 /* thin line between groups of toolbar controls */

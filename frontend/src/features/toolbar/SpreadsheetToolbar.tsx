@@ -7,14 +7,15 @@ import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
 import Select from '@atlaskit/select/default'
 import { token } from '@atlaskit/tokens'
 import Tooltip from '@atlaskit/tooltip'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
-import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, PasteIcon, RedoIconExp, StrikethroughIcon, UndoIconExp } from '../workbook/icons'
+import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, MoreIcon, PasteIcon, RedoIconExp, StrikethroughIcon, UndoIconExp } from '../workbook/icons'
 import { SumIcon, TextColourIcon } from './ToolbarIcons'
+import { visibleGroupCount } from './toolbarOverflow'
 import type { BorderLines, CellPosition, FontProperty, HAlign } from '../grid/types'
 import { BorderMenuIcon } from './BorderMenuIcon'
 import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
@@ -151,6 +152,9 @@ const resolvedSwatchColor = (button: HTMLButtonElement) => {
   return `#${channels.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
 }
 
+/** The ⋮ button's width, plus the separator after it (1px line and 4px margins). */
+const moreButtonWidth = 32 + 9
+
 /**
  * The toolbar above the grid.
  * undo/redo, copy/paste, font, text style, colours, borders, align, Sum
@@ -179,6 +183,40 @@ export function SpreadsheetToolbar({
   const [colourOpen, setColourOpen] = useState(false)
   const [fillOpen, setFillOpen] = useState(false)
   const [borderOpen, setBorderOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  // starts with every group shown, so each one gets measured once
+  const [visibleCount, setVisibleCount] = useState(6)
+  const navbarRef = useRef<HTMLDivElement>(null)
+  const queryRef = useRef<HTMLDivElement>(null)
+  const groupRefs = useRef<(HTMLDivElement | null)[]>([])
+  // each group's width from when it was last in the row
+  const groupWidths = useRef<number[]>([])
+
+  // when the toolbar or the query control changes size,
+  // work out how many groups fit and fold the rest into ⋮
+  useEffect(() => {
+    const navbar = navbarRef.current
+    const query = queryRef.current
+    if (!navbar || !query) return
+
+    const updateVisibleGroups = () => {
+      const style = getComputedStyle(navbar)
+      const gap = parseFloat(style.columnGap)
+      for (let index = 0; index < groupRefs.current.length; index++) {
+        const group = groupRefs.current[index]
+        if (group) groupWidths.current[index] = group.getBoundingClientRect().width + gap
+      }
+
+      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+      const availableWidth = navbar.clientWidth - padding - query.getBoundingClientRect().width
+      setVisibleCount(visibleGroupCount(groupWidths.current, availableWidth, moreButtonWidth + gap * 2))
+    }
+
+    const observer = new ResizeObserver(updateVisibleGroups)
+    observer.observe(navbar)
+    observer.observe(query)
+    return () => observer.disconnect()
+  }, [])
 
   /**
    * Changes one font setting on the selected cell.
@@ -573,22 +611,72 @@ export function SpreadsheetToolbar({
     </>
   )
 
+  /** The formatting groups, in toolbar order. ones that don't fit fold into ⋮ from the right. */
+  const foldingGroups = [
+    { key: 'history', content: historyControls },
+    { key: 'font', content: fontControls },
+    { key: 'text-style', content: textStyleControls },
+    { key: 'colour', content: colourControls },
+    { key: 'align', content: alignControls },
+    { key: 'sum', content: sumControl },
+  ]
+  const shownGroups = foldingGroups.slice(0, visibleCount)
+  const foldedGroups = foldingGroups.slice(visibleCount)
+
+  // each group carries the separator after it, so its measured width includes it
   return (
-    <div className={styles.navbar}>
-      {historyControls}
-      <span className={styles.separator} aria-hidden />
-      {fontControls}
-      <span className={styles.separator} aria-hidden />
-      {textStyleControls}
-      <span className={styles.separator} aria-hidden />
-      {colourControls}
-      <span className={styles.separator} aria-hidden />
-      {alignControls}
-      <span className={styles.separator} aria-hidden />
-      {sumControl}
-      <span className={styles.separator} aria-hidden />
-      {/* JQL control */}
-      {queryControl}
+    <div className={styles.navbar} ref={navbarRef}>
+      {shownGroups.map((group, index) => (
+        <div key={group.key} className={styles.group} ref={element => { groupRefs.current[index] = element }}>
+          {group.content}
+          <span className={styles.separator} aria-hidden />
+        </div>
+      ))}
+
+      {/* More tools: the groups that don't fit */}
+      {foldedGroups.length > 0 && (
+        <>
+          <CompositionalPopup isOpen={moreOpen} role="dialog">
+            <PopupTrigger>
+              {triggerProps => (
+                <IconButton
+                  {...triggerProps}
+                  isSelected={moreOpen}
+                  onClick={() => setMoreOpen(open => !open)}
+                  appearance="subtle"
+                  icon={MoreIcon}
+                  label="More tools"
+                  isTooltipDisabled={false}
+                />
+              )}
+            </PopupTrigger>
+            {moreOpen && (
+              <PopupContent
+                onClose={() => setMoreOpen(false)}
+                placement="bottom-end"
+                label="More tools"
+              >
+                {() =>
+                  <div className={styles.moreMenu}>
+                    {foldedGroups.map(group => (
+                      <div key={group.key} className={styles.group}>
+                        {group.content}
+                        <span className={styles.separator} aria-hidden />
+                      </div>
+                    ))}
+                  </div>
+                }
+              </PopupContent>
+            )}
+          </CompositionalPopup>
+          <span className={styles.separator} aria-hidden />
+        </>
+      )}
+
+      {/* JQL control: always in the row */}
+      <div className={styles.group} ref={queryRef}>
+        {queryControl}
+      </div>
     </div>
   )
 }
