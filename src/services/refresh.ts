@@ -222,6 +222,28 @@ export const refreshProjectSheet = async (
 };
 
 /**
+ * Adds the sheet's sync times to a refresh response.
+ * only the viewer's refresh needs them, so the trigger's runs skip this read
+ *
+ * @param sheetId the tab that was just refreshed
+ * @param response what refreshProjectSheet returned
+ * @param repo where sheets are stored
+ * @returns the response plus lastSyncedAt and jiraChangedAt, null if unset
+ */
+export const addSheetTimes = async (
+  sheetId: string,
+  response: RefreshSheetResponse,
+  repo: Pick<SheetRepo, "findSheet">,
+): Promise<RefreshSheetResponse> => {
+  const sheet = await repo.findSheet(sheetId);
+  return {
+    ...response,
+    lastSyncedAt: sheet?.lastSyncedAt ?? null,
+    jiraChangedAt: sheet?.jiraChangedAt ?? null,
+  };
+};
+
+/**
  * Refreshes every sheet in a project, one after another.
  * the #6 trigger calls this as the app, with nobody watching.
  * every type goes through refreshProjectSheet, so imported sheets'

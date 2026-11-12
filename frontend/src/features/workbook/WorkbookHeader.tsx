@@ -7,6 +7,8 @@ import { PopupTrigger } from '@atlaskit/popup/compositional/popup-trigger'
 import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
 import type { ExportFormat } from '@/features/import-export/exportSheet'
 import { DownloadIcon, RefreshIcon } from './icons'
+import { lastUpdatedLabel } from './updateNotice'
+import type { SheetVisit } from './updateNotice'
 import styles from './WorkbookShell.module.css'
 
 type Props = {
@@ -18,6 +20,8 @@ type Props = {
   isDisabled?: boolean
   refreshMessage?: string
   refreshFailed?: boolean
+  // the open sheet's times from its first load, null before it loads
+  visit?: SheetVisit | null
 }
 
 function ExportMenu({ onExport, isDisabled }: { onExport: (format: ExportFormat) => void; isDisabled: boolean }) {
@@ -57,7 +61,10 @@ export function WorkbookHeader({
   isDisabled = false,
   refreshMessage = '',
   refreshFailed = false,
+  visit = null,
 }: Props) {
+  const lastUpdated = lastUpdatedLabel(visit?.lastSyncedAt)
+
   return (
     <header className={styles.header}>
       <div className={styles.headerSummary}>
@@ -78,16 +85,19 @@ export function WorkbookHeader({
 
       {hasWorksheet && (
         <div className={styles.headerActions}>
-          {refreshMessage && (
-            <span
-              role={refreshFailed ? 'alert' : 'status'}
-              className={`${styles.refreshMessage} ${
-                refreshFailed ? styles.refreshMessageError : ''
-              }`}
-            >
-              {refreshMessage}
-            </span>
-          )}
+          <div className={styles.syncStatus}>
+            {refreshMessage && (
+              <span
+                role={refreshFailed ? 'alert' : 'status'}
+                className={`${styles.refreshMessage} ${
+                  refreshFailed ? styles.refreshMessageError : ''
+                }`}
+              >
+                {refreshMessage}
+              </span>
+            )}
+            {lastUpdated && <span className={styles.refreshMessage}>{lastUpdated}</span>}
+          </div>
 
           <Button
             appearance="default"

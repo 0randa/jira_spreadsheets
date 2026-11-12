@@ -11,7 +11,7 @@ import * as jiraRows from "../repositories/jiraRows";
 import * as cells from "../repositories/cells";
 import { ensureMigrated } from "../repositories/migrations";
 import * as sheets from "../repositories/sheets";
-import { refreshProjectSheet } from "../services/refresh";
+import { addSheetTimes, refreshProjectSheet } from "../services/refresh";
 import type { IssueRow } from "../services/fromJira";
 import type { SheetRepo } from "../services/sheet";
 import { getProjectContext } from "../utils/context";
@@ -26,7 +26,8 @@ const repo: SheetRepo = { ...sheets, ...cells };
  * and the ok results are saved as everyone's
  *
  * @param req the request forge passes in
- * @returns { results } one per jql cell, e.g. { cell: "A1", ok: true, count: 7 }
+ * @returns { results } one per jql cell, e.g. { cell: "A1", ok: true, count: 7 },
+ *   plus the sheet's lastSyncedAt and jiraChangedAt after the run
  * @throws if sheetId is missing or the sheet isn't in this project
  */
 export const refreshSheet = async (
@@ -36,7 +37,7 @@ export const refreshSheet = async (
   const sheetId = readSheetId(req.payload);
   await ensureMigrated();
   // consent errors must reach forge so it can show the "allow access" prompt
-  return refreshProjectSheet(
+  const response = await refreshProjectSheet(
     projectId,
     sheetId,
     repo,
@@ -56,4 +57,5 @@ export const refreshSheet = async (
     },
     (id) => notifySheet(projectId, id, "jira_changed"),
   );
+  return addSheetTimes(sheetId, response, repo);
 };

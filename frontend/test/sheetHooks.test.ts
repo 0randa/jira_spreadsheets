@@ -9,7 +9,7 @@ import type { GetSheetResponse, RefreshSheetResponse, RunQueryResponse } from '.
 // Frontend APIs and hooks: exercise loading, saving, refresh, and cell queries
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
-import { getSheet, listSheets } from '@/api/sheets'
+import { getSheet, listSheets, markSheetSeen } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import { METRIC_REQUIRED } from '@/features/jira-query/types'
@@ -22,7 +22,7 @@ import { createSaveQueue } from '@/features/grid/saveQueue'
 import { EMPTY_FILTER } from '@/features/jira-query/fields'
 import { useCellQuery } from '@/features/jira-query/useCellQuery'
 
-vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() , markSheetSeen: vi.fn(async () => ({ ok: true as const })) }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
@@ -95,6 +95,7 @@ const doneFilter: FilterState = {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet] })
+  vi.mocked(markSheetSeen).mockResolvedValue({ ok: true })
 })
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()

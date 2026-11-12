@@ -517,6 +517,7 @@ export function WorkbookShell() {
         isDisabled={toolbarDisabled}
         refreshMessage={refreshMessage}
         refreshFailed={refreshFailed}
+        visit={session?.visit ?? null}
         status={<>
           {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
           {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">

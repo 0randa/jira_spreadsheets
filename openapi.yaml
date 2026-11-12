@@ -1704,6 +1704,14 @@ components:
               type: integer
             changed:
               type: boolean
+        lastSyncedAt:
+          type: string
+          nullable: true
+          description: The sheet's `lastSyncedAt` after this run, as in `getSheet`.
+        jiraChangedAt:
+          type: string
+          nullable: true
+          description: The sheet's `jiraChangedAt` after this run, as in `getSheet`.
         results:
           type: array
           items:

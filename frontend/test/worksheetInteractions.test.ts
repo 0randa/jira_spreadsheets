@@ -10,7 +10,7 @@ import { saveCells } from '@/api/cells'
 import type { GetSheetResponse } from '../../shared/api'
 import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
 
-vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() , markSheetSeen: vi.fn(async () => ({ ok: true as const })) }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn(async () => ({ results: [] })) }))
 // Query execution has dedicated connected tests; keep this suite on worksheet interactions.

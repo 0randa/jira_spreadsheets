@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { CustomColumn, EditorMode, FromJiraConfig, FromJiraRow, GetSheetResponse, RowInput } from '../../../../shared/api'
+import type { CustomColumn, EditorMode, FromJiraConfig, FromJiraRow, GetSheetResponse, RefreshSheetResponse, RowInput } from '../../../../shared/api'
 import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs, setFromJiraFilter } from '@/api/jiraSheets'
 import { getSheet } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
@@ -32,8 +32,15 @@ const fromResponse = (response: GetSheetResponse) => {
   return { rows, customColumns, data: rowsToData(rows, customColumns), jql: config.jql ?? '', editorMode: config.editorMode ?? 'basic' }
 }
 
-/** One From Jira sheet's rows, custom-value saves and Jira operations. Lives with the session, not the grid. */
-export function createTableState(sheetId: string, response: GetSheetResponse) {
+/**
+ * One From Jira sheet's rows, custom-value saves and Jira operations. Lives with the session, not the grid.
+ *
+ * @param sheetId the From Jira sheet
+ * @param response its first getSheet response
+ * @param onRefreshed gets the response of each Jira refresh that finished, e.g. for its sync times
+ * @returns the table state
+ */
+export function createTableState(sheetId: string, response: GetSheetResponse, onRefreshed?: (response: RefreshSheetResponse) => void) {
   let state: TableSnapshot = { ...fromResponse(response), saveStatus: SAVED_STATUS, busy: '', message: '' }
   let alive = true
   // bumped on every local edit, so a reload started before it can't overwrite it
@@ -135,7 +142,8 @@ export function createTableState(sheetId: string, response: GetSheetResponse) {
       await reload()
     }),
     refresh: () => run('refresh', async () => {
-      await refreshSheet(sheetId)
+      const refreshed = await refreshSheet(sheetId)
+      onRefreshed?.(refreshed)
       await reload()
     }).catch(() => {}),
     /** Inserts count new columns at position among the custom columns. Reloads even if one fails. */
