@@ -291,10 +291,41 @@ test('a fill colour reaches every selected cell in one save', async () => {
   expect(gridProps.cellFormatting.get('1:1').fillColor).toBe('#ABCDEF')
 })
 
+test('the formula bar shows the selected cell\'s formula, not its result', async () => {
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
+    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'formula', value: '=1+1',
+    isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+    isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
+  }] })
+  const root = await openWorkbook()
+
+  act(() => root.findByProps({ 'data-testid': 'mock-grid' }).props.onSelection({ rowIdx: 0, colIdx: 0 }))
+
+  expect(root.findByProps({ 'aria-label': 'Selected cell' }).children).toEqual(['A1'])
+  expect(root.findByProps({ 'aria-label': 'Cell contents' }).props.value).toBe('=1+1')
+})
+
+test('pressing Enter in the formula bar saves the edit like typing in the cell', async () => {
+  const root = await openWorkbook()
+  act(() => root.findByProps({ 'data-testid': 'mock-grid' }).props.onSelection({ rowIdx: 0, colIdx: 0 }))
+  const formulaBar = () => root.findByProps({ 'aria-label': 'Cell contents' })
+
+  act(() => formulaBar().props.onFocus())
+  act(() => formulaBar().props.onChange({ currentTarget: { value: 'hello' } }))
+  // Enter blurs the box, and leaving the box is what saves
+  const blurFormulaBar = () => formulaBar().props.onBlur()
+  await act(async () => {
+    formulaBar().props.onKeyDown({ key: 'Enter', preventDefault: () => {}, currentTarget: { blur: blurFormulaBar } })
+  })
+
+  expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hello' }])
+  expect(formulaBar().props.value).toBe('hello')
+})
+
 test('a thick bottom border keeps the top border the cell already has', async () => {
   const savedTop = { color: '#000000', style: 'thin' as const }
   vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
-    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hello',
+    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'formula', value: '=1+1',
     isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
     isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: { top: savedTop },
   }] })

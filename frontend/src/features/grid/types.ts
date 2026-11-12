@@ -20,7 +20,13 @@ import type { BorderStyle, CellBorders, HAlign } from '../../../../shared/api'
 export const ROW_COUNT = 200
 export const COL_COUNT = 26
 
-export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
+/**
+ * Width of the grid's row number column, in px.
+ * fixed on every grid so the formula bar's cell name box lines up with it
+ */
+export const ROW_HEADER_WIDTH = 60
+
+export const cellKey =(rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
 export type CellPosition = { rowIdx: number; colIdx: number }
 
@@ -64,7 +70,9 @@ export type BorderLines = {
  */
 export type FontProperty = 'isBold' | 'isItalic' | 'isStrikethrough' | 'fontFamily' | 'fontSize' | 'fontColor'
 
-export type GridWriteSource = 'jql-result' | 'refresh'
+// 'edit' is a person's edit from outside the grid, e.g. the formula bar,
+// so the grid saves it and it can be undone like typing in the cell
+export type GridWriteSource = 'jql-result' | 'refresh' | 'edit'
 
 /** The only imperative grid operations exposed outside the Handsontable wrapper. */
 export type SpreadsheetGridHandle = {

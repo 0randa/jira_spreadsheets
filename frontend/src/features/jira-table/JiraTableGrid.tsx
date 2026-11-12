@@ -5,7 +5,9 @@ import type { HotTableRef } from '@handsontable/react-wrapper'
 import type Handsontable from 'handsontable'
 import { HyperFormula } from 'hyperformula'
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
-import type { SpreadsheetGridHandle } from '@/features/grid/types'
+import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import { ROW_HEADER_WIDTH } from '@/features/grid/types'
+import { selectOnOpen } from '@/features/grid/grid'
 // the blank grid's module registers every Handsontable plugin; registering twice throws
 import '@/features/grid/SpreadsheetGrid'
 import { JIRA_COLUMNS, changesToRenames, changesToRowInputs } from './table'
@@ -14,18 +16,25 @@ import type { TableSnapshot, TableState } from './tableState'
 type Props = {
   table: TableState
   snapshot: TableSnapshot
+  // the sheet's remembered cell, selected when the table opens
+  selectedCell: CellPosition | null
+  onSelection: (position: CellPosition) => void
 }
 
 const JIRA_COUNT = JIRA_COLUMNS.length
 
 export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
-  function JiraTableGrid({ table, snapshot }, ref) {
+  function JiraTableGrid({ table, snapshot, selectedCell, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
     const hot = () => hotRef.current?.hotInstance
     const engine = useMemo(() => HyperFormula.buildEmpty({ licenseKey: 'internal-use-in-handsontable' }), [])
 
     // remote reloads wait while a custom value is being typed
     useEffect(() => table.attach(() => Boolean(hot()?.getActiveEditor()?.isOpened())), [table])
+
+    // only when the table opens; later selections come from the user
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(() => selectOnOpen(hot(), selectedCell), [])
 
     const history = (action: 'undo' | 'redo') => {
       const plugin = hot()?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
@@ -116,6 +125,7 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         data={snapshot.data}
         colHeaders
         rowHeaders
+        rowHeaderWidth={ROW_HEADER_WIDTH}
         fixedRowsTop={1}
         width="100%"
         height="100%"
@@ -128,6 +138,10 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         })}
         undoRedo
         formulas={{ engine }}
+        outsideClickDeselects={false}
+        afterSelection={(rowIdx, colIdx) => {
+          if (rowIdx >= 0 && colIdx >= 0) onSelection({ rowIdx, colIdx })
+        }}
         contextMenu={contextMenu}
         afterChange={(changes, source) => {
           table.edit(changesToRowInputs(changes, source, snapshot.rows, snapshot.customColumns))

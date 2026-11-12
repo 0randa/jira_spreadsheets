@@ -13,9 +13,13 @@ import { useCellQuery } from '@/features/jira-query/useCellQuery'
 import { SpreadsheetGrid } from '@/features/grid/SpreadsheetGrid'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
+import { FormulaBar } from '@/features/toolbar/FormulaBar'
+import { changesToInputs } from '@/features/grid/grid'
 import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
 import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
 import { useTable } from '@/features/jira-table/tableState'
+import { formulaBarCell } from '@/features/jira-table/table'
+import { formulaBarCell as capacityFormulaBarCell } from '@/features/capacity/capacityCells'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetActionsDialog } from './WorksheetActionsDialog'
@@ -498,6 +502,44 @@ export function WorkbookShell() {
     return currentFormatting(position).hAlign
   }
 
+  // the formula bar shows the selected cell's text as written, e.g. =SUM(A1:A3)
+  const selection = session?.selection ?? null
+  let formulaBarText = ''
+  let isFormulaBarReadOnly = false
+  if (selection && capacitySnapshot) {
+    const cell = capacityFormulaBarCell(capacitySnapshot.rows, capacitySnapshot.customColumns, selection)
+    formulaBarText = cell.text
+    isFormulaBarReadOnly = cell.isReadOnly
+  } else if (selection && tableSnapshot) {
+    const cell = formulaBarCell(tableSnapshot.data, selection)
+    formulaBarText = cell.text
+    isFormulaBarReadOnly = cell.isReadOnly
+  } else if (selection) {
+    formulaBarText = sheet.cells?.snapshot(selection)?.display ?? ''
+  }
+
+  /**
+   * Saves a formula bar edit the same way as typing in the cell,
+   * so it gets the same undo step and save.
+   *
+   * @param position the cell the edit started on
+   * @param text the new text
+   */
+  const commitFormulaBar = (position: CellPosition, text: string) => {
+    // Sprint Capacity and From Jira save from their grid's own edits, so write it in as one
+    if (session?.capacity) {
+      capacityRef.current?.editCell(position, text)
+      return
+    }
+    if (table) {
+      gridRef.current?.writeCell(position, text, 'edit')
+      return
+    }
+    const oldText = sheet.cells?.snapshot(position)?.display ?? ''
+    const change: CellChange = [position.rowIdx, position.colIdx, oldText, text]
+    sheet.enqueue(changesToInputs([change], 'edit'))
+  }
+
   return (
     <>
       <WorkbookHeader
@@ -597,6 +639,8 @@ export function WorkbookShell() {
                   )
             }
           />
+          {(capacitySnapshot || tableSnapshot || sheet.cells) && <FormulaBar key={session?.id} position={selection}
+            text={formulaBarText} isReadOnly={isFormulaBarReadOnly} onCommit={commitFormulaBar} />}
         </div>
         <div id="worksheet-content" className={styles.content}>
           <div
@@ -612,6 +656,8 @@ export function WorkbookShell() {
                 ref={gridRef}
                 table={table}
                 snapshot={tableSnapshot}
+                selectedCell={session.selection}
+                onSelection={onGridSelection}
               />
             )}
 
@@ -633,6 +679,7 @@ export function WorkbookShell() {
                 key={session.id}
                 ref={capacityRef}
                 capacity={session.capacity}
+                selectedCell={session.selection}
                 onSelection={position => {
                   selectedCellRef.current = position
                   workbook.selectCell(session.id, position)

@@ -1,0 +1,38 @@
+/* sits between the toolbar and the grid, like a spreadsheet's fx row.
+   no left padding, so the cell name box starts where the row headers do */
+.formulaBar {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-100, 8px);
+  padding-right: var(--ds-space-150, 12px);
+  border-bottom: 1px solid var(--ds-border, #dfe1e6);
+  background: var(--ds-surface, #ffffff);
+}
+
+/* the selected cell's name, e.g. C4. as wide as the row headers (set inline),
+   and its full-height right line continues the row headers' edge into the bar */
+.cellName {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  border-right: 1px solid var(--ds-border, #dfe1e6);
+  color: var(--ds-text, #172b4d);
+  font-weight: var(--ds-font-weight-semibold, 600);
+}
+
+.fx {
+  flex-shrink: 0;
+  color: var(--ds-text-subtlest, #626f86);
+  font-style: italic;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+/* the bar's height comes from here, so the name box line runs top to bottom */
+.input {
+  flex: 1;
+  min-width: 0;
+  margin-block: var(--ds-space-050, 4px);
+}

@@ -3,7 +3,7 @@ import type { CellChange } from 'handsontable'
 import { test, expect } from 'vitest'
 
 // Frontend grid logic: convert stored cells, edits, and spreadsheet coordinates
-import { cellsToGrid, changesToInputs, cellReferenceToPosition } from '@/features/grid/grid'
+import { cellsToGrid, changesToInputs, cellReferenceToPosition, positionToReference } from '@/features/grid/grid'
 import type { Cell } from '@/features/grid/types'
 
 const base = {
@@ -143,4 +143,9 @@ test.each(['jql-result', 'refresh'])('%s display writes never overwrite saved qu
   const changes: CellChange[] = [[0, 0, 'JQL: status = Done', 7]]
   expect(changesToInputs(changes, source)).toEqual([])
   expect(changesToInputs([[0, 0, 7, '#ERROR: Invalid query']], source)).toEqual([])
+})
+
+test('positionToReference names a cell the way a spreadsheet does', () => {
+  expect(positionToReference({ rowIdx: 3, colIdx: 2 })).toBe('C4')
+  expect(positionToReference({ rowIdx: 3, colIdx: 27 })).toBe('AB4')
 })
