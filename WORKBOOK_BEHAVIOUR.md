@@ -179,7 +179,7 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira sessions reload their rows. Formatting, column widths, tab changes and Sprint Capacity sheets still need a reload.
-    - Next to Refresh Jira data, every sheet type shows "Jira data changed since your last visit" when its Jira data changed after the viewer's previous visit, and "Last refreshed HH:MM" (local time) once it has fully refreshed. The notice lasts while the sheet stays open in this tab. The time moves after a manual refresh, and after a live Blank Grid update; From Jira and Sprint Capacity live updates don't move it.
+    - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid update; From Jira and Sprint Capacity live updates don't move it.
     - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
   - How:
     - `workbookState` gets a subscribe-only token (`getRealtimeToken`) and subscribes to the project's channel; it renews before the token expires.
