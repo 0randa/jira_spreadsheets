@@ -1,5 +1,5 @@
 import type { Cell, SheetSummary, GetSheetResponse, RefreshSheetResponse } from '../../../../shared/api'
-import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet } from '@/api/sheets'
+import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet, deleteRows, deleteColumns } from '@/api/sheets'
 import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
 import { subscribeSheetEvents } from '@/api/realtime'
@@ -50,6 +50,10 @@ export type WorksheetSession = {
   table: TableState | null
   // the visit times from the first load, for the header's update notice
   visit: SheetVisit | null
+  // a row or column delete is running; the grid stays read-only until it's done
+  deletingLines: boolean
+  // why the last row or column delete failed, '' when it didn't
+  lineError: string
   cleanup: (() => void)[]
 }
 
@@ -304,6 +308,8 @@ export function createWorkbookState() {
       capacity: null,
       table: null,
       visit: null,
+      deletingLines: false,
+      lineError: '',
       cleanup: [],
     }
     sessions.set(id, session)
@@ -511,6 +517,8 @@ export function createWorkbookState() {
         if (!alive || sessions.get(id) !== session) break
 
         cells.remote(seen, cellsToSnapshots(response.cells))
+        // formatting is read from load.cells, so it moves when someone deletes lines
+        if (session.load.state === 'ready') session.load = { ...session.load, cells: response.cells }
         updateSyncTimes(session, response)
       } while (rerun.get(id))
     } catch {
@@ -616,6 +624,44 @@ export function createWorkbookState() {
 
     /** Loads the tab list again after it failed. */
     retryList: list,
+
+    /**
+     * Deletes rows or columns on a Blank Grid or Import CSV sheet and shows the result.
+     * our pending saves go first, so they land before the cells move.
+     * on an error the sheet is reloaded, not retried, since some lines may have moved
+     *
+     * @param id the sheet
+     * @param axis 'row' or 'col'
+     * @param start the first row or column to delete, 0-based
+     * @param count how many to delete
+     */
+    async deleteLines(id: string, axis: 'row' | 'col', start: number, count: number) {
+      const session = sessions.get(id)
+      if (!alive || !session?.cells || session.deletingLines || state.deletionErrors[id]) return
+      const cells = session.cells
+      session.deletingLines = true
+      session.lineError = ''
+      publish()
+
+      try {
+        const seen = await cells.prepareRemote()
+        const response = axis === 'row'
+          ? await deleteRows(id, start, count)
+          : await deleteColumns(id, start, count)
+        if (!alive || sessions.get(id) !== session) return
+
+        cells.remote(seen, cellsToSnapshots(response.cells))
+        if (session.load.state === 'ready') session.load = { ...session.load, cells: response.cells }
+      } catch {
+        if (!alive || sessions.get(id) !== session) return
+        const lines = axis === 'row' ? 'rows' : 'columns'
+        session.lineError = `Couldn't delete the ${lines}. The sheet was reloaded.`
+        void syncRemote(id)
+      } finally {
+        session.deletingLines = false
+        publish()
+      }
+    },
 
     /**
      * Loads a sheet again after its load failed.

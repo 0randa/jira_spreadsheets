@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createWorkbookState } from '@/features/workbook/workbookState'
-import { listSheets, createSheet, getSheet, importCsv, markSheetSeen, renameSheet, deleteSheet } from '@/api/sheets'
+import { listSheets, createSheet, getSheet, importCsv, markSheetSeen, renameSheet, deleteSheet, deleteRows } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
 import { subscribeSheetEvents } from '@/api/realtime'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SheetSummary } from '../../shared/api'
 
-vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), markSheetSeen: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), markSheetSeen: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn(), deleteRows: vi.fn(), deleteColumns: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
@@ -362,6 +362,43 @@ const manual = (value: string): GetSheetResponse => ({
     updatedBy: null, updatedAt: '' }],
 })
 const events = () => vi.mocked(subscribeSheetEvents).mock.calls[0]
+
+test('deleting rows waits for pending saves, then shows the moved cells and their formatting', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  const save = deferred<SaveCellsResponse>()
+  vi.mocked(saveCells).mockReturnValueOnce(save.promise)
+  session.cells!.apply([{ input: { rowIdx: 1, colIdx: 0, kind: 'manual', value: 'moves up' }, display: 'moves up' }])
+  const saved = manual('moves up')
+  vi.mocked(deleteRows).mockResolvedValue(saved)
+
+  const operation = store.deleteLines('s1', 'row', 0, 1)
+  await tick()
+  expect(session.deletingLines).toBe(true)
+  expect(deleteRows).not.toHaveBeenCalled()
+  save.resolve({ results: [{ rowIdx: 1, colIdx: 0, ok: true }] })
+  await operation
+
+  expect(deleteRows).toHaveBeenCalledExactlyOnceWith('s1', 0, 1)
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('moves up')
+  expect(session.cells!.snapshot({ rowIdx: 1, colIdx: 0 })?.display).toBe('')
+  expect(session.load).toMatchObject({ state: 'ready', cells: saved.cells })
+  expect(session).toMatchObject({ deletingLines: false, lineError: '' })
+})
+
+test('a failed row delete shows a message and reloads the sheet', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  vi.mocked(deleteRows).mockRejectedValue(new Error('Choose rows inside the grid.'))
+  vi.mocked(getSheet).mockResolvedValueOnce(manual('reloaded'))
+
+  await store.deleteLines('s1', 'row', 0, 1)
+  await tick()
+
+  expect(session).toMatchObject({ deletingLines: false, lineError: "Couldn't delete the rows. The sheet was reloaded." })
+  expect(getSheet).toHaveBeenCalledTimes(2)
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('reloaded')
+})
 
 test('a live event refetches that loaded sheet and shows the other viewer\'s cell', async () => {
   const store = await open()
