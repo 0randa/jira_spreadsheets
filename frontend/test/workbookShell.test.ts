@@ -15,7 +15,7 @@ import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse } from '../.
 import type { CellState } from '@/features/grid/cellState'
 import type { SpreadsheetGridHandle } from '@/features/grid/types'
 
-vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() , markSheetSeen: vi.fn(async () => ({ ok: true as const })) }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))

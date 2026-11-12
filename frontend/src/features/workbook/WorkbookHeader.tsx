@@ -7,6 +7,8 @@ import { PopupTrigger } from '@atlaskit/popup/compositional/popup-trigger'
 import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
 import type { ExportFormat } from '@/features/import-export/exportSheet'
 import { DownloadIcon, RefreshIcon } from './icons'
+import { hasChangedSinceVisit, lastRefreshedLabel } from './updateNotice'
+import type { SheetVisit } from './updateNotice'
 import styles from './WorkbookShell.module.css'
 
 type Props = {
@@ -18,6 +20,8 @@ type Props = {
   isDisabled?: boolean
   refreshMessage?: string
   refreshFailed?: boolean
+  // the open sheet's times from its first load, null before it loads
+  visit?: SheetVisit | null
 }
 
 function ExportMenu({ onExport, isDisabled }: { onExport: (format: ExportFormat) => void; isDisabled: boolean }) {
@@ -57,7 +61,11 @@ export function WorkbookHeader({
   isDisabled = false,
   refreshMessage = '',
   refreshFailed = false,
+  visit = null,
 }: Props) {
+  const hasChanged = hasChangedSinceVisit(visit)
+  const lastRefreshed = lastRefreshedLabel(visit?.lastSyncedAt)
+
   return (
     <header className={styles.header}>
       <div className={styles.headerSummary}>
@@ -78,16 +86,24 @@ export function WorkbookHeader({
 
       {hasWorksheet && (
         <div className={styles.headerActions}>
-          {refreshMessage && (
-            <span
-              role={refreshFailed ? 'alert' : 'status'}
-              className={`${styles.refreshMessage} ${
-                refreshFailed ? styles.refreshMessageError : ''
-              }`}
-            >
-              {refreshMessage}
-            </span>
-          )}
+          <div className={styles.syncStatus}>
+            {refreshMessage && (
+              <span
+                role={refreshFailed ? 'alert' : 'status'}
+                className={`${styles.refreshMessage} ${
+                  refreshFailed ? styles.refreshMessageError : ''
+                }`}
+              >
+                {refreshMessage}
+              </span>
+            )}
+            {hasChanged && (
+              <span role="status" className={`${styles.refreshMessage} ${styles.changedNotice}`}>
+                Jira data changed since your last visit
+              </span>
+            )}
+            {lastRefreshed && <span className={styles.refreshMessage}>{lastRefreshed}</span>}
+          </div>
 
           <Button
             appearance="default"

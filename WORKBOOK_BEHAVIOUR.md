@@ -179,12 +179,13 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira sessions reload their rows. Formatting, column widths, tab changes and Sprint Capacity sheets still need a reload.
-    - Notifications of changes since the last visit are not implemented.
+    - Next to Refresh Jira data, every sheet type shows "Jira data changed since your last visit" when its Jira data changed after the viewer's previous visit, and "Last refreshed HH:MM" (local time) once it has fully refreshed. The notice lasts while the sheet stays open in this tab. The time is the one from when the sheet opened; it doesn't move after a refresh yet.
     - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
   - How:
     - `workbookState` gets a subscribe-only token (`getRealtimeToken`) and subscribes to the project's channel; it renews before the token expires.
     - An event names a sheet. If that session is loaded, wait for its own saves, refetch it with `getSheet`, and write only cells nobody has touched locally since.
     - Remote writes are not saved again and are not added to undo.
+    - A session's first `getSheet` keeps `lastSeenAt`, `jiraChangedAt` and `lastSyncedAt` as `session.visit`, then calls `markSheetSeen` once the sheet is shown. Later loads keep the first times, because they would return the visit just recorded.
   - Justification:
     - Events carry ids only, so data is always read back through the checked `getSheet` resolver.
     - Revision checks keep a late refetch from overwriting a newer local edit.

@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createWorkbookState } from '@/features/workbook/workbookState'
-import { listSheets, createSheet, getSheet, importCsv, renameSheet, deleteSheet } from '@/api/sheets'
+import { listSheets, createSheet, getSheet, importCsv, markSheetSeen, renameSheet, deleteSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
 import { subscribeSheetEvents } from '@/api/realtime'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SheetSummary } from '../../shared/api'
 
-vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), markSheetSeen: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [] }))
   vi.mocked(saveCells).mockImplementation(async (_id, cells) => ({ results: cells.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) }))
   vi.mocked(refreshSheet).mockResolvedValue({ results: [] })
+  vi.mocked(markSheetSeen).mockResolvedValue({ ok: true })
   vi.mocked(subscribeSheetEvents).mockImplementation(async () => ({ unsubscribe: vi.fn(async () => {}), expiresAt: Date.now() / 1000 + 3600 }))
 })
 afterEach(() => { stores.splice(0).forEach(store => store.dispose()) })
@@ -88,6 +89,20 @@ test('uncertain creation reconciles without retrying the mutation; failed reconc
   await store.reconcile()
   expect(store.getSnapshot()).toMatchObject({ needsReconcile: false, activeId: 's1', sheets: [...sheets, created] })
   expect(createSheet).toHaveBeenCalledTimes(1)
+})
+
+test('the first load keeps the visit times and marks the sheet seen once', async () => {
+  const times = { lastSeenAt: '2026-11-10 09:00:00.000', jiraChangedAt: '2026-11-11 09:00:00.000', lastSyncedAt: '2026-11-11 09:00:00.000' }
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [], ...times }))
+  const store = await open()
+  expect(store.getSession('s1')?.visit).toEqual(times)
+  expect(markSheetSeen).toHaveBeenCalledExactlyOnceWith('s1')
+  // going back to a loaded tab reuses its session: no second mark
+  store.select('s2')
+  await tick()
+  store.select('s1')
+  await tick()
+  expect(vi.mocked(markSheetSeen).mock.calls).toEqual([['s1'], ['s2']])
 })
 
 test('slow worksheet loads never change the latest selected tab', async () => {

@@ -1,5 +1,5 @@
 import type { Cell, SheetSummary, GetSheetResponse } from '../../../../shared/api'
-import { createSheet, getSheet, importCsv, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
+import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet } from '@/api/sheets'
 import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
 import { subscribeSheetEvents } from '@/api/realtime'
@@ -18,6 +18,7 @@ import type { CapacityState } from '@/features/capacity/capacityState'
 import { createCapacityRefreshController } from '@/features/capacity/capacitySync'
 import { createTableState } from '@/features/jira-table/tableState'
 import type { TableState } from '@/features/jira-table/tableState'
+import type { SheetVisit } from './updateNotice'
 
 export type SheetLoad =
   | { state: 'loading' }
@@ -37,6 +38,8 @@ export type WorksheetSession = {
   sync: RefreshController | null
   // From Jira sheets only; their cells/queue/query/sync stay null
   table: TableState | null
+  // the visit times from the first load, for the header's update notice
+  visit: SheetVisit | null
   cleanup: (() => void)[]
 }
 export type RenameFailure = { kind: 'conflict' | 'error'; message: string }
@@ -80,6 +83,24 @@ export function createWorkbookState() {
       if (response.sheet.id !== session.id) throw new Error('The server returned a different worksheet.')
       const sheet = state.sheets.find(item => item.id === session.id) ?? response.sheet
 
+      // keep the first load's times: once marked seen, a retry would get this
+      // visit back as lastSeenAt and the notice would disappear
+      const isFirstVisit = session.visit === null
+      if (isFirstVisit) {
+        session.visit = {
+          lastSeenAt: response.lastSeenAt ?? null,
+          jiraChangedAt: response.jiraChangedAt ?? null,
+          lastSyncedAt: response.lastSyncedAt ?? null,
+        }
+      }
+
+      /** Shows the loaded sheet, then records the visit the first time. */
+      const showLoaded = () => {
+        publish()
+        // a failed mark only means the notice shows again next visit
+        if (isFirstVisit) markSheetSeen(session.id).catch(() => {})
+      }
+
       if (response.sheet.type === 'sprint_capacity') {
         const capacity = createCapacityState(session.id, response)
         session.capacity = capacity
@@ -100,7 +121,7 @@ export function createWorkbookState() {
           sheet,
         }
 
-        publish()
+        showLoaded()
         return
       }
 
@@ -122,7 +143,7 @@ export function createWorkbookState() {
           sheet,
         }
 
-        publish()
+        showLoaded()
         return
       }
 
@@ -142,7 +163,7 @@ export function createWorkbookState() {
         cells: response.cells,
         sheet,
       }
-      publish()
+      showLoaded()
     } catch (error) {
       if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session) return
       session.load = { state: 'error', message: message(error) }
@@ -162,6 +183,7 @@ export function createWorkbookState() {
       sync: null,
       capacity: null,
       table: null,
+      visit: null,
       cleanup: [],
     }
     sessions.set(id, session)
