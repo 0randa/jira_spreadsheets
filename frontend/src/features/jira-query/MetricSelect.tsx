@@ -14,6 +14,7 @@ type Props = {
 
 export const MetricSelect = ({ value, onChange, error }: Props) => {
   const metricId = useId()
+  const selectedOption = METRIC_OPTIONS.find((option) => option.value === value) ?? null
 
   return (
     <div className={styles.filterMetric}>
@@ -27,7 +28,7 @@ export const MetricSelect = ({ value, onChange, error }: Props) => {
         isInvalid={Boolean(error)}
         aria-describedby={error ? `${metricId}-error` : undefined}
         options={METRIC_OPTIONS}
-        value={METRIC_OPTIONS.find((option) => option.value === value) ?? null}
+        value={selectedOption}
         spacing='compact'
         isSearchable={false}
         menuPlacement='auto'
@@ -37,6 +38,10 @@ export const MetricSelect = ({ value, onChange, error }: Props) => {
         <div id={`${metricId}-error`} className={styles.filterMetricError} role='alert'>
           {error}
         </div>
+      )}
+      {/* explain the chosen metric; the error takes its place when there is one */}
+      {!error && selectedOption && (
+        <div className={styles.filterMetricHint}>{selectedOption.description}</div>
       )}
     </div>
   )

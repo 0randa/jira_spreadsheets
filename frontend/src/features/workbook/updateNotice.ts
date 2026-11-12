@@ -22,25 +22,13 @@ const parseServerTime = (value: string) => {
 }
 
 /**
- * Whether the sheet's Jira data changed after the viewer last looked at it.
- * a first visit has nothing to compare against, so it's false
- *
- * @param visit the times from the first load, or null before it loads
- * @returns true when jiraChangedAt is later than lastSeenAt
- */
-export const hasChangedSinceVisit = (visit: SheetVisit | null) => {
-  if (!visit?.lastSeenAt || !visit.jiraChangedAt) return false
-  return parseServerTime(visit.jiraChangedAt).getTime() > parseServerTime(visit.lastSeenAt).getTime()
-}
-
-/**
- * The "Last refreshed" text for the header.
+ * The "Last updated" text for the header.
  *
  * @param lastSyncedAt when every Jira part of the sheet last refreshed, or null
- * @returns e.g. "Last refreshed 10:42" in local time, or '' if it never has
+ * @returns e.g. "Last updated 10:42" in local time, or '' if it never has
  */
-export const lastRefreshedLabel = (lastSyncedAt: string | null | undefined) => {
+export const lastUpdatedLabel = (lastSyncedAt: string | null | undefined) => {
   if (!lastSyncedAt) return ''
   const time = parseServerTime(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  return `Last refreshed ${time}`
+  return `Last updated ${time}`
 }

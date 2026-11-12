@@ -7,7 +7,7 @@ import { PopupTrigger } from '@atlaskit/popup/compositional/popup-trigger'
 import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
 import type { ExportFormat } from '@/features/import-export/exportSheet'
 import { DownloadIcon, RefreshIcon } from './icons'
-import { hasChangedSinceVisit, lastRefreshedLabel } from './updateNotice'
+import { lastUpdatedLabel } from './updateNotice'
 import type { SheetVisit } from './updateNotice'
 import styles from './WorkbookShell.module.css'
 
@@ -63,8 +63,7 @@ export function WorkbookHeader({
   refreshFailed = false,
   visit = null,
 }: Props) {
-  const hasChanged = hasChangedSinceVisit(visit)
-  const lastRefreshed = lastRefreshedLabel(visit?.lastSyncedAt)
+  const lastUpdated = lastUpdatedLabel(visit?.lastSyncedAt)
 
   return (
     <header className={styles.header}>
@@ -97,12 +96,7 @@ export function WorkbookHeader({
                 {refreshMessage}
               </span>
             )}
-            {hasChanged && (
-              <span role="status" className={`${styles.refreshMessage} ${styles.changedNotice}`}>
-                Jira data changed since your last visit
-              </span>
-            )}
-            {lastRefreshed && <span className={styles.refreshMessage}>{lastRefreshed}</span>}
+            {lastUpdated && <span className={styles.refreshMessage}>{lastUpdated}</span>}
           </div>
 
           <Button

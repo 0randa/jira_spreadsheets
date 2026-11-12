@@ -105,6 +105,8 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         const text = await navigator.clipboard.readText().catch(() => '')
         if (text) hot()?.getPlugin('copyPaste').paste(text)
       },
+      // From Jira can't save formatting yet, so the toolbar never formats a range here
+      getSelectedRanges: () => [],
     }), [])
 
     return (

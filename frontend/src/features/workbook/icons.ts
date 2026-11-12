@@ -13,7 +13,12 @@ import TextBoldIcon from '@atlaskit/icon/core/text-bold';
 import TextItalicIcon from '@atlaskit/icon/core/text-italic';
 import FilterIcon from '@atlaskit/icon/core/filter';
 import TextStrikethroughIcon from '@atlaskit/icon/core/text-strikethrough';
-import TextStyleIcon from '@atlaskit/icon/core/text-style';
+import PaintBucketIcon from '@atlaskit/icon/core/paint-bucket';
+import AlignTextLeftIcon from '@atlaskit/icon/core/align-text-left';
+import AlignTextCenterIcon from '@atlaskit/icon/core/align-text-center';
+import AlignTextRightIcon from '@atlaskit/icon/core/align-text-right';
+import BorderIconModule from '@atlaskit/icon/core/border';
+import ShowMoreVerticalIcon from '@atlaskit/icon/core/show-more-vertical';
 
 // These Atlaskit entry points ship as CommonJS. Vite 8 exposes their module
 // object to ESM callers, while the Node test runner unwraps the default export.
@@ -38,4 +43,9 @@ export const BoldIcon = iconComponent(TextBoldIcon)
 export const ItalicsIcon = iconComponent(TextItalicIcon)
 export const FilterIconExp = iconComponent(FilterIcon)
 export const StrikethroughIcon = iconComponent(TextStrikethroughIcon)
-export const TextColourIcon = iconComponent(TextStyleIcon)
+export const FillColourIcon = iconComponent(PaintBucketIcon)
+export const AlignLeftIcon = iconComponent(AlignTextLeftIcon)
+export const AlignCenterIcon = iconComponent(AlignTextCenterIcon)
+export const AlignRightIcon = iconComponent(AlignTextRightIcon)
+export const BorderIcon = iconComponent(BorderIconModule)
+export const MoreIcon = iconComponent(ShowMoreVerticalIcon)

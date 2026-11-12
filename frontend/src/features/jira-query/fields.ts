@@ -59,11 +59,12 @@ export const EXTRA_FIELDS: FilterField[] = [
 
 export const EMPTY_FILTER: FilterState = { fields: DEFAULT_FIELDS, selected: {}, metric: null }
 
-// offered in the Basic filter's metric dropdown
-export const METRIC_OPTIONS: { label: string; value: Metric }[] = [
-  { label: 'Count of work items', value: 'count' },
-  { label: 'Story points', value: 'storyPoints' },
-  { label: 'Time taken', value: 'timeSpent' },
+// offered in the Basic filter's metric dropdown. the description is shown
+// in the Insert Metric tooltip and under the dropdown
+export const METRIC_OPTIONS: { label: string; value: Metric; description: string }[] = [
+  { label: 'Count of work items', value: 'count', description: 'How many work items match.' },
+  { label: 'Story points', value: 'storyPoints', description: 'The total story points of those work items.' },
+  { label: 'Time taken', value: 'timeSpent', description: 'The total time logged on them, in hours.' },
 ]
 
 // how many fields have something ticked
