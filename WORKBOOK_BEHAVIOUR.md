@@ -417,17 +417,23 @@
 
 - Behaviour:
   - Use the shared editable grid with cell-level Jira Query and Metric when implemented.
+  - Right-click, as in Excel/Sheets: Cut, Copy, Delete row(s) and Delete column(s) for the last selected range (e.g. "Delete rows 3–5", "Delete columns B–D"), on Blank Grid and Import CSV sheets.
+    - Later cells move up or left with their formatting; the grid stays 200 × 26. Formula references follow their cells, and references to deleted cells become `#REF!`.
+    - The grid is read-only while a delete runs. A delete can't be undone, and clears the undo history.
+    - A failed delete shows "Couldn't delete the rows. The sheet was reloaded." next to Refresh, and reloads the sheet without retrying.
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Editing and Basic/raw Count queries work; Metric and other spreadsheet features remain unfinished.
+    - Editing, Basic/raw Count queries and deleting rows/columns work; Metric and other spreadsheet features remain unfinished.
   - How:
     - `WorkbookShell` renders the active Handsontable grid from a retained `workbookState` session.
     - `useSheet` connects that session to grid changes and status controls.
     - Query and refresh hooks use the session's retained controllers.
+    - `SpreadsheetGrid`'s context menu calls `workbookState.deleteLines`, which waits for pending saves (`prepareRemote`), calls `deleteRows`/`deleteColumns`, and shows the returned sheet with `cells.remote`, including its formatting.
   - Justification:
     - Sessions outlive the mounted grid, so switching views preserves worksheet state and pending operations.
     - Keeping this state inside the grid component alone would tie its lifetime to whichever worksheet is currently visible.
+    - Saving pending edits first and locking the grid stops an edit from landing on a cell that moved during the delete.
 
 - Backend:
   - Status: ❌ Partly implemented.
@@ -436,7 +442,7 @@
     - [Sheet resolvers](src/resolvers/sheet.ts) expose create/load/save operations; [sheet services](src/services/sheet.ts) implement them.
     - Store manual values and JQL definitions through the shared cell model.
     - `runMetricQuery` in [query.ts](src/services/query.ts) returns project-scoped Count, Story Points and Time Spent results.
-    - `deleteColumns` and `deleteRows` delete a column or row range, move later cells back with their formatting and rewrite formula references (`#REF!` for deleted ones). The frontend doesn't call them yet.
+    - `deleteColumns` and `deleteRows` delete a column or row range, move later cells back with their formatting and rewrite formula references (`#REF!` for deleted ones).
   - Justification:
     - Persisted values and definitions give reload a saved source of truth; UI-only cell state would disappear on reload.
     - Enforcing query scope in the backend prevents bypassing restrictions applied only in the UI.

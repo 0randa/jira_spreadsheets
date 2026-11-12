@@ -167,11 +167,13 @@ export function WorkbookShell() {
 
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
-  const refreshMessage = table
+  const syncMessage = table
     ? tableSnapshot?.message ?? ''
     : session?.capacity
       ? capacitySnapshot?.notice ?? ''
       : sync.refreshMessage ?? ''
+  // a failed row or column delete is shown first, in the same slot
+  const refreshMessage = session?.lineError || syncMessage
 
   const refreshFailed = table
     ? Boolean(tableSnapshot?.message)
@@ -193,6 +195,14 @@ export function WorkbookShell() {
   const onGridChange = useCallback((changes: CellChange[] | null, source: ChangeSource) =>
     gridEvents.current.onChange(changes, source), [])
   const onGridSelection = useCallback((position: CellPosition) => gridEvents.current.onSelection(position), [])
+  const sessionId = session?.id ?? null
+  // the delete reply has the saved formatting at its new places, so this sheet's
+  // local formatting (kept by old position) is dropped once the delete is done
+  const onDeleteLines = useCallback(async (axis: 'row' | 'col', start: number, count: number) => {
+    if (!sessionId) return
+    await workbook.deleteLines(sessionId, axis, start, count)
+    setFormatOverridesBySheet(previous => ({ ...previous, [sessionId]: new Map() }))
+  }, [workbook, sessionId])
   const isChoosing = workspace.isChoosing
   const blocked = Boolean(session && workspace.deletionErrors[session.id])
   const ready = Boolean(data || session?.capacity)
@@ -360,6 +370,8 @@ export function WorkbookShell() {
                 selectedCell={session.selection}
                 onChange={onGridChange}
                 onSelection={onGridSelection}
+                onDeleteLines={onDeleteLines}
+                isLocked={session.deletingLines}
               />
             )}
 

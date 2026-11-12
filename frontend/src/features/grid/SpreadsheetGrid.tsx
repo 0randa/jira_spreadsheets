@@ -9,6 +9,7 @@ import { forwardRef, memo, useImperativeHandle, useEffect, useRef, useMemo } fro
 import type { CellState, CellSnapshot } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
 import { COL_COUNT, ROW_COUNT, cellKey } from './types'
+import { columnLabel } from '@/features/import-export/exportSheet'
 import type {
   CellInput,
   CellFormatting,
@@ -56,6 +57,28 @@ type Props = {
   selectedCell: CellPosition | null
   onSelection: (position: CellPosition) => void
   onChange: (changes: CellChange[] | null, source: ChangeSource) => void
+  // right-click delete; the owner saves it and shows the moved cells
+  onDeleteLines?: (axis: 'row' | 'col', start: number, count: number) => Promise<void>
+  // read-only while a row or column delete runs
+  isLocked?: boolean
+}
+
+/** The selected lines, first to last, from a Handsontable range. Header cells (-1) count as line 0. */
+type SelectedLines = { firstRow: number; lastRow: number; firstCol: number; lastCol: number }
+
+/**
+ * The menu text for deleting some lines, e.g. "Delete row 3", "Delete rows 3–5", "Delete columns B–D".
+ *
+ * @param axis 'row' or 'col'
+ * @param first the first line, 0-based
+ * @param last the last line, 0-based
+ * @returns the label
+ */
+const deleteLabel = (axis: 'row' | 'col', first: number, last: number) => {
+  const name = axis === 'row' ? 'row' : 'column'
+  const label = (index: number) => axis === 'row' ? String(index + 1) : columnLabel(index)
+  if (first === last) return `Delete ${name} ${label(first)}`
+  return `Delete ${name}s ${label(first)}–${label(last)}`
 }
 
 // const hyperformulaInstance = HyperFormula.buildEmpty({
@@ -64,7 +87,7 @@ type Props = {
 // });
 
 export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
-  function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange }, ref) {
+  function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange, onDeleteLines, isLocked = false }, ref) {
     const hotRef = useRef<HotTableRef>(null)
 
     const hyperformulaInstance = useMemo(() => {
@@ -171,6 +194,67 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       hotRef.current?.hotInstance?.render()
     }, [cellFormatting])
 
+    /** The last selected range as rows and columns, or null with nothing selected. */
+    const selectedLines = (): SelectedLines | null => {
+      const range = hotRef.current?.hotInstance?.getSelectedRangeLast()
+      if (!range) return null
+      const { from, to } = range
+      if (from.row === null || to.row === null || from.col === null || to.col === null) return null
+      // clicking a header selects from -1, which is the header itself
+      return {
+        firstRow: Math.max(0, Math.min(from.row, to.row)),
+        lastRow: Math.max(0, from.row, to.row),
+        firstCol: Math.max(0, Math.min(from.col, to.col)),
+        lastCol: Math.max(0, from.col, to.col),
+      }
+    }
+
+    /**
+     * Deletes the selected rows or columns, then clears undo history,
+     * since its steps point at cells that have moved
+     *
+     * @param axis 'row' or 'col'
+     */
+    const deleteSelected = async (axis: 'row' | 'col') => {
+      const lines = selectedLines()
+      if (!lines || !onDeleteLines) return
+      const first = axis === 'row' ? lines.firstRow : lines.firstCol
+      const last = axis === 'row' ? lines.lastRow : lines.lastCol
+      await onDeleteLines(axis, first, last - first + 1)
+      const undoRedo = hotRef.current?.hotInstance?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
+      undoRedo?.clear()
+    }
+
+    // right-click like Excel/Sheets. Custom keys, not Handsontable's remove_row:
+    // that would shrink the fixed 200 x 26 grid. Rebuilt only when the lock changes
+    const contextMenu = useMemo(() => {
+      const canDelete = () => Boolean(onDeleteLines) && !isLocked && selectedLines() !== null
+      return {
+        items: {
+          cut: {},
+          copy: {},
+          separator: { name: '---------' },
+          delete_rows: {
+            name: () => {
+              const lines = selectedLines()
+              return lines ? deleteLabel('row', lines.firstRow, lines.lastRow) : 'Delete row'
+            },
+            disabled: () => !canDelete(),
+            callback: () => void deleteSelected('row'),
+          },
+          delete_columns: {
+            name: () => {
+              const lines = selectedLines()
+              return lines ? deleteLabel('col', lines.firstCol, lines.lastCol) : 'Delete column'
+            },
+            disabled: () => !canDelete(),
+            callback: () => void deleteSelected('col'),
+          },
+        },
+      }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [onDeleteLines, isLocked])
+
     const remember = (values: unknown[][], ranges: CopyRange[]) => {
       if (!cells || !ranges.length) { internalClip = null; return }
       const { row, col } = topLeft(ranges)
@@ -241,6 +325,8 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
           if (pasteInternal(row, col)) return false
         }}
         formulas={{engine: hyperformulaInstance}}
+        readOnly={isLocked}
+        contextMenu={contextMenu}
       />
     )
   },
