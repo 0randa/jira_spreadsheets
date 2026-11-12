@@ -12,7 +12,7 @@ const notes = { id: 'custom:n', name: 'Notes' }
 const extra = { id: 'custom:e', name: 'Extra' }
 // what one typed value on issue 7's row (row 3, under issue 1) saves as
 const typed = (text: string, rows = [issue('1'), issue('7')], columns = [notes, extra]) =>
-  changesToRowInputs([[2, 7, '', text]], 'edit', rows, columns)[0].value
+  changesToRowInputs([[2, 7, '', text]], 'edit', rows, columns)[0]?.value ?? null
 
 test('row 1 names the columns, then one row per issue: Jira fields then custom values', () => {
   expect(columnHeaders([notes])).toEqual(['Key', 'Summary', 'Status', 'Assignee', 'Type', 'Priority', 'Notes'])

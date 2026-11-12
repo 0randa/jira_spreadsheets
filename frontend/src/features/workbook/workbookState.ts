@@ -1,4 +1,4 @@
-import type { Cell, SheetSummary } from '../../../../shared/api'
+import type { Cell, SheetSummary, GetSheetResponse } from '../../../../shared/api'
 import { createSheet, getSheet, importCsv, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
 import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
@@ -7,12 +7,15 @@ import { cellsToSnapshots, createCellState } from '@/features/grid/cellState'
 import type { CellState } from '@/features/grid/cellState'
 import { cellsToGrid } from '@/features/grid/grid'
 import { createSaveQueue, SAVED_STATUS } from '@/features/grid/saveQueue'
-import type { SaveQueue, SaveStatus } from '@/features/grid/saveQueue'
+import type { SaveHandle, SaveStatus } from '@/features/grid/saveQueue'
 import type { CellPosition } from '@/features/grid/types'
 import { createQueryController } from '@/features/jira-query/useCellQuery'
 import type { QueryController } from '@/features/jira-query/useCellQuery'
 import { createRefreshController } from '@/features/grid/useSheetSync'
 import type { RefreshController } from '@/features/grid/useSheetSync'
+import { createCapacityState } from '@/features/capacity/capacityState'
+import type { CapacityState } from '@/features/capacity/capacityState'
+import { createCapacityRefreshController } from '@/features/capacity/capacitySync'
 import { createTableState } from '@/features/jira-table/tableState'
 import type { TableState } from '@/features/jira-table/tableState'
 
@@ -20,12 +23,14 @@ export type SheetLoad =
   | { state: 'loading' }
   | { state: 'error'; message: string }
   | { state: 'ready'; grid: string[][]; cells: Cell[]; sheet: SheetSummary }
+  | { state: 'capacity-ready'; template: GetSheetResponse; sheet: SheetSummary }
   
 export type WorksheetSession = {
   id: string
   load: SheetLoad
   cells: CellState | null
-  queue: SaveQueue | null
+  queue: SaveHandle | null
+  capacity: CapacityState | null
   saveStatus: SaveStatus
   selection: CellPosition | null
   query: QueryController | null
@@ -74,15 +79,55 @@ export function createWorkbookState() {
       if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session || state.deletionErrors[session.id]) return
       if (response.sheet.id !== session.id) throw new Error('The server returned a different worksheet.')
       const sheet = state.sheets.find(item => item.id === session.id) ?? response.sheet
-      if (response.sheet.type === 'from_jira') {
-        const table = createTableState(session.id, response)
-        session.table = table
-        session.cleanup.push(table.subscribe(() => { session.saveStatus = table.getSnapshot().saveStatus; publish() }))
-        session.load = { state: 'ready', grid: [], cells: [], sheet }
+
+      if (response.sheet.type === 'sprint_capacity') {
+        const capacity = createCapacityState(session.id, response)
+        session.capacity = capacity
+        session.queue = capacity.queue
+        session.sync = createCapacityRefreshController(session.id, capacity)
+
+        session.cleanup.push(
+          capacity.queue.onChange(status => {
+            session.saveStatus = status
+            publish()
+          }),
+          session.sync.subscribe(publish),
+        )
+
+        session.load = {
+          state: 'capacity-ready',
+          template: response,
+          sheet,
+        }
+
         publish()
         return
       }
+
+      if (response.sheet.type === 'from_jira') {
+        const table = createTableState(session.id, response)
+        session.table = table
+
+        session.cleanup.push(
+          table.subscribe(() => {
+            session.saveStatus = table.getSnapshot().saveStatus
+            publish()
+          }),
+        )
+
+        session.load = {
+          state: 'ready',
+          grid: [],
+          cells: [],
+          sheet,
+        }
+
+        publish()
+        return
+      }
+
       const { data, jql, results } = cellsToGrid(response.cells)
+
       const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
       const cells = createCellState(data, jql, queue, results)
       session.cells = cells
@@ -106,8 +151,19 @@ export function createWorkbookState() {
   }
   const ensureSession = (id: string) => {
     if (sessions.has(id) || state.deletionErrors[id]) return
-    const session: WorksheetSession = { id, load: { state: 'loading' }, cells: null, queue: null,
-      saveStatus: SAVED_STATUS, selection: null, query: null, sync: null, table: null, cleanup: [] }
+    const session: WorksheetSession = {
+      id,
+      load: { state: 'loading' },
+      cells: null,
+      queue: null,
+      saveStatus: SAVED_STATUS,
+      selection: null,
+      query: null,
+      sync: null,
+      capacity: null,
+      table: null,
+      cleanup: [],
+    }
     sessions.set(id, session)
     void load(session)
   }
@@ -148,6 +204,7 @@ export function createWorkbookState() {
     session.sync?.dispose()
     session.table?.dispose()
     session.cells?.dispose()
+    session.capacity?.dispose()
     sessions.delete(id)
   }
   const remove = (id: string) => {
@@ -163,7 +220,7 @@ export function createWorkbookState() {
   }
   const updateMetadata = (sheet: SheetSummary) => {
     const session = sessions.get(sheet.id)
-    if (session?.load.state === 'ready') session.load = { ...session.load, sheet }
+    if (session?.load.state === 'ready' || session?.load.state === 'capacity-ready' ) session.load = { ...session.load, sheet }
     publish({ sheets: state.sheets.map(item => item.id === sheet.id ? sheet : item) })
   }
   // Reconcile only metadata for this operation: never replace retained cell sessions.
@@ -172,52 +229,6 @@ export function createWorkbookState() {
     return sheets.find(sheet => sheet.id === id)
   }
   const uncertainRenames = new Set<string>()
-  // Live edits: one project subscription. An event only says which sheet changed,
-  // so a loaded session refetches it. One run per sheet; an event mid-run reruns once.
-  const rerun = new Map<string, boolean>()
-  const syncRemote = async (id: string) => {
-    if (rerun.has(id)) { rerun.set(id, true); return }
-    try {
-      do {
-        rerun.set(id, false)
-        const session = sessions.get(id)
-        if (session?.table && !state.deletionErrors[id]) { await session.table.remote(); continue }
-        if (!session?.cells || state.deletionErrors[id]) break
-        const cells = session.cells
-        const seen = await cells.prepareRemote()
-        const response = await getSheet(id)
-        if (!alive || sessions.get(id) !== session) break
-        cells.remote(seen, cellsToSnapshots(response.cells))
-      } while (rerun.get(id))
-    } catch { /* A missed update; the next event, resubscription or reload catches up. */ }
-    finally { rerun.delete(id) }
-  }
-  let subscription: { unsubscribe: () => Promise<void> } | null = null
-  let renewTimer: ReturnType<typeof setTimeout> | undefined
-  const unlisten = () => {
-    clearTimeout(renewTimer)
-    subscription?.unsubscribe().catch(() => {})
-    subscription = null
-  }
-  const listen = async () => {
-    const generationAtStart = generation
-    try {
-      const next = await subscribeSheetEvents(event => void syncRemote(event.sheetId), () => void relisten())
-      // Closed meanwhile, or another resubscribe already won.
-      if (!alive || generationAtStart !== generation || subscription) { next.unsubscribe().catch(() => {}); return }
-      subscription = next
-      // Renew a minute before the token expires.
-      renewTimer = setTimeout(() => void relisten(), Math.max(next.expiresAt * 1000 - Date.now() - 60_000, 10_000))
-    } catch {
-      if (alive && generationAtStart === generation) renewTimer = setTimeout(() => void relisten(), 30_000)
-    }
-  }
-  // Events may have been missed while unsubscribed, so refetch every loaded sheet.
-  const relisten = async () => {
-    unlisten()
-    await listen()
-    for (const id of sessions.keys()) void syncRemote(id)
-  }
   // An { error } result means nothing was made; a throw means we can't tell, so reconcile.
   const create = async (send: () => Promise<{ sheet: SheetSummary } | { error: { message: string } }>) => {
     if (!alive || state.state !== 'ready' || state.creating || state.mutating || state.needsReconcile) return
@@ -238,12 +249,103 @@ export function createWorkbookState() {
       await reconcile()
     }
   }
+
+  // Live edits: one project subscription. An event only says which sheet changed,
+  // so a loaded session refetches it. One run per sheet; an event mid-run reruns once.
+  const rerun = new Map<string, boolean>()
+
+  const syncRemote = async (id: string) => {
+    if (rerun.has(id)) {
+      rerun.set(id, true)
+      return
+    }
+    try {
+      do {
+        rerun.set(id, false)
+
+        const session = sessions.get(id)
+        if (session?.table && !state.deletionErrors[id]) { await session.table.remote(); continue }
+        if (!session?.cells || state.deletionErrors[id]) break
+
+        const cells = session.cells
+        const seen = await cells.prepareRemote()
+        const response = await getSheet(id)
+
+        if (!alive || sessions.get(id) !== session) break
+
+        cells.remote(seen, cellsToSnapshots(response.cells))
+      } while (rerun.get(id))
+    } catch {
+      // A missed update; the next event, resubscription or reload catches up.
+    } finally {
+      rerun.delete(id)
+    }
+  }
+
+  let subscription: { unsubscribe: () => Promise<void> } | null = null
+  let renewTimer: ReturnType<typeof setTimeout> | undefined
+
+  const unlisten = () => {
+    clearTimeout(renewTimer)
+    subscription?.unsubscribe().catch(() => {})
+    subscription = null
+  }
+
+  const listen = async () => {
+    const generationAtStart = generation
+    try {
+      const next = await subscribeSheetEvents(
+        event => void syncRemote(event.sheetId),
+        () => void relisten()
+      )
+
+      // Closed meanwhile, or another resubscribe already won.
+      if (!alive || generationAtStart !== generation || subscription) {
+        next.unsubscribe().catch(() => {})
+        return
+      }
+
+      subscription = next
+
+      // Renew a minute before the token expires.
+      renewTimer = setTimeout(
+        () => void relisten(),
+        Math.max(next.expiresAt * 1000 - Date.now() - 60_000, 10_000)
+      )
+    } catch {
+      if (alive && generationAtStart === generation) {
+        renewTimer = setTimeout(() => void relisten(), 30_000)
+      }
+    }
+  }
+
+  // Events may have been missed while unsubscribed, so refetch every loaded sheet.
+  const relisten = async () => {
+    unlisten()
+    await listen()
+
+    for (const id of sessions.keys()) {
+      void syncRemote(id)
+    }
+  }
   return {
     getSnapshot: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     getSession: (id: string | null) => id ? sessions.get(id) ?? null : null,
     getSessions: () => [...sessions.values()],
-    start() { if (!alive) { alive = true; void list(); void listen() } },
+    createBlank: () => create(() => createSheet({ type: 'blank' })),
+    createSprint: (sprintId: number) =>
+      create(() => createSheet({ type: 'sprint_capacity', config: { sprintId } })),
+    // the backend searches Jira before it makes the sheet, so this can take a moment
+    createFromJira: () => create(() => createSheet({ type: 'from_jira' })),
+
+    start() {
+      if (!alive) {
+        alive = true
+        void list()
+        void listen()
+      }
+    },
     retryList: list,
     retryLoad(id: string) {
       const session = sessions.get(id)
@@ -263,9 +365,6 @@ export function createWorkbookState() {
     openChooser() { if (state.state === 'ready' && !state.creating && !state.mutating) publish({ isChoosing: true, createError: state.needsReconcile ? state.createError : '' }) },
     closeChooser() { if (state.activeId && !state.creating && !state.mutating) publish({ isChoosing: false }) },
     reconcile,
-    createBlank: () => create(() => createSheet({ type: 'blank' })),
-    // the backend searches Jira before it makes the sheet, so this can take a moment
-    createFromJira: () => create(() => createSheet({ type: 'from_jira' })),
     // parse problems are shown straight away and nothing is sent
     async importCsvFile(file: File) {
       const parsed = csvToImport(file.name, await file.text())

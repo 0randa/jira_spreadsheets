@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CellChange, ChangeSource } from 'handsontable'
 import Button from '@atlaskit/button/default/button'
 import { cellKey } from '@/features/grid/types'
@@ -23,6 +23,7 @@ import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
 import { useWorkbook } from './useWorkbook'
 import styles from './WorkbookShell.module.css'
+import { CapacityGrid, type CapacityGridHandle } from '@/features/capacity/capacityGrid'
 import { saveCells } from '@/api/cells'
 
 /** The grey every toolbar border uses, so it shows in both themes. */
@@ -52,6 +53,12 @@ const touchingSides = [
  */
 type FormatChange = { position: CellPosition; next: CellFormatting; input: CellInput }
 
+/** Subscribe stand-in for sheets with no capacity store; it never fires. */
+const noSubscribe = () => () => {}
+
+/** Snapshot stand-in for sheets with no capacity store. */
+const noSnapshot = () => null
+
 /**
  * The whole Spreadsheets tab.
  * owns the worksheet list, the open sheet, the toolbar and its formatting,
@@ -69,6 +76,10 @@ export function WorkbookShell() {
   >({})
 
   const { workbook, session, sessions, ...workspace } = useWorkbook()
+  const capacitySnapshot = useSyncExternalStore(
+    session?.capacity?.subscribe ?? noSubscribe,
+    session?.capacity?.getSnapshot ?? noSnapshot,
+  )
   const sheet = useSheet(session, workbook)
   // From Jira sheets get their own table, toolbar and refresh instead of the cell grid
   const table = session?.table ?? null
@@ -76,11 +87,14 @@ export function WorkbookShell() {
   const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
 
   const gridRef = useRef<SpreadsheetGridHandle>(null)
+  const capacityRef = useRef<CapacityGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
   useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
 
-  const data = sheet.load.state === 'ready' ? sheet.load.grid : null
+  const data = sheet.load.state === 'ready' && 'grid' in sheet.load
+    ? sheet.load.grid
+    : null
 
   /**
    * Every formatted cell's formatting, keyed by cellKey.
@@ -88,7 +102,8 @@ export function WorkbookShell() {
    */
   const cellFormatting = useMemo(() => {
     const formatting = new Map<string, CellFormatting>()
-    if (sheet.load.state === 'ready') {
+
+    if (sheet.load.state === 'ready' && 'cells' in sheet.load) {
       for (const cell of sheet.load.cells) {
         formatting.set(cellKey(cell.rowIdx, cell.colIdx), {
           isBold: cell.isBold,
@@ -122,7 +137,7 @@ export function WorkbookShell() {
     const shown = cellFormatting.get(cellKey(position.rowIdx, position.colIdx))
     if (shown) return shown
 
-    const savedCells = sheet.load.state === 'ready' ? sheet.load.cells : []
+    const savedCells = sheet.load.state === 'ready' && 'cells' in sheet.load ? sheet.load.cells : []
     const cell = savedCells.find(cell => cell.rowIdx === position.rowIdx && cell.colIdx === position.colIdx)
     return {
       isBold: cell?.isBold ?? false,
@@ -179,10 +194,16 @@ export function WorkbookShell() {
     // From Jira can't save formatting yet; its format controls are greyed out
     if (!session || table) return
 
+    // capacity sheets keep their formatting in the capacity grid
+    if (session.capacity) {
+      capacityRef.current?.toggleFormat(position, property, font, fontSize, fontColor)
+      return
+    }
+
     if (sheet.load.state === 'ready') {
       const current = currentFormatting(position)
 
-      let next: CellFormatting;
+      let next: CellFormatting
       if (property === 'fontFamily') {
         next = { ...current, [property]: font }
       } else if (property === 'fontSize') {
@@ -194,6 +215,7 @@ export function WorkbookShell() {
       }
 
       let input: CellInput
+
       switch (property) {
         case 'fontFamily':
           input = { rowIdx: position.rowIdx, colIdx: position.colIdx, fontFamily: next.fontFamily ?? null }
@@ -222,7 +244,8 @@ export function WorkbookShell() {
    * @param fillColor a #RRGGBB colour, or null to clear the fill
    */
   const setFillColor =(position: CellPosition, fillColor: string | null) => {
-    if (!session || table) return
+    // From Jira and capacity sheets have no cell formatting to save
+    if (!session || table || session.capacity) return
 
     if (sheet.load.state === 'ready') {
       const next = { ...currentFormatting(position), fillColor: fillColor }
@@ -238,7 +261,8 @@ export function WorkbookShell() {
    * @param hAlign left, center or right
    */
   const setAlign =(position: CellPosition, hAlign: HAlign) => {
-    if (!session || table) return
+    // From Jira and capacity sheets have no cell formatting to save
+    if (!session || table || session.capacity) return
 
     if (sheet.load.state === 'ready') {
       const next = { ...currentFormatting(position), hAlign: hAlign }
@@ -256,7 +280,8 @@ export function WorkbookShell() {
    * @param lines the sides to draw and their style, or null for No Border
    */
   const setBorder =(position: CellPosition, lines: BorderLines | null) => {
-    if (!session || table) return
+    // From Jira and capacity sheets have no cell formatting to save
+    if (!session || table || session.capacity) return
 
     if (sheet.load.state === 'ready') {
       const current = currentFormatting(position)
@@ -307,6 +332,17 @@ export function WorkbookShell() {
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
 
+  /** The refresh notice for the open sheet's kind. */
+  const refreshMessage = table
+    ? tableSnapshot?.message ?? ''
+    : session?.capacity
+      ? capacitySnapshot?.notice ?? ''
+      : sync.refreshMessage ?? ''
+
+  const refreshFailed = table
+    ? Boolean(tableSnapshot?.message)
+    : /fail|couldn.t|error/i.test(refreshMessage)
+
   /**
    * The latest grid handlers.
    * the grid is memoised, so it gets stable callbacks that call these
@@ -333,7 +369,8 @@ export function WorkbookShell() {
 
   const isChoosing = workspace.isChoosing
   const blocked = Boolean(session && workspace.deletionErrors[session.id])
-  const toolbarDisabled = isChoosing || !data || workspace.creating || workspace.mutating || blocked
+  const ready = Boolean(data || session?.capacity)
+  const toolbarDisabled = isChoosing || !ready || workspace.creating || workspace.mutating || blocked
   const dialogSheet = workspace.sheets.find(item => item.id === deleteId)
   const activeSheet = workspace.sheets.find(item => item.id === workspace.activeId) ?? null
 
@@ -357,8 +394,16 @@ export function WorkbookShell() {
   const navigate = (action: () => void) => {
     if (workspace.creating || workspace.mutating) return
     gridRef.current?.commitEdit()
+    capacityRef.current?.commitEdit()
     action()
   }
+
+  /**
+   * The grid the toolbar acts on.
+   *
+   * @returns the capacity grid on capacity sheets, otherwise the cell grid
+   */
+  const activeGrid = () => (session?.capacity ? capacityRef.current : gridRef.current)
 
   /**
    * Downloads the open sheet as CSV or PDF.
@@ -387,32 +432,33 @@ export function WorkbookShell() {
   }
 
   /**
-   * The saved font of a cell, for the toolbar's font menu.
+   * A saved cell, for the toolbar's lookups.
+   *
+   * @param position the selected cell, or null
+   * @returns the saved cell, or undefined if there isn't one
+   */
+  const findCell = (position: CellPosition | null) =>
+    position && sheet.load.state === 'ready' && 'cells' in sheet.load
+      ? sheet.load.cells.find(c => c.rowIdx === position.rowIdx && c.colIdx === position.colIdx)
+      : undefined
+
+  /**
+   * The font of a cell, for the toolbar's font menu.
    *
    * @param position the selected cell, or null
    * @returns its font, or undefined if it has none
    */
-  const findSelectedFont = (position: CellPosition | null) => {
-    if (sheet.load.state === 'ready') {
-      const cells = sheet.load.cells;
-      const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
-      return cell?.fontFamily;
-    }
-  }
+  const findSelectedFont = (position: CellPosition | null) =>
+    session?.capacity ? capacityRef.current?.getFormat(position)?.fontFamily : findCell(position)?.fontFamily
 
   /**
-   * The saved font size of a cell, for the toolbar's size picker.
+   * The font size of a cell, for the toolbar's size picker.
    *
    * @param position the selected cell, or null
    * @returns its size, or undefined if it has none
    */
-  const findSelectedSize = (position: CellPosition | null) => {
-    if (sheet.load.state === 'ready') {
-      const cells = sheet.load.cells;
-      const cell = cells.find(cell => cell.rowIdx == position?.rowIdx && cell.colIdx == position?.colIdx);
-      return cell?.fontSize;
-    }
-  }
+  const findSelectedSize = (position: CellPosition | null) =>
+    session?.capacity ? capacityRef.current?.getFormat(position)?.fontSize : findCell(position)?.fontSize
 
   /**
    * The shown alignment of a cell, for the toolbar's align button.
@@ -428,22 +474,38 @@ export function WorkbookShell() {
 
   return (
     <>
-      <WorkbookHeader hasWorksheet={workspace.sheets.length > 0}
+      <WorkbookHeader
+        hasWorksheet={workspace.sheets.length > 0}
         isRefreshing={table ? tableSnapshot?.busy === 'refresh' : sync.isRefreshing}
-        onRefresh={table ? () => { gridRef.current?.commitEdit(); void table.refresh() } : sync.refresh}
+        onRefresh={table
+          ? () => {
+              gridRef.current?.commitEdit()
+              void table.refresh()
+            }
+          : () => {
+              capacityRef.current?.commitEdit()
+              return sync.refresh()
+            }
+        }
         onExport={format => void exportSheet(format)}
         isDisabled={toolbarDisabled}
+        refreshMessage={refreshMessage}
+        refreshFailed={refreshFailed}
         status={<>
           {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
           {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">
             Couldn't load worksheets: {workspace.error}
             <Button appearance="subtle" onClick={workbook.retryList}>Retry</Button>
           </div>}
-          <SheetStatus load={sheet.load} saveStatus={sheet.saveStatus} hasDraft={hasDraft}
-            retryLoad={sheet.retryLoad} retrySave={blocked ? () => {} : sheet.retrySave}
-            refreshMessage={table ? tableSnapshot?.message ?? '' : sync.refreshMessage}
+          <SheetStatus
+            load={sheet.load}
+            saveStatus={sheet.saveStatus}
+            hasDraft={hasDraft}
+            retryLoad={sheet.retryLoad}
+            retrySave={blocked ? () => {} : sheet.retrySave}
             filterLoading={table ? tableSnapshot?.busy === 'filter' : query.filterResult?.state === 'loading'}
-            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null} />
+            filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null}
+          />
           {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.sync?.getSnapshot().refreshMessage || item.table?.getSnapshot().message)).map(item => {
             const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
             return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
@@ -480,42 +542,89 @@ export function WorkbookShell() {
             onSetFillColor={setFillColor}
             onSetAlign={setAlign}
             onSetBorder={setBorder}
-            onCopy={() => gridRef.current?.copy()}
-            onPaste={() => void gridRef.current?.paste()}
-            onUndo={() => gridRef.current?.undo()}
-            onRedo={() => gridRef.current?.redo()}
+            onCopy={() => activeGrid()?.copy()}
+            onPaste={() => void activeGrid()?.paste()}
+            onUndo={() => activeGrid()?.undo()}
+            onRedo={() => activeGrid()?.redo()}
             selectedFont={findSelectedFont}
             selectedSize={findSelectedSize}
             selectedAlign={findSelectedAlign}
             canFormat={!table}
+            isCapacity={Boolean(session?.capacity)}
             queryControl={
               table && tableSnapshot
                 ? <SheetFilterControl key={session?.id} table={table} snapshot={tableSnapshot} />
-                : <CellQueryDialog
-                    key={session?.id ?? 'empty'}
-                    value={query.filter}
-                    onChange={query.handleFilterChange}
-                    jql={query.jql}
-                    onJqlChange={query.handleJqlChange}
-                    onRunJql={query.handleRunJql}
-                    isApplying={query.filterResult?.state === 'loading'}
-                    onApply={query.handleApplyFilter}
-                  />
+                : session?.capacity
+                  ? null
+                  : (
+                    <CellQueryDialog
+                      key={session?.id ?? 'empty'}
+                      value={query.filter}
+                      onChange={query.handleFilterChange}
+                      jql={query.jql}
+                      onJqlChange={query.handleJqlChange}
+                      onRunJql={query.handleRunJql}
+                      isApplying={query.filterResult?.state === 'loading'}
+                      onApply={query.handleApplyFilter}
+                    />
+                  )
             }
           />
         </div>
         <div id="worksheet-content" className={styles.content}>
-          <div className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`} aria-hidden={isChoosing}
-            ref={element => { if (element) element.inert = isChoosing || blocked || workspace.mutating }}>
-            {session && table && tableSnapshot && sheet.load.state === 'ready' && <JiraTableGrid key={session.id}
-              ref={gridRef} table={table} snapshot={tableSnapshot} />}
-            {data && session && !table && sheet.load.state === 'ready' && <SpreadsheetGrid key={session.id} ref={gridRef} data={data} cellFormatting={cellFormatting} cells={sheet.cells}
-              selectedCell={session.selection} onChange={onGridChange} onSelection={onGridSelection} />}
+          <div
+            className={`${styles.grid} ${isChoosing ? styles.coveredGrid : ''}`}
+            aria-hidden={isChoosing}
+            ref={element => {
+              if (element) element.inert = isChoosing || blocked || workspace.mutating
+            }}
+          >
+            {session && table && tableSnapshot && sheet.load.state === 'ready' && (
+              <JiraTableGrid
+                key={session.id}
+                ref={gridRef}
+                table={table}
+                snapshot={tableSnapshot}
+              />
+            )}
+
+            {data && session && !table && sheet.load.state === 'ready' && (
+              <SpreadsheetGrid
+                key={session.id}
+                ref={gridRef}
+                data={data}
+                cellFormatting={cellFormatting}
+                cells={sheet.cells}
+                selectedCell={session.selection}
+                onChange={onGridChange}
+                onSelection={onGridSelection}
+              />
+            )}
+
+            {session?.capacity && (
+              <CapacityGrid
+                key={session.id}
+                ref={capacityRef}
+                capacity={session.capacity}
+                onSelection={position => {
+                  selectedCellRef.current = position
+                  workbook.selectCell(session.id, position)
+                }}
+              />
+            )}
           </div>
-          {workspace.state === 'ready' && isChoosing && <WorksheetChooser
-            onBack={activeSheet ? openSheet : undefined} onCreateBlank={workbook.createBlank}
-            onCreateFromJira={workbook.createFromJira} onImportCsv={file => void workbook.importCsvFile(file)}
-            isPending={workspace.creating || workspace.mutating} creationBlocked={workspace.needsReconcile} />}
+
+          {workspace.state === 'ready' && isChoosing && (
+            <WorksheetChooser
+              onBack={activeSheet ? openSheet : undefined}
+              onCreateBlank={workbook.createBlank}
+              onCreateSprint={workbook.createSprint}
+              onCreateFromJira={workbook.createFromJira}
+              onImportCsv={file => void workbook.importCsvFile(file)}
+              isPending={workspace.creating || workspace.mutating}
+              creationBlocked={workspace.needsReconcile}
+            />
+          )}
         </div>
         {workspace.sheets.length > 0 && <WorksheetTabs sheet={activeSheet} worksheets={workspace.sheets}
           isChoosing={isChoosing} isDisabled={workspace.creating || workspace.mutating} onOpenSheet={openSheet}
@@ -526,6 +635,7 @@ export function WorkbookShell() {
           isPending={workspace.mutating} error={deleteError || workspace.deletionErrors[dialogSheet.id]}
           onClose={() => setDeleteId(null)} onDelete={async id => {
             gridRef.current?.commitEdit()
+            capacityRef.current?.commitEdit()
             const deleted = await workbook.delete(id)
             if (!deleted) setDeleteError(workbook.getSnapshot().deletionErrors[id] || 'Save changes successfully before deleting. Cancel and use the worksheet’s save retry or correction controls.')
             return deleted

@@ -66,7 +66,7 @@ export const saveRowInputs = async (req: Request) => {
 
 /**
  * Adds a custom column.
- * frontend calls: invoke("addCustomColumn", { sheetId, name, position? })
+ * frontend calls: invoke("addCustomColumn", { sheetId, name, index? })
  *
  * @param req the request forge passes in
  * @returns { customColumns } every column after the add
@@ -74,13 +74,15 @@ export const saveRowInputs = async (req: Request) => {
  */
 export const addCustomColumn = async (req: Request) => {
   const { projectId, sheetId, payload } = await contextFor(req);
+
   const response = await addProjectCustomColumn(
     projectId,
     sheetId,
     payload.name,
     repo,
-    payload.position,
+    payload.index,
   );
+
   await notifySheet(projectId, sheetId, "cell_changed");
   return response;
 };

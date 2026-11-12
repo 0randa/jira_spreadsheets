@@ -22,6 +22,7 @@ import type {
   SheetType,
   SprintCapacityConfig,
   FromJiraConfig,
+  RowInputFormat
 } from "../../shared/api";
 import type { JiraRow, CapacityReadRepo } from "./capacity";
 import { shiftFormulaRefs } from "./formulaRefs";
@@ -746,15 +747,18 @@ export const loadSheet = async (
     ]);
 
     const capacityRows = rows.map(row => {
-      const editableInputs = inputs.filter(input => {
+      const mine = inputs.filter(input => {
         return input.rowKey === row.rowKey && allowedColumns.has(input.columnKey);
       });
+      const formats: Record<string, RowInputFormat> = {};
+      for (const input of mine) {
+        if (input.format) formats[input.columnKey] = input.format;
+      }
 
       return {
         ...row,
-        inputs: Object.fromEntries(
-          editableInputs.map(input => [input.columnKey, input.value]),
-        ),
+        inputs: Object.fromEntries(mine.map(input => [input.columnKey, input.value ?? null])),
+        formats,
       };
     });
 
