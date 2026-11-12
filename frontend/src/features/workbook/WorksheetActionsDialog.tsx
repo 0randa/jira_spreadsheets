@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import Button from '@atlaskit/button/default/button'
 import IconButton from '@atlaskit/button/icon/button'
 import { CrossIcon } from './icons'
@@ -7,29 +7,35 @@ import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@a
 import styles from './WorksheetDialogs.module.css'
 
 type Props = {
-  sheet: { id: string; name: string }
+  sheet?: { id: string; name: string }   // omit for non-sheet deletes (columns)
+  title?: string                          // default: Delete {sheet.name}?
+  message?: ReactNode                     // default: the worksheet wording
+  detail?: ReactNode
   onClose: () => void
   onDelete: (id: string) => Promise<boolean>
   isPending?: boolean
   error?: string
-  returnFocusRef: RefObject<HTMLButtonElement>
+  returnFocusRef?: RefObject<HTMLButtonElement>
 }
 
-export function WorksheetActionsDialog({ sheet, onClose, onDelete, returnFocusRef, isPending = false, error }: Props) {
+export function WorksheetActionsDialog({
+  sheet, title, message, detail, onClose, onDelete, returnFocusRef, isPending = false, error,
+}: Props) {
   const close = () => { if (!isPending) onClose() }
   const cancelRef = useRef<HTMLButtonElement>(null)
   const confirm = async () => {
-    if (await onDelete(sheet.id)) onClose()
+    if (await onDelete(sheet?.id ?? '')) onClose()
   }
   return (
     <ModalDialog width="small" onClose={close} autoFocus={cancelRef}
-      shouldReturnFocus={returnFocusRef} shouldCloseOnOverlayClick={false} testId="worksheet-delete">
+      shouldReturnFocus={returnFocusRef ?? true} shouldCloseOnOverlayClick={false} testId="worksheet-delete">
       <ModalHeader>
-        <ModalTitle appearance="danger">Delete {sheet.name}?</ModalTitle>
+        <ModalTitle appearance="danger">{title ?? `Delete ${sheet?.name ?? ''}?`}</ModalTitle>
         <IconButton appearance="subtle" icon={CrossIcon} label="Close delete confirmation" onClick={close} isDisabled={isPending} />
       </ModalHeader>
-      <ModalBody><p className={styles.message}>Are you sure you want to delete this sheet?</p>
-        <p>This permanently deletes the sheet and its data and cannot be undone.</p>
+      <ModalBody>
+        <p className={styles.message}>{message ?? 'Are you sure you want to delete this sheet?'}</p>
+        <p>{detail ?? 'This permanently deletes the sheet and its data and cannot be undone.'}</p>
         {error && <p role="alert">{error}</p>}
       </ModalBody>
       <ModalFooter>

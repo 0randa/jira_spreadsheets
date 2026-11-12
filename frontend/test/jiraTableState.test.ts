@@ -103,8 +103,8 @@ test('insert adds one named column per selected column at its position, then rel
   const table = createTableState('s1', { ...response([issue('1')]), config: { jql: '', customColumns: named('Notes') } })
   await table.insertColumns(2, 0)
   expect(vi.mocked(addCustomColumn).mock.calls.map(([payload]) => payload)).toEqual([
-    { sheetId: 's1', name: 'Column1', position: 0 },
-    { sheetId: 's1', name: 'Column2', position: 1 },
+    { sheetId: 's1', name: 'Column1', index: 0 },
+    { sheetId: 's1', name: 'Column2', index: 1 },
   ])
   expect(getSheet).toHaveBeenCalledOnce()
 })

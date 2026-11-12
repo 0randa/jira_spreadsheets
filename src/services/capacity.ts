@@ -7,10 +7,13 @@ import type {
   RowInput,
   SaveRowInputsResponse,
   SprintCapacityConfig,
+  RowInputFormat,
+  RowInputValue
 } from "../../shared/api";
 import {
   addSheet,
   parseSheetConfig,
+  parseCellFormat,
   type SheetRepo,
   type SheetRow,
 } from "./sheet";
@@ -23,6 +26,9 @@ import { isObject } from "../utils/helper";
 import { isCustomColumnKey, parseColumnName } from "./capacityConfig";
 
 export type JiraRow = CapacityRow | Omit<FromJiraRow, "inputs">;
+
+const ACQUIRE_ATTEMPTS = 6;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export type CapacityReadRepo<R extends JiraRow = CapacityRow> = {
   listJiraRows: (sheetId: string) => Promise<R[]>;
@@ -99,7 +105,13 @@ export const mutateTemplate = async <T, R extends JiraRow>(
     token: crypto.randomUUID(),
   };
   if (!(await repo.acquireCapacityLease(lease))) {
-    throw new Error("Sheet is busy. Please retry.");
+    for (let attempt = 0; ; attempt++) {
+      if (await repo.acquireCapacityLease(lease)) break;
+      if (attempt >= ACQUIRE_ATTEMPTS - 1) {
+        throw new Error("Sheet is busy. Please retry.");
+      }
+      await sleep(150 * 2 ** attempt); // 150, 300, 600, 1200, 2400 ms
+    }
   }
   try {
     // Reload after claiming the lease: an earlier writer may have changed the columns.
@@ -203,25 +215,21 @@ export const rebuildJiraRows = async (
   repo: CapacityRepo,
   searchIssues: (jql: string) => Promise<CapacityIssue[]>,
 ): Promise<RebuildResult> => {
-  return mutateTemplate(
-    projectId,
-    sheetId,
-    repo,
-    async (_sheet, config, lease) => {
-      if (!("sprintId" in config)) {
-        throw new Error("This operation requires a Sprint Capacity sheet.");
-      }
-      // every Jira page succeeds before the first write
-      const rows = await fetchSprintCapacityRows(
-        projectId,
-        config.sprintId,
-        searchIssues,
-      );
-      return writeJiraRows(sheetId, rows, lease, repo, sameCapacity);
-    },
+  const sheet = await repo.findSheet(sheetId);
+  if (!sheet || sheet.projectId !== projectId) {
+    throw new Error("Sheet not found.");
+  }
+  const config = sheet.config;
+  if (sheet.type !== "sprint_capacity" || !config || !("sprintId" in config)) {
+    throw new Error("This operation requires a Sprint Capacity sheet.");
+  }
+  // Jira can take seconds, so fetch first: saves must not wait on it.
+  // Every Jira page succeeds before the first write.
+  const rows = await fetchSprintCapacityRows(projectId, config.sprintId, searchIssues);
+  return mutateTemplate(projectId, sheetId, repo, (_sheet, _config, lease) =>
+    writeJiraRows(sheetId, rows, lease, repo, sameCapacity),
   );
 };
-
 /**
  * Creates a Sprint Capacity sheet with its rows already filled.
  * Jira goes first, so a bad sprint or a consent prompt creates nothing,
@@ -255,6 +263,33 @@ export const addCapacitySheet = async (
     writeJiraRows(sheetId, rows, lease, repo, sameCapacity),
   );
   return created;
+};
+
+const parseRowFormat = (input: unknown): RowInputFormat => {
+  if (!isObject(input)) throw new Error("Format must be an object.");
+  const parsed = parseCellFormat(input);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const { isBold, isItalic, isStrikethrough, fontFamily, fontSize } = parsed.format;
+  const format: RowInputFormat = {};
+  if (isBold !== undefined) format.isBold = isBold;
+  if (isItalic !== undefined) format.isItalic = isItalic;
+  if (isStrikethrough !== undefined) format.isStrikethrough = isStrikethrough;
+  if (fontFamily !== undefined) format.fontFamily = fontFamily;
+  if (fontSize !== undefined) format.fontSize = fontSize;
+  return format;
+};
+
+// two inputs for the same cell in one save: later parts win, earlier ones stay
+const mergeRowInput = (older: RowInput | undefined, newer: RowInput): RowInput => {
+  const value = newer.value !== undefined ? newer.value : older?.value;
+  const format =
+    older?.format || newer.format ? { ...older?.format, ...newer.format } : undefined;
+  return {
+    rowKey: newer.rowKey,
+    columnKey: newer.columnKey,
+    ...(value === undefined ? {} : { value }),
+    ...(format ? { format } : {}),
+  };
 };
 
 /**
@@ -304,34 +339,43 @@ export const saveProjectRowInputs = async <R extends JiraRow>(
         ) {
           throw new Error("Unknown row or editable column.");
         }
-        const { rowKey, columnKey, value } = item;
-        if (
-          value !== null &&
-          typeof value !== "number" &&
-          typeof value !== "string"
-        ) {
-          throw new Error("Input must be text, a number, or null.");
+        const { rowKey, columnKey } = item;
+        const format = item.format === undefined ? undefined : parseRowFormat(item.format);
+
+        let value: RowInputValue | undefined;
+        if (item.value !== undefined) {
+          const sent = item.value;
+          if (sent !== null && typeof sent !== "number" && typeof sent !== "string") {
+            throw new Error("Input must be text, a number, or null.");
+          }
+          if (
+            (typeof sent === "number" && !Number.isFinite(sent)) ||
+            (typeof sent === "string" && sent.length > 32767)
+          ) {
+            throw new Error("Invalid input value.");
+          }
+          if (
+            "sprintId" in config && columnKey === "available_hours" &&
+            sent !== null && (typeof sent !== "number" || sent < 0)
+          ) {
+            throw new Error("Available Hours must be a non-negative number or null.");
+          }
+          value = sent;
         }
-        if (
-          (typeof value === "number" && !Number.isFinite(value)) ||
-          (typeof value === "string" && value.length > 32767)
-        ) {
-          throw new Error("Invalid input value.");
+        if (value === undefined && format === undefined) {
+          throw new Error("Each input needs a value or a format.");
         }
-        if (
-          "sprintId" in config && columnKey === "available_hours" &&
-          value !== null &&
-          (typeof value !== "number" || value < 0)
-        ) {
-          throw new Error(
-            "Available Hours must be a non-negative number or null.",
-          );
-        }
-        changes.set(`${rowKey}\u0000${columnKey}`, {
-          rowKey,
-          columnKey,
-          value,
-        });
+
+        const key = `${rowKey}\u0000${columnKey}`;
+        changes.set(
+          key,
+          mergeRowInput(changes.get(key), {
+            rowKey,
+            columnKey,
+            ...(value === undefined ? {} : { value }),
+            ...(format ? { format } : {}),
+          }),
+        );
       }
       await repo.writeRowInputs(lease, [...changes.values()], accountId);
       return { saved: changes.size };
@@ -347,7 +391,7 @@ export const saveProjectRowInputs = async <R extends JiraRow>(
  * @param sheetId the capacity sheet
  * @param name the column name from the payload
  * @param repo where the sheet lives
- * @param position where it goes, 0 = before the first custom column
+ * @param index where it goes, 0 = before the first custom column
  * @returns every custom column after the add
  * @throws if the name or position is invalid, there are already 100
  * columns, or the sheet is busy
@@ -357,27 +401,30 @@ export const addProjectCustomColumn = async <R extends JiraRow>(
   sheetId: string,
   name: unknown,
   repo: CapacityRepo<R>,
-  position?: unknown,
+  index?: unknown,
 ): Promise<CustomColumnsResponse> => {
   return mutateTemplate(
     projectId,
     sheetId,
     repo,
     async (_sheet, config, lease) => {
-      const customColumns = [...(config.customColumns ?? [])];
-      const at = position ?? customColumns.length;
+      const customColumns = [...(config.customColumns ?? [])]
+      const position = index === undefined ? customColumns.length : index
+
       if (
-        typeof at !== "number" ||
-        !Number.isInteger(at) ||
-        at < 0 ||
-        at > customColumns.length
+        typeof position !== "number" ||
+        !Number.isInteger(position) ||
+        position < 0 ||
+        position > customColumns.length
       ) {
-        throw new Error("Invalid custom column position.");
+        throw new Error("Invalid custom column position.")
       }
-      customColumns.splice(at, 0, {
+
+      customColumns.splice(position, 0, {
         id: `custom:${crypto.randomUUID()}`,
         name: parseColumnName(name),
-      });
+      })
+
       if (customColumns.length > 100) {
         throw new Error("At most 100 custom columns are supported.");
       }

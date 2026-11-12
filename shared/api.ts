@@ -135,10 +135,21 @@ export type CustomColumn = {
 
 export type RowInputValue = string | number | null;
 
+export type RowInputFormat = {
+  isBold?: boolean
+  isItalic?: boolean
+  isStrikethrough?: boolean
+  fontFamily?: string | null
+  fontSize?: number | null
+  fontColor?: string | null
+}
+
 export type RowInput = {
   rowKey: string;
   columnKey: string;
-  value: RowInputValue;
+  // left out means "keep the saved value" (a formatting-only save), null clears it
+  value?: RowInputValue;
+  format?: RowInputFormat;
 };
 
 export type SprintCapacityRow = {
@@ -149,6 +160,7 @@ export type SprintCapacityRow = {
     hasMissingEstimates: boolean;
   };
   inputs: Record<string, RowInputValue>;
+  formats?: Record<string, RowInputFormat>;
 };
 
 export type SaveRowInputsRequest = {
@@ -165,7 +177,7 @@ export type SaveRowInputsResponse = {
 export type AddCustomColumnRequest = {
   sheetId: string;
   name: string;
-  position?: number;
+  index?: number; // position among the custom columns, left out means the end
 };
 
 export type RenameCustomColumnRequest = {
@@ -240,6 +252,10 @@ export type ImportCellInput = { rowIdx: number; colIdx: number } & CellFormat & 
   | { kind: "empty"; value: null; valueType?: never }
   | { kind?: undefined; value?: undefined; valueType?: never }
 );
+
+// One bounded invoke keeps the import contract simple. Callers reject larger
+// files rather than silently truncating or creating partial sheets.
+export const MAX_IMPORT_BYTES = 400 * 1024;
 
 export type ImportCsvRequest = {
   fileName: string;

@@ -122,7 +122,7 @@ export function createTableState(sheetId: string, response: GetSheetResponse) {
       const rows = new Map(state.rows.map(row => [row.rowKey, row]))
       for (const input of inputs) {
         const row = rows.get(input.rowKey)
-        if (row) row.inputs = { ...row.inputs, [input.columnKey]: input.value }
+        if (row) row.inputs = { ...row.inputs, [input.columnKey]: input.value ?? null }
         pending.set(inputKey(input), input)
       }
       flush()
@@ -143,7 +143,11 @@ export function createTableState(sheetId: string, response: GetSheetResponse) {
       try {
         let columns = state.customColumns
         for (let i = 0; i < count; i++) {
-          columns = (await addCustomColumn({ sheetId, name: nextColumnName(columns), position: position + i })).customColumns
+          columns = (await addCustomColumn({
+            sheetId,
+            name: nextColumnName(columns),
+            index: position + i,
+          })).customColumns
         }
       } finally {
         await reload()

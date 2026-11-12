@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createWorkbookState } from '@/features/workbook/workbookState'
-import { listSheets, createSheet, getSheet, renameSheet, deleteSheet } from '@/api/sheets'
+import { listSheets, createSheet, getSheet, importCsv, renameSheet, deleteSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
 import { subscribeSheetEvents } from '@/api/realtime'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SheetSummary } from '../../shared/api'
 
-vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
@@ -406,4 +406,23 @@ test('From Jira: creating opens a table session, and live events reload its rows
   events()[0]({ type: 'jira_changed', sheetId: 'j1' })
   await tick()
   expect(session?.table?.getSnapshot().rows.map(row => row.rowKey)).toEqual(['issue:1', 'issue:2'])
+})
+
+test('a CSV import opens the new sheet', async () => {
+  const imported: SheetSummary = { id: 's3', name: 'Sheet 3', type: 'import_csv', order: 2 }
+  vi.mocked(importCsv).mockResolvedValue({ sheet: imported, importedCells: 1 })
+  const store = await open()
+  store.openChooser()
+  await store.importCsvFile(new File(['a'], 'data.csv'))
+  await tick()
+  expect(importCsv).toHaveBeenCalledExactlyOnceWith({ fileName: 'data.csv', cells: [{ rowIdx: 0, colIdx: 0, kind: 'manual', value: 'a' }] })
+  expect(store.getSnapshot()).toMatchObject({ activeId: 's3', isChoosing: false, createError: '' })
+})
+
+test('a failed CSV import shows the backend message', async () => {
+  vi.mocked(importCsv).mockResolvedValue({ error: { code: 'IMPORT_FAILED', message: 'Import failed.' } })
+  const store = await open()
+  store.openChooser()
+  await store.importCsvFile(new File(['a'], 'data.csv'))
+  expect(store.getSnapshot()).toMatchObject({ activeId: 's1', isChoosing: true, createError: 'Import failed.', needsReconcile: false })
 })

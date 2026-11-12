@@ -1,0 +1,141 @@
+import type { CustomColumn, GetSheetResponse, RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
+import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs } from '@/api/capacity'
+import { createRowInputQueue } from './capacityQueue'
+
+export type CapacitySnapshot = {
+  rows: SprintCapacityRow[]
+  customColumns: CustomColumn[]
+  version: number // bumped only when the table must be rebuilt, never on local edits
+  notice: string
+}
+
+// non-default parts only, same shape and key order the server returns
+const pruneFormat = (format: RowInputFormat): RowInputFormat => {
+  const next: RowInputFormat = {}
+  if (format.isBold) next.isBold = true
+  if (format.isItalic) next.isItalic = true
+  if (format.isStrikethrough) next.isStrikethrough = true
+  if (format.fontFamily) next.fontFamily = format.fontFamily
+  if (format.fontSize) next.fontSize = format.fontSize
+  return next
+}
+
+const formatEntries = (row: SprintCapacityRow) =>
+  Object.entries(row.formats ?? {})
+    .map(([key, format]) => [key, pruneFormat(format)] as const)
+    .filter(([, format]) => Object.keys(format).length > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+
+const fingerprint = (rows: SprintCapacityRow[], columns: CustomColumn[]) => JSON.stringify([
+  rows.map(row => [
+    row.rowKey,
+    row.jiraValues,
+    Object.entries(row.inputs).filter(([, value]) => value !== null).sort(([a], [b]) => a.localeCompare(b)),
+    formatEntries(row),
+  ]),
+  columns,
+])
+
+// oldest first, later inputs win
+const withInputs = (row: SprintCapacityRow, inputs: RowInput[]): SprintCapacityRow => {
+  const mine = inputs.filter(input => input.rowKey === row.rowKey)
+  if (!mine.length) return row
+  const values = { ...row.inputs }
+  const formats = { ...row.formats }
+  for (const { columnKey, value, format } of mine) {
+    if (value === null) delete values[columnKey]
+    else if (value !== undefined) values[columnKey] = value
+    if (format) {
+      const merged = pruneFormat({ ...formats[columnKey], ...format })
+      if (Object.keys(merged).length) formats[columnKey] = merged
+      else delete formats[columnKey]
+    }
+  }
+  return { ...row, inputs: values, formats }
+}
+
+const failureMessage = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message ? error.message : fallback
+
+export function createCapacityState(sheetId: string, response: GetSheetResponse) {
+  const queue = createRowInputQueue(inputs => saveRowInputs(sheetId, inputs))
+  let snapshot: CapacitySnapshot = {
+    rows: (response.rows ?? []) as SprintCapacityRow[],
+    customColumns: response.config?.customColumns ?? [],
+    version: 0,
+    notice: '',
+  }
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined
+  const listeners = new Set<() => void>()
+  const emit = () => listeners.forEach(listener => listener())
+  return {
+    queue,
+    getSnapshot: () => snapshot,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    setInputs(inputs: RowInput[]) {
+      if (!inputs.length) return
+      snapshot = { ...snapshot, rows: snapshot.rows.map(row => withInputs(row, inputs)) }
+      emit()
+      queue.enqueue(inputs)
+    },
+    applyServer(next: GetSheetResponse) {
+      const customColumns = next.config?.customColumns ?? []
+      // keep edits the server hasn't confirmed yet, so a refresh can't revert them on screen
+      const unsaved = queue.unsaved()
+      const rows = ((next.rows ?? []) as SprintCapacityRow[]).map(row => withInputs(row, unsaved))
+      if (fingerprint(rows, customColumns) === fingerprint(snapshot.rows, snapshot.customColumns)) return
+      snapshot = { ...snapshot, rows, customColumns, version: snapshot.version + 1 }
+      queue.prune(new Set(rows.map(row => row.rowKey))) // drop queued edits for removed assignees
+      emit()
+    },
+    // each returns an error message, or null when it worked
+    async insertColumn(name: string, index: number): Promise<string | null> {
+      try {
+        const { customColumns } = await addCustomColumn(sheetId, name, index)
+        snapshot = { ...snapshot, customColumns, version: snapshot.version + 1 }
+        emit()
+        return null
+      } catch (error) {
+        return failureMessage(error, 'Could not add the column.')
+      }
+    },
+    async renameColumn(columnKey: string, name: string): Promise<string | null> {
+      try {
+        const { customColumns } = await renameCustomColumn(sheetId, columnKey, name)
+        snapshot = { ...snapshot, customColumns } // headers only, so the table keeps its selection
+        emit()
+        return null
+      } catch (error) {
+        return failureMessage(error, 'Could not rename the column.')
+      }
+    },
+    async deleteColumns(columnKeys: string[]): Promise<string | null> {
+      for (const key of columnKeys) {
+        try {
+          const { customColumns } = await deleteCustomColumn(sheetId, key)
+          queue.dropColumns(new Set([key]))
+          const rows = snapshot.rows.map(row => {
+            const inputs = { ...row.inputs }
+            const formats = { ...row.formats }
+            delete inputs[key]
+            delete formats[key]
+            return { ...row, inputs, formats }
+          })
+          snapshot = { ...snapshot, rows, customColumns, version: snapshot.version + 1 }
+          emit()
+        } catch (error) {
+          return failureMessage(error, 'Could not delete the column.')
+        }
+      }
+      return null
+    },
+    setNotice(text: string) {
+      clearTimeout(noticeTimer)
+      snapshot = { ...snapshot, notice: text }
+      emit()
+      if (text) noticeTimer = setTimeout(() => { snapshot = { ...snapshot, notice: '' }; emit() }, 5000)
+    },
+    dispose() { clearTimeout(noticeTimer); queue.dispose(); listeners.clear() },
+  }
+}
+export type CapacityState = ReturnType<typeof createCapacityState>

@@ -1,5 +1,5 @@
 import { sql, type UpdateQueryResponse } from "@forge/sql";
-import type { FromJiraConfig, CustomColumn, RowInput } from "../../shared/api";
+import type { FromJiraConfig, CustomColumn, RowInput, RowInputFormat } from "../../shared/api";
 import type { JiraRow, CapacityLease } from "../services/capacity";
 import type { CapacityRow } from "../services/sprint";
 // Every write is fenced by a short-lived token. Expired invocations cannot write
@@ -117,24 +117,37 @@ export const listRowInputs = async (sheetId: string): Promise<RowInput[]> => {
       rowKey: string;
       columnKey: string;
       value: string | null;
-      valueType: string;
+      valueType: string | null;
+      isBold: number | boolean;
+      isItalic: number | boolean;
+      isStrikethrough: number | boolean;
+      fontFamily: string | null;
+      fontSize: number | null;
     }>(
-      `SELECT row_key AS rowKey, column_key AS columnKey, value, value_type AS valueType
-     FROM jira_row_inputs WHERE sheet_id = ?`,
+      `SELECT row_key AS rowKey, column_key AS columnKey, value, value_type AS valueType,
+        is_bold AS isBold, is_italic AS isItalic, is_strikethrough AS isStrikethrough,
+        font_family AS fontFamily, font_size AS fontSize
+       FROM jira_row_inputs WHERE sheet_id = ?`,
     )
     .bindParams(sheetId)
     .execute();
   return rows.map((row) => {
     let value: RowInput["value"] = row.value;
-
     if (row.value !== null && row.valueType === "number") {
       value = Number(row.value);
     }
-
+    // only non-default parts, in a fixed key order
+    const format: RowInputFormat = {};
+    if (row.isBold) format.isBold = true;
+    if (row.isItalic) format.isItalic = true;
+    if (row.isStrikethrough) format.isStrikethrough = true;
+    if (row.fontFamily) format.fontFamily = row.fontFamily;
+    if (row.fontSize) format.fontSize = Number(row.fontSize);
     return {
       rowKey: row.rowKey,
       columnKey: row.columnKey,
       value,
+      ...(Object.keys(format).length > 0 ? { format } : {}),
     };
   });
 };
@@ -256,10 +269,19 @@ export const clearRowInputs = async (lease: CapacityLease): Promise<void> => {
   await assertCapacityLease(lease);
 };
 
+const FORMAT_COLUMNS = [
+  ["isBold", "is_bold"],
+  ["isItalic", "is_italic"],
+  ["isStrikethrough", "is_strikethrough"],
+  ["fontFamily", "font_family"],
+  ["fontSize", "font_size"],
+] as const;
+
 /**
- * Saves or clears manual row inputs.
- * null deletes the value, anything else is upserted
- * a value is only written if its row still exists
+ * Saves manual row inputs and their formatting.
+ * a left-out value or format part is kept as saved, null clears a value
+ * a row left with no value and no formatting is removed
+ * writes only land if the Jira row still exists
  *
  * @param lease the lease the writes are fenced by
  * @param inputs the inputs to save
@@ -272,41 +294,55 @@ export const writeRowInputs = async (
   accountId: string | null,
 ): Promise<void> => {
   for (const input of inputs) {
-    if (input.value === null) {
-      await sql
-        .prepare(
-          `DELETE FROM jira_row_inputs WHERE sheet_id = ? AND row_key = ?
-        AND column_key = ? AND ${EXISTS}`,
-        )
-        .bindParams(
-          lease.sheetId,
-          input.rowKey,
-          input.columnKey,
-          ...params(lease),
-        )
-        .execute();
-    } else {
-      await sql
-        .prepare(
-          `INSERT INTO jira_row_inputs
-        (sheet_id, row_key, column_key, kind, value, value_type, updated_by)
-        SELECT id, ?, ?, 'manual', ?, ?, ? FROM sheets WHERE ${ACTIVE}
-        AND EXISTS (SELECT 1 FROM jira_rows WHERE sheet_id = ? AND row_key = ?)
-        ON DUPLICATE KEY UPDATE kind = 'manual', value = VALUES(value),
-        value_type = VALUES(value_type), updated_by = VALUES(updated_by)`,
-        )
-        .bindParams(
-          input.rowKey,
-          input.columnKey,
-          String(input.value),
-          typeof input.value,
-          accountId,
-          ...params(lease),
-          lease.sheetId,
-          input.rowKey,
-        )
-        .execute();
+    const columns: string[] = [];
+    const values: (string | number | null)[] = [];
+
+    if (input.value !== undefined) {
+      columns.push("value", "value_type");
+      values.push(
+        input.value === null ? null : String(input.value),
+        input.value === null ? null : typeof input.value,
+      );
     }
+    for (const [field, column] of FORMAT_COLUMNS) {
+      const sent = input.format?.[field];
+      if (sent === undefined) continue;
+      columns.push(column);
+      values.push(typeof sent === "boolean" ? Number(sent) : sent);
+    }
+    if (columns.length === 0) continue;
+
+    await sql
+      .prepare(
+        `INSERT INTO jira_row_inputs
+        (sheet_id, row_key, column_key, kind, updated_by, ${columns.join(", ")})
+        SELECT id, ?, ?, 'manual', ?, ${columns.map(() => "?").join(", ")}
+        FROM sheets WHERE ${ACTIVE}
+        AND EXISTS (SELECT 1 FROM jira_rows WHERE sheet_id = ? AND row_key = ?)
+        ON DUPLICATE KEY UPDATE kind = 'manual', updated_by = VALUES(updated_by),
+        ${columns.map((column) => `${column} = VALUES(${column})`).join(", ")}`,
+      )
+      .bindParams(
+        input.rowKey,
+        input.columnKey,
+        accountId,
+        ...values,
+        ...params(lease),
+        lease.sheetId,
+        input.rowKey,
+      )
+      .execute();
+
+    // a row with no value and no formatting carries nothing
+    await sql
+      .prepare(
+        `DELETE FROM jira_row_inputs WHERE sheet_id = ? AND row_key = ? AND column_key = ?
+        AND value IS NULL AND is_bold = FALSE AND is_italic = FALSE
+        AND is_strikethrough = FALSE AND font_family IS NULL
+        AND font_size IS NULL AND font_color IS NULL AND ${EXISTS}`,
+      )
+      .bindParams(lease.sheetId, input.rowKey, input.columnKey, ...params(lease))
+      .execute();
   }
 };
 

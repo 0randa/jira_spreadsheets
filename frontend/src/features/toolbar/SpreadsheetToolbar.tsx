@@ -84,6 +84,8 @@ type Props = {
   queryControl: ReactNode
   onCopy: () => void
   onPaste: () => void
+  // true on Sprint Capacity sheets, which only keep the font; the other format controls and Sum are greyed out
+  isCapacity?: boolean
   // false on sheets that can't save formatting yet (From Jira); the format controls are greyed out
   canFormat?: boolean
 }
@@ -112,6 +114,7 @@ export function SpreadsheetToolbar({
   queryControl,
   onCopy,
   onPaste,
+  isCapacity = false,
   canFormat = true,
 }: Props) {
   const [sumOpen, setSumOpen] = useState(false)
@@ -229,18 +232,21 @@ export function SpreadsheetToolbar({
 
       {/* Font size dropdown */}
       <Tooltip content="Font size">
-        <Select
-          aria-label="Font size"
-          options={textSizes}
-          value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
-          spacing="compact"
-          isSearchable
-          isDisabled={!canFormat}
-          menuPortalTarget={document.body}
-          onChange={option => {
-            if (option) setFontSize(option.value)
-          }}
-        />
+        <div className={styles.fontSize}>
+          <Select
+            aria-label="Font size"
+            options={textSizes}
+            value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
+            spacing="compact"
+            isSearchable={false}
+            isDisabled={!canFormat || isCapacity}
+            menuPortalTarget={document.body}
+            styles={{ menuPortal: base => ({ ...base, zIndex: 9999 }) }}
+            onChange={option => {
+              if (option) setFontSize(option.value)
+            }}
+          />
+        </div>
       </Tooltip>
 
       <span className={styles.separator} aria-hidden />
@@ -251,7 +257,7 @@ export function SpreadsheetToolbar({
         icon={BoldIcon}
         label="Bold"
         isTooltipDisabled={false}
-        isDisabled={!canFormat}
+        isDisabled={!canFormat || isCapacity}
         onClick={() => toggleFormatting('isBold', null, null, null)}
       />
       <IconButton
@@ -259,7 +265,7 @@ export function SpreadsheetToolbar({
         icon={ItalicsIcon}
         label="Italics"
         isTooltipDisabled={false}
-        isDisabled={!canFormat}
+        isDisabled={!canFormat || isCapacity}
         onClick={() => toggleFormatting('isItalic', null, null, null)}
       />
       <IconButton
@@ -267,7 +273,7 @@ export function SpreadsheetToolbar({
         icon={StrikethroughIcon}
         label="Strikethrough"
         isTooltipDisabled={false}
-        isDisabled={!canFormat}
+        isDisabled={!canFormat || isCapacity}
         onClick={() => toggleFormatting('isStrikethrough', null, null, null)}
       />
 
@@ -290,7 +296,7 @@ export function SpreadsheetToolbar({
               icon={TextColourIcon}
               label="Text Colour"
               isTooltipDisabled={false}
-              isDisabled={!canFormat}
+              isDisabled={!canFormat || isCapacity}
             />
           )}
         </PopupTrigger>
@@ -357,7 +363,7 @@ export function SpreadsheetToolbar({
               icon={FillColourIcon}
               label="Fill colour"
               isTooltipDisabled={false}
-              isDisabled={!canFormat}
+              isDisabled={!canFormat || isCapacity}
             />
           )}
         </PopupTrigger>
@@ -389,7 +395,7 @@ export function SpreadsheetToolbar({
       </CompositionalPopup>
 
       {/* Borders */}
-      {canFormat ? <DropdownMenu<HTMLButtonElement>
+      {canFormat && !isCapacity ? <DropdownMenu<HTMLButtonElement>
         trigger={({ triggerRef, ...triggerProps }) => (
           <IconButton
             {...triggerProps}
@@ -423,7 +429,7 @@ export function SpreadsheetToolbar({
       <span className={styles.separator} aria-hidden />
 
       {/* Text align */}
-      {canFormat ? <DropdownMenu<HTMLButtonElement>
+      {canFormat && !isCapacity ? <DropdownMenu<HTMLButtonElement>
         trigger={({ triggerRef, ...triggerProps }) => (
           <IconButton
             {...triggerProps}
@@ -457,6 +463,7 @@ export function SpreadsheetToolbar({
               {...triggerProps}
               aria-label="Sum"
               isSelected={sumOpen}
+              isDisabled={isCapacity}
               onClick={() => setSumOpen(!sumOpen)}
             >
               <img src={sum} alt="" width={10} height={15} />
