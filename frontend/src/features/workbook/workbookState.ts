@@ -147,6 +147,94 @@ export function createWorkbookState() {
   }
 
   /**
+   * Sets up a Sprint Capacity session: its own state, save queue and refresh.
+   *
+   * @param session the session to fill
+   * @param response the sheet from getSheet
+   * @param sheet the tab's details
+   */
+  const startCapacitySession = (session: WorksheetSession, response: GetSheetResponse, sheet: SheetSummary) => {
+    const capacity = createCapacityState(session.id, response)
+    session.capacity = capacity
+    session.queue = capacity.queue
+    session.sync = createCapacityRefreshController(session.id, capacity, times => updateSyncTimes(session, times))
+
+    session.cleanup.push(
+      capacity.queue.onChange(status => {
+        session.saveStatus = status
+        publish()
+      }),
+      session.sync.subscribe(publish),
+    )
+
+    session.load = {
+      state: 'capacity-ready',
+      template: response,
+      sheet,
+    }
+  }
+
+  /**
+   * Sets up a From Jira session. Its rows live in the table state,
+   * so load gets an empty grid
+   *
+   * @param session the session to fill
+   * @param response the sheet from getSheet
+   * @param sheet the tab's details
+   */
+  const startTableSession = (session: WorksheetSession, response: GetSheetResponse, sheet: SheetSummary) => {
+    const table = createTableState(session.id, response, times => updateSyncTimes(session, times))
+    session.table = table
+
+    session.cleanup.push(
+      table.subscribe(() => {
+        session.saveStatus = table.getSnapshot().saveStatus
+        publish()
+      }),
+    )
+
+    session.load = {
+      state: 'ready',
+      grid: [],
+      cells: [],
+      sheet,
+    }
+  }
+
+  /**
+   * Sets up a Blank Grid or Import CSV session: cells, save queue, Jira queries and refresh.
+   *
+   * @param session the session to fill
+   * @param response the sheet from getSheet
+   * @param sheet the tab's details
+   */
+  const startGridSession = (session: WorksheetSession, response: GetSheetResponse, sheet: SheetSummary) => {
+    const { data, jql, results } = cellsToGrid(response.cells)
+
+    const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
+    const cells = createCellState(data, jql, queue, results)
+    session.cells = cells
+    session.queue = queue
+    session.query = createQueryController(cells)
+    session.sync = createRefreshController(session.id, cells, times => updateSyncTimes(session, times))
+    session.cleanup.push(
+      queue.onChange(status => {
+        session.saveStatus = status
+        publish()
+      }),
+      session.query.subscribe(publish),
+      session.sync.subscribe(publish),
+    )
+
+    session.load = {
+      state: 'ready',
+      grid: data,
+      cells: response.cells,
+      sheet,
+    }
+  }
+
+  /**
    * Fetches a sheet and sets up its session for its type.
    * a late answer for a closed, replaced or deleted sheet is dropped
    *
@@ -182,72 +270,11 @@ export function createWorkbookState() {
       }
 
       if (response.sheet.type === 'sprint_capacity') {
-        const capacity = createCapacityState(session.id, response)
-        session.capacity = capacity
-        session.queue = capacity.queue
-        session.sync = createCapacityRefreshController(session.id, capacity, times => updateSyncTimes(session, times))
-
-        session.cleanup.push(
-          capacity.queue.onChange(status => {
-            session.saveStatus = status
-            publish()
-          }),
-          session.sync.subscribe(publish),
-        )
-
-        session.load = {
-          state: 'capacity-ready',
-          template: response,
-          sheet,
-        }
-
-        showLoaded()
-        return
-      }
-
-      if (response.sheet.type === 'from_jira') {
-        const table = createTableState(session.id, response, times => updateSyncTimes(session, times))
-        session.table = table
-
-        session.cleanup.push(
-          table.subscribe(() => {
-            session.saveStatus = table.getSnapshot().saveStatus
-            publish()
-          }),
-        )
-
-        session.load = {
-          state: 'ready',
-          grid: [],
-          cells: [],
-          sheet,
-        }
-
-        showLoaded()
-        return
-      }
-
-      const { data, jql, results } = cellsToGrid(response.cells)
-
-      const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
-      const cells = createCellState(data, jql, queue, results)
-      session.cells = cells
-      session.queue = queue
-      session.query = createQueryController(cells)
-      session.sync = createRefreshController(session.id, cells, times => updateSyncTimes(session, times))
-      session.cleanup.push(
-        queue.onChange(status => {
-          session.saveStatus = status
-          publish()
-        }),
-        session.query.subscribe(publish),
-        session.sync.subscribe(publish),
-      )
-      session.load = {
-        state: 'ready',
-        grid: data,
-        cells: response.cells,
-        sheet,
+        startCapacitySession(session, response, sheet)
+      } else if (response.sheet.type === 'from_jira') {
+        startTableSession(session, response, sheet)
+      } else {
+        startGridSession(session, response, sheet)
       }
       showLoaded()
     } catch (error) {
@@ -426,6 +453,24 @@ export function createWorkbookState() {
   const reconcileTarget = async (id: string) => {
     const { sheets } = await listSheets()
     return sheets.find(sheet => sheet.id === id)
+  }
+
+  /**
+   * Checks the tab list and drops the sheet's tab if the backend no longer has it.
+   * used when a delete may already have happened without us hearing back
+   *
+   * @param id the sheet
+   * @param generationAtStart the generation when the delete started
+   * @returns 'removed' if it was gone, 'present' if it's still there,
+   * or 'stale' if the store was disposed meanwhile and nothing was changed
+   * @throws if the list can't be loaded
+   */
+  const removeIfGone = async (id: string, generationAtStart: number) => {
+    const current = await reconcileTarget(id)
+    if (!isCurrent(generationAtStart)) return 'stale'
+    if (current) return 'present'
+    remove(id)
+    return 'removed'
   }
 
   // renames that failed without an answer; the next try checks the list first
@@ -716,13 +761,16 @@ export function createWorkbookState() {
       session?.query?.cancelPending()
       session?.sync?.cancelPending()
       try {
+        // our pending saves land first; a failed one stops the delete
+        let isSaved = true
         try {
           await (session?.queue ?? session?.table)?.whenSaved()
         } catch {
-          if (isCurrent(generationAtStart)) {
-            session?.cells?.suspend(false)
-            return false
-          }
+          isSaved = false
+        }
+        if (!isSaved) {
+          // the sheet stays, so make it editable again
+          if (isCurrent(generationAtStart)) session?.cells?.suspend(false)
           return false
         }
         if (!isCurrent(generationAtStart)) return false
@@ -730,18 +778,18 @@ export function createWorkbookState() {
 
         // Retry always checks whether the earlier request already removed the parent.
         if (previouslyBlocked) {
-          const current = await reconcileTarget(id)
-          if (!isCurrent(generationAtStart)) return false
-          if (!current) { remove(id); return true }
+          const outcome = await removeIfGone(id, generationAtStart)
+          if (outcome === 'stale') return false
+          if (outcome === 'removed') return true
         }
 
         const response = await deleteSheet(id)
         if (!isCurrent(generationAtStart)) return false
         if ('error' in response) {
           if (response.error.code === 'NOT_FOUND') {
-            const current = await reconcileTarget(id)
-            if (!isCurrent(generationAtStart)) return false
-            if (!current) { remove(id); return true }
+            const outcome = await removeIfGone(id, generationAtStart)
+            if (outcome === 'stale') return false
+            if (outcome === 'removed') return true
           }
           publish({ deletionErrors: { ...state.deletionErrors, [id]: response.error.message } })
           return false
@@ -752,9 +800,9 @@ export function createWorkbookState() {
       } catch {
         if (!isCurrent(generationAtStart)) return false
         try {
-          const current = await reconcileTarget(id)
-          if (!isCurrent(generationAtStart)) return false
-          if (!current) { remove(id); return true }
+          const outcome = await removeIfGone(id, generationAtStart)
+          if (outcome === 'stale') return false
+          if (outcome === 'removed') return true
         } catch { /* An uncertain deletion remains read-only until a successful retry. */ }
         if (isCurrent(generationAtStart)) {
           const message = 'Could not confirm deletion. Some data may have been removed. Retry deletion to check and finish cleanup.'
