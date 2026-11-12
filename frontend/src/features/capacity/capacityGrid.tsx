@@ -13,9 +13,12 @@ import {
   useState,
 } from 'react'
 
-import type { RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
-import type { CellFormatting, CellPosition } from '@/features/grid/types'
+import type { RowInput, RowInputFormat } from '../../../../shared/api'
+import type { CellPosition, FontProperty } from '@/features/grid/types'
+import { ROW_HEADER_WIDTH } from '@/features/grid/types'
+import { selectOnOpen } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
+import { AVAILABLE, BUILT_IN, FIXED, derived, rowValues } from './capacityCells'
 
 import { WorksheetActionsDialog } from '@/features/workbook/WorksheetActionsDialog'
 import { nextColumnName } from '@/features/jira-table/table'
@@ -29,12 +32,15 @@ export type CapacityGridHandle = {
   copy: () => void
   paste: () => Promise<void>
   commitEdit: () => void
+  // a person's edit from outside the grid, e.g. the formula bar,
+  // saved and undoable like typing in the cell
+  editCell: (position: CellPosition, text: string) => void
   undo: () => void
   redo: () => void
   getFormat: (position: CellPosition | null) => RowInputFormat | undefined
   toggleFormat: (
     position: CellPosition,
-    property: keyof CellFormatting,
+    property: FontProperty,
     font: string | null,
     fontSize: number | null,
     fontColor: string | null,
@@ -43,20 +49,12 @@ export type CapacityGridHandle = {
 
 type Props = {
   capacity: CapacityState
+  // the sheet's remembered cell, selected when the table first shows
+  selectedCell?: CellPosition | null
   onSelection?: (position: CellPosition) => void
 }
 
-const AVAILABLE = 'available_hours'
-const FIXED = 5
 const DERIVED_SOURCE = 'capacity-derived'
-
-const BUILT_IN = [
-  'Assignee',
-  'Available (hrs)',
-  'Allocated (hrs)',
-  'Remaining (hrs)',
-  'Utilisation',
-]
 
 const USER_SOURCES: ReadonlySet<string> = new Set([
   'edit',
@@ -88,47 +86,6 @@ const remember = (values: unknown[][]) => {
   copiedValues = values.map(row => row.map(cell => String(cell ?? '')))
 }
 
-const hours = (n: number) => String(Math.round(n * 100) / 100)
-
-const derived = (
-  { allocatedHours, hasMissingEstimates }: SprintCapacityRow['jiraValues'],
-  available: number | null,
-): [string, string] => {
-  if (available === null || (hasMissingEstimates && allocatedHours === 0)) {
-    return ['', '']
-  }
-
-  return [
-    hours(available - allocatedHours),
-    available > 0
-      ? `${((allocatedHours / available) * 100).toFixed(1)}%`
-      : '—',
-  ]
-}
-
-const rowValues = (
-  row: SprintCapacityRow,
-  customColumns: { id: string }[],
-) => {
-  const { name, allocatedHours, hasMissingEstimates } = row.jiraValues
-  const raw = row.inputs[AVAILABLE]
-  const available = typeof raw === 'number' ? raw : null
-
-  const allocated = !hasMissingEstimates
-    ? hours(allocatedHours)
-    : allocatedHours === 0
-      ? '⚠ No estimate'
-      : `${hours(allocatedHours)} ⚠`
-
-  return [
-    name,
-    available,
-    allocated,
-    ...derived(row.jiraValues, available),
-    ...customColumns.map(column => row.inputs[column.id] ?? ''),
-  ]
-}
-
 const nonNegative = (
   value: unknown,
   done: (valid: boolean) => void,
@@ -152,12 +109,17 @@ const styleCell = (
 }
 
 export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
-  function CapacityGrid({ capacity, onSelection }, ref) {
+  function CapacityGrid({ capacity, selectedCell = null, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
     const snapshot = useSyncExternalStore(
       capacity.subscribe,
       capacity.getSnapshot,
     )
+
+    // the table only shows once someone has work, so select the cell then
+    const hasRows = snapshot.rows.length > 0
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(() => { if (hasRows) selectOnOpen(hotRef.current?.hotInstance, selectedCell) }, [hasRows])
 
     const [pendingDelete, setPendingDelete] = useState<{
       ids: string[]
@@ -270,6 +232,10 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
 
         copy: () => {
           hotRef.current?.hotInstance?.getPlugin('copyPaste').copy()
+        },
+
+        editCell: ({ rowIdx, colIdx }, text) => {
+          hotRef.current?.hotInstance?.setDataAtCell(rowIdx, colIdx, text, 'edit')
         },
 
         paste: async () => {
@@ -543,6 +509,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
               fixedRowsTop={1}
               cells={cells}
               rowHeaders
+              rowHeaderWidth={ROW_HEADER_WIDTH}
               width="100%"
               height="100%"
               colWidths={widths}

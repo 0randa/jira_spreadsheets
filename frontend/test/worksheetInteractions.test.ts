@@ -17,6 +17,8 @@ vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn(async () => ({ results: [] })
 // the sprint picker's Select loads compiled CSS that Node can't import
 vi.mock('@atlaskit/select', () => ({ default: () => null }))
 vi.mock('@/features/jira-query/CellQueryDialog', () => ({ CellQueryDialog: () => null }))
+// the formula bar has its own text box, which would clash with the tab rename box these tests look for
+vi.mock('@/features/toolbar/FormulaBar', () => ({ FormulaBar: () => null }))
 vi.mock('@atlaskit/button/default/button', () => ({
   default: forwardRef<HTMLButtonElement, {
     children?: ReactNode; onClick?: () => void; onDoubleClick?: () => void; isDisabled?: boolean; 'aria-label'?: string
@@ -104,6 +106,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       paste: async () => {},
       undo: () => {},
       redo: () => {},
+      getSelectedRanges: () => [],
     }), [])
     return createElement('div', { ...props, 'data-testid': 'worksheet-grid' })
   }),
@@ -527,7 +530,7 @@ test('worksheet selection survives switching and repeated grid notifications', a
     expect(currentGrid().props.selectedCell).toBe(retained)
   }
   await addSheet()
-  expect(currentGrid().props.selectedCell).toBeNull()
+  expect(currentGrid().props.selectedCell).toEqual({ rowIdx: 0, colIdx: 0 })
   await click('Sheet 1')
   expect(currentGrid().props.selectedCell).toEqual(selection)
   expect(grid.maximum).toBe(1)

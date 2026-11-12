@@ -511,3 +511,17 @@ test('inserting a column waits for pending saves, then shows the cells moved rig
   expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 1 })?.display).toBe('moves right')
   expect(session).toMatchObject({ changingLines: false, lineError: '' })
 })
+
+test('every sheet opens on A1 and keeps its own last cell across tab switches', async () => {
+  const store = await open()
+  expect(store.getSession('s1')!.selection).toEqual({ rowIdx: 0, colIdx: 0 })
+
+  store.selectCell('s1', { rowIdx: 4, colIdx: 2 })
+  store.select('s2')
+  await tick()
+  expect(store.getSession('s2')!.selection).toEqual({ rowIdx: 0, colIdx: 0 })
+
+  store.select('s1')
+  await tick()
+  expect(store.getSession('s1')!.selection).toEqual({ rowIdx: 4, colIdx: 2 })
+})

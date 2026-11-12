@@ -9,16 +9,35 @@ export type {
   JqlCellValue as JqlValue,
   SaveCellResult,
   SaveCellsResponse,
+  HAlign,
+  CellBorders,
+  BorderSide,
+  BorderStyle,
 } from '../../../../shared/api'
+import type { BorderStyle, CellBorders, HAlign } from '../../../../shared/api'
 
 // must match ROW_COUNT / COL_COUNT in src/services/sheet.ts
 export const ROW_COUNT = 200
 export const COL_COUNT = 26
 
-export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
+/**
+ * Width of the grid's row number column, in px.
+ * fixed on every grid so the formula bar's cell name box lines up with it
+ */
+export const ROW_HEADER_WIDTH = 60
+
+export const cellKey =(rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
 export type CellPosition = { rowIdx: number; colIdx: number }
 
+/** A block of selected cells, 0-based, first to last inclusive. */
+export type CellRange = { firstRow: number; lastRow: number; firstCol: number; lastCol: number }
+
+/**
+ * How one cell looks in the grid.
+ * built from the saved cell, then replaced by toolbar changes
+ * that haven't been reloaded yet
+ */
 export type CellFormatting = {
   isBold: boolean;
   isItalic: boolean;
@@ -26,9 +45,34 @@ export type CellFormatting = {
   fontFamily: string | null | undefined;
   fontSize: number | null | undefined;
   fontColor: string | null | undefined;
+  /** Hex colour like #FFF59D, null for no fill. */
+  fillColor: string | null;
+  /** Null uses the grid default, text left and numbers right. */
+  hAlign: HAlign | null;
+  /** The sides that have a line, null for none. */
+  borders: CellBorders | null;
 }
 
-export type GridWriteSource = 'jql-result' | 'refresh'
+/**
+ * The sides one Borders menu option draws, and their line style.
+ * sides left out keep whatever line the cell already has
+ */
+export type BorderLines = {
+  top?: BorderStyle;
+  right?: BorderStyle;
+  bottom?: BorderStyle;
+  left?: BorderStyle;
+}
+
+/**
+ * The font settings toggleFormatting changes.
+ * fill, align and borders have their own setters
+ */
+export type FontProperty = 'isBold' | 'isItalic' | 'isStrikethrough' | 'fontFamily' | 'fontSize' | 'fontColor'
+
+// 'edit' is a person's edit from outside the grid, e.g. the formula bar,
+// so the grid saves it and it can be undone like typing in the cell
+export type GridWriteSource = 'jql-result' | 'refresh' | 'edit'
 
 /** The only imperative grid operations exposed outside the Handsontable wrapper. */
 export type SpreadsheetGridHandle = {
@@ -40,4 +84,6 @@ export type SpreadsheetGridHandle = {
   writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
   copy: () => void
   paste: () => Promise<void>
+  /** Every selected block, Ctrl-click adds more; [] with nothing selected. */
+  getSelectedRanges: () => CellRange[]
 }

@@ -217,6 +217,18 @@
   font-weight: var(--ds-font-weight-bold, 700);
 }
 
+.filterMetricHint {
+  margin-top: 4px;
+  color: var(--ds-text-subtlest, #626f86);
+  font-size: 12px;
+}
+
+/* the metric list inside the Insert Metric tooltip */
+.metricTooltipList {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
 .filterMetricError {
   margin-top: 4px;
   color: var(--ds-text-danger, #ae2e24);
