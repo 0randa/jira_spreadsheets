@@ -23,13 +23,17 @@ import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
 import DropdownItem from '@atlaskit/dropdown-menu/dropdown-menu-item';
 import DropdownItemGroup from '@atlaskit/dropdown-menu/dropdown-menu-item-group';
 
+/** The font size picker's options, in px. */
 const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
   label: String(size),
   value: size,
 }))
 
-// the Borders menu, in its three groups. each option lists the sides it draws
-// and their line style; sides it leaves out keep their current line
+/**
+ * The Borders menu, in its three groups.
+ * each option lists the sides it draws and their line style;
+ * sides it leaves out keep their current line
+ */
 const borderOptionGroups: { label: string; lines: BorderLines | null }[][] = [
   [
     { label: 'Bottom Border', lines: { bottom: 'thin' } },
@@ -93,7 +97,7 @@ const textColours = [
   { label: 'Purple subtle', colour: token('color.border.accent.purple.subtle') },
 ]
 
-// light cell backgrounds for the fill colour popup
+/** The fill colour popup's swatches: light cell backgrounds. */
 const fillColours = [
   { label: 'Gray', colour: token('color.background.accent.gray.subtler') },
   { label: 'Blue', colour: token('color.background.accent.blue.subtler') },
@@ -107,6 +111,11 @@ const fillColours = [
   { label: 'Purple', colour: token('color.background.accent.purple.subtler') },
 ]
 
+/**
+ * What the toolbar's owner gives it.
+ * the selected cell, a callback for each control,
+ * and the query control to show at the end
+ */
 type Props = {
   selectedCell: React.MutableRefObject<CellPosition | null>
   onToggleFormatting: (position: CellPosition, formatting: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => void
@@ -127,6 +136,14 @@ type Props = {
   canFormat?: boolean
 }
 
+/**
+ * Reads a swatch's colour as a #RRGGBB hex code.
+ * swatches use theme tokens, so this reads the colour the browser drew
+ *
+ * @param button the clicked swatch
+ * @returns its background colour as hex
+ * @throws if the browser's colour isn't rgb() or rgba()
+ */
 const resolvedSwatchColor = (button: HTMLButtonElement) => {
   const color = getComputedStyle(button).backgroundColor
   const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number)
@@ -136,7 +153,14 @@ const resolvedSwatchColor = (button: HTMLButtonElement) => {
   return `#${channels.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
 }
 
-
+/**
+ * The toolbar above the grid.
+ * undo/redo, copy/paste, font, text style, colours, borders, align, Sum
+ * and the query control. it acts on the selected cell through the callbacks
+ *
+ * @param props see Props
+ * @returns the toolbar row
+ */
 export function SpreadsheetToolbar({
   selectedCell,
   onToggleFormatting,
@@ -157,11 +181,25 @@ export function SpreadsheetToolbar({
   const [colourOpen, setColourOpen] = useState(false)
   const [fillOpen, setFillOpen] = useState(false)
 
+  /**
+   * Changes one font setting on the selected cell.
+   * does nothing when no cell is selected
+   *
+   * @param formatting which font setting to change
+   * @param font the new font, only for fontFamily
+   * @param fontSize the new size, only for fontSize
+   * @param fontColor the new colour, only for fontColor
+   */
   const toggleFormatting = (formatting: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
     const position = selectedCell.current
     if (position) onToggleFormatting(position, formatting, font, fontSize, fontColor)
   }
 
+  /**
+   * Sets the selected cell's font.
+   *
+   * @param font the font name, e.g. Arial
+   */
   const setFont = (font: string) => {
     const position = selectedCell.current
     if (position) {
@@ -169,6 +207,11 @@ export function SpreadsheetToolbar({
     }
   }
 
+  /**
+   * Sets the selected cell's font size.
+   *
+   * @param fontSize the size in px
+   */
   const setFontSize = (fontSize: number) => {
     const position = selectedCell.current
     if (position) {
@@ -176,29 +219,54 @@ export function SpreadsheetToolbar({
     }
   }
 
+  /**
+   * Sets the selected cell's text colour to the clicked swatch, then closes the popup.
+   *
+   * @param event the swatch click
+   * @throws if the swatch's colour can't be read
+   */
   const setFontColor = (event: React.MouseEvent<HTMLButtonElement>) => {
     toggleFormatting('fontColor', null, null, resolvedSwatchColor(event.currentTarget))
     setColourOpen(false)
   }
 
+  /**
+   * Sets the selected cell's fill to the clicked swatch, then closes the popup.
+   *
+   * @param event the swatch click
+   * @throws if the swatch's colour can't be read
+   */
   const setFillColor = (event: React.MouseEvent<HTMLButtonElement>) => {
     const position = selectedCell.current
     if (position) onSetFillColor(position, resolvedSwatchColor(event.currentTarget))
     setFillOpen(false)
   }
 
-  // null means no fill, so the cell follows the theme's background
+  /**
+   * Clears the selected cell's fill, then closes the popup.
+   * no fill means the cell follows the theme's background
+   */
   const clearFillColor = () => {
     const position = selectedCell.current
     if (position) onSetFillColor(position, null)
     setFillOpen(false)
   }
 
+  /**
+   * Sets the selected cell's text alignment.
+   *
+   * @param hAlign left, center or right
+   */
   const setAlign = (hAlign: HAlign) => {
     const position = selectedCell.current
     if (position) onSetAlign(position, hAlign)
   }
 
+  /**
+   * Applies a Borders menu option to the selected cell.
+   *
+   * @param lines the sides to draw and their style, or null for No Border
+   */
   const setBorder = (lines: BorderLines | null) => {
     const position = selectedCell.current
     if (position) onSetBorder(position, lines)
