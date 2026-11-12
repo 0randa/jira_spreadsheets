@@ -332,10 +332,11 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Undo/redo and copy/paste work.
-    - Font, font size, bold, italic, strikethrough, text colour, fill colour and left/centre/right align apply to the selected cell, show straight away and are saved. "No fill" clears the fill.
-    - Formatting applies to one selected cell, not a range.
+    - Font, font size, bold, italic, strikethrough, text colour, fill colour, borders and left/centre/right align apply to every selected cell (a dragged range, a row or column header, or several Ctrl-click ranges), show straight away and are saved in one request. "No fill" clears the fill.
+    - Bold, italic and strikethrough follow the active cell, as in Excel: if it has the style, it's removed from the whole selection, otherwise it's added to all of it.
+    - Sprint Capacity sheets still format one cell at a time.
     - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover. When the toolbar is too narrow, formatting groups that don't fit fold, from the right, into a ⋮ More tools popup; the Jira query control always stays in the row.
-    - The Borders button opens a compact popup of 13 icon-only options in three rows, with each name shown on hover: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. An option sets only the sides it lists and keeps the cell's others; No Border clears them all, plus the neighbouring cells' lines along its edges, saved in one request. Outside Borders matches All Borders while formatting applies to one cell. Lines are grey: thin, thick or double.
+    - The Borders button opens a compact popup of 13 icon-only options in three rows, with each name shown on hover: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. On a range, an option draws only the edges of the range it names, as in Excel: Bottom Border is the bottom row's bottom, Outside Borders and Thick Box are the outline, and All Borders also draws every line between the cells, each once. Sides an option doesn't draw keep their line. No Border clears every selected cell, plus the lines neighbouring cells outside the selection draw along its edges, saved in one request. Lines are grey: thin, thick or double.
     - The text align menu shows an icon for each option, and its button shows the selected cell's alignment.
     - On the selected cell, the blue selection outline hides that cell's borders until another cell is selected.
     - Sum opens placeholder content.

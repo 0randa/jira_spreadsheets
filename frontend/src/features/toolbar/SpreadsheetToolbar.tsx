@@ -31,9 +31,11 @@ const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
 /**
  * The Borders menu, in its three groups.
  * each option lists the sides it draws and their line style;
- * sides it leaves out keep their current line
+ * on a range it draws only those edges of the range, like Excel.
+ * sides it leaves out keep their current line,
+ * and inside also draws the lines between the selected cells
  */
-const borderOptionGroups: { label: string; lines: BorderLines | null }[][] = [
+const borderOptionGroups: { label: string; lines: BorderLines | null; inside?: boolean }[][] = [
   [
     { label: 'Bottom Border', lines: { bottom: 'thin' } },
     { label: 'Top Border', lines: { top: 'thin' } },
@@ -43,8 +45,7 @@ const borderOptionGroups: { label: string; lines: BorderLines | null }[][] = [
   [
     // null clears every side
     { label: 'No Border', lines: null },
-    { label: 'All Borders', lines: { top: 'thin', right: 'thin', bottom: 'thin', left: 'thin' } },
-    // same as All Borders while the toolbar formats one cell at a time
+    { label: 'All Borders', lines: { top: 'thin', right: 'thin', bottom: 'thin', left: 'thin' }, inside: true },
     { label: 'Outside Borders', lines: { top: 'thin', right: 'thin', bottom: 'thin', left: 'thin' } },
     { label: 'Thick Box Border', lines: { top: 'thick', right: 'thick', bottom: 'thick', left: 'thick' } },
   ],
@@ -121,8 +122,8 @@ type Props = {
   // null clears the fill
   onSetFillColor: (position: CellPosition, fillColor: string | null) => void
   onSetAlign: (position: CellPosition, hAlign: HAlign) => void
-  // null clears every side
-  onSetBorder: (position: CellPosition, lines: BorderLines | null) => void
+  // null clears every side; inside also draws the lines between selected cells
+  onSetBorder: (position: CellPosition, lines: BorderLines | null, inside: boolean) => void
   onUndo: () => void
   onRedo: () => void
   selectedFont: (position: CellPosition | null) => string | null | undefined
@@ -303,13 +304,14 @@ export function SpreadsheetToolbar({
   }
 
   /**
-   * Applies a Borders option to the selected cell, then closes the popup.
+   * Applies a Borders option to the selected cells, then closes the popup.
    *
    * @param lines the sides to draw and their style, or null for No Border
+   * @param inside true for All Borders, which also draws the lines between cells
    */
-  const setBorder = (lines: BorderLines | null) => {
+  const setBorder = (lines: BorderLines | null, inside: boolean) => {
     const position = selectedCell.current
-    if (position) onSetBorder(position, lines)
+    if (position) onSetBorder(position, lines, inside)
     setBorderOpen(false)
   }
 
@@ -549,7 +551,7 @@ export function SpreadsheetToolbar({
                             {...tooltipProps}
                             className={styles.borderOption}
                             aria-label={option.label}
-                            onClick={() => setBorder(option.lines)}
+                            onClick={() => setBorder(option.lines, option.inside ?? false)}
                           >
                             <BorderMenuIcon lines={option.lines} />
                           </button>

@@ -15,6 +15,7 @@ import type {
   CellInput,
   CellFormatting,
   CellPosition,
+  CellRange,
   SpreadsheetGridHandle,
 } from './types'
 // Grid styles: preserve base CSS → theme CSS → local overrides
@@ -186,6 +187,21 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         if (start?.row != null && start?.col != null) {
           pasteInternal(start.row, start.col)
         }
+      },
+      getSelectedRanges: () => {
+        // each is [startRow, startCol, endRow, endCol], in the order it was dragged
+        const selected = hotRef.current?.hotInstance?.getSelected() ?? []
+        const ranges: CellRange[] = []
+        for (const [startRow, startCol, endRow, endCol] of selected) {
+          // clicking a header selects from -1, which is the header itself
+          ranges.push({
+            firstRow: Math.max(0, Math.min(startRow, endRow)),
+            lastRow: Math.max(0, startRow, endRow),
+            firstCol: Math.max(0, Math.min(startCol, endCol)),
+            lastCol: Math.max(0, startCol, endCol),
+          })
+        }
+        return ranges
       },
     }), [])
 
