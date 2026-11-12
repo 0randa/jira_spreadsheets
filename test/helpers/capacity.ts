@@ -51,6 +51,9 @@ export const capacityFixture = <R extends JiraRow = CapacityRow>() => {
     deleteLines: async () => {
       throw new Error("Template must not delete columns or rows");
     },
+    insertLines: async () => {
+      throw new Error("Template must not insert columns or rows");
+    },
     saveResults: async () => {
       throw new Error("Template must not save results");
     },

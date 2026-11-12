@@ -25,7 +25,7 @@ import type {
   RowInputFormat
 } from "../../shared/api";
 import type { JiraRow, CapacityReadRepo } from "./capacity";
-import { shiftFormulaRefs } from "./formulaRefs";
+import { insertFormulaRefs, shiftFormulaRefs } from "./formulaRefs";
 import { isMetric } from "./query";
 import { parseCustomColumns } from "./capacityConfig";
 export const ROW_COUNT = 200;
@@ -139,6 +139,13 @@ export type SheetRepo = {
     column: "col_idx" | "row_idx",
     start: number,
     count: number,
+  ) => Promise<void>;
+  insertLines: (
+    sheetId: string,
+    column: "col_idx" | "row_idx",
+    start: number,
+    count: number,
+    size: number,
   ) => Promise<void>;
   saveColumnWidths: (
     sheetId: string,
@@ -941,6 +948,46 @@ export const saveSheetCells = async (
 };
 
 /**
+ * Checks a sheet can have lines deleted or inserted, and reads the range.
+ *
+ * @param sheet the sheet, already checked to be this project's
+ * @param axis "col" for columns, "row" for rows
+ * @param startInput the first line from the payload, 0-based
+ * @param countInput how many lines from the payload
+ * @param verb "deleted" or "inserted", for the error message
+ * @returns { start, count } once they're whole numbers inside the grid
+ * @throws if the sheet is a template or the range is bad
+ */
+const readLineRange = (
+  sheet: SheetRow,
+  axis: "col" | "row",
+  startInput: unknown,
+  countInput: unknown,
+  verb: "deleted" | "inserted",
+): { start: number; count: number } => {
+  // template sheets keep their rows in jira_rows, not cells
+  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
+    throw new Error(
+      `${axis === "col" ? "Columns" : "Rows"} can only be ${verb} on ` +
+        "Blank and Import CSV sheets.",
+    );
+  }
+
+  const size = axis === "col" ? COL_COUNT : ROW_COUNT;
+  if (
+    !Number.isInteger(startInput) ||
+    !Number.isInteger(countInput) ||
+    (startInput as number) < 0 ||
+    (countInput as number) < 1 ||
+    (startInput as number) + (countInput as number) > size
+  ) {
+    const lines = axis === "col" ? "columns" : "rows";
+    throw new Error(`Choose ${lines} inside the grid.`);
+  }
+  return { start: startInput as number, count: countInput as number };
+};
+
+/**
  * Deletes some columns or rows, moves the cells after them back
  * and fixes formulas that pointed at the moved or deleted cells.
  * not atomic: the frontend reloads on an error and never retries,
@@ -965,28 +1012,10 @@ const deleteSheetLines = async (
   countInput: unknown,
   repo: SheetRepo,
 ): Promise<GetSheetResponse> => {
-  const lines = axis === "col" ? "columns" : "rows";
   const sheet = await findProjectSheet(projectId, sheetId, repo);
-  // template sheets keep their rows in jira_rows, not cells
-  if (sheet.type !== "blank" && sheet.type !== "import_csv") {
-    throw new Error(
-      `${axis === "col" ? "Columns" : "Rows"} can only be deleted on ` +
-        "Blank and Import CSV sheets.",
-    );
-  }
-
-  const size = axis === "col" ? COL_COUNT : ROW_COUNT;
-  if (
-    !Number.isInteger(startInput) ||
-    !Number.isInteger(countInput) ||
-    (startInput as number) < 0 ||
-    (countInput as number) < 1 ||
-    (startInput as number) + (countInput as number) > size
-  ) {
-    throw new Error(`Choose ${lines} inside the grid.`);
-  }
-  const start = startInput as number;
-  const deleted = countInput as number;
+  const range = readLineRange(sheet, axis, startInput, countInput, "deleted");
+  const start = range.start;
+  const deleted = range.count;
   const field = axis === "col" ? "colIdx" : "rowIdx";
 
   // work out the new formulas before the cells move
@@ -1075,6 +1104,143 @@ export const deleteSheetRows = async (
 ): Promise<DeleteRowsResponse> => {
   const { startRow, count } = (input ?? {}) as Record<string, unknown>;
   return deleteSheetLines(
+    projectId, accountId, sheetId, "row", startRow, count, repo,
+  );
+};
+
+/**
+ * Inserts some blank columns or rows, moves the cells from there on forward
+ * and fixes formulas that pointed at the moved cells.
+ * the grid stays 200 × 26, so the last lines fall off the end:
+ * refused if anything but formatting is there, like excel.
+ * not atomic: the frontend reloads on an error and never retries,
+ * since a retry would insert more lines
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user inserting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param axis "col" to insert columns, "row" to insert rows
+ * @param startInput where the new lines go from the payload, 0-based
+ * @param countInput how many to insert from the payload
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the insert, like getSheet
+ * @throws if the sheet isn't this project's, is a template, the range is bad
+ *   or the last lines aren't blank
+ */
+const insertSheetLines = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  axis: "col" | "row",
+  startInput: unknown,
+  countInput: unknown,
+  repo: SheetRepo,
+): Promise<GetSheetResponse> => {
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
+  const { start, count } = readLineRange(
+    sheet, axis, startInput, countInput, "inserted",
+  );
+  const size = axis === "col" ? COL_COUNT : ROW_COUNT;
+  const field = axis === "col" ? "colIdx" : "rowIdx";
+  const firstPushedOff = size - count;
+  const cells = await repo.listCells(sheetId);
+
+  // refuse rather than lose what's in the lines that fall off the end
+  for (const row of cells) {
+    if (row[field] >= firstPushedOff && row.kind !== "empty") {
+      let pushedOff = axis === "col" ? `${count} columns` : `${count} rows`;
+      if (count === 1) pushedOff = axis === "col" ? "column" : "row";
+      throw new Error(`Clear the last ${pushedOff} first.`);
+    }
+  }
+
+  // work out the new formulas before the cells move
+  const rewrites: CellWrite[] = [];
+  for (const row of cells) {
+    if (row.kind !== "formula" || row.value === null) continue;
+    const value = insertFormulaRefs(row.value, axis, start, count, size);
+    if (value === row.value) continue;
+    const index = row[field];
+    rewrites.push({
+      rowIdx: row.rowIdx,
+      colIdx: row.colIdx,
+      [field]: index < start ? index : index + count,
+      kind: "formula",
+      value,
+    });
+  }
+
+  await repo.insertLines(
+    sheetId,
+    axis === "col" ? "col_idx" : "row_idx",
+    start,
+    count,
+    size,
+  );
+  if (rewrites.length > 0) {
+    await repo.upsertCells(sheetId, rewrites, accountId);
+  }
+
+  // widths move right with their cells, the new columns get the default
+  const widths = sheet.columnWidths ?? {};
+  if (axis === "col" && Object.keys(widths).length > 0) {
+    const patch: Record<string, number | null> = {};
+    for (let col = start; col < COL_COUNT; col++) {
+      patch[col] = col < start + count ? null : widths[col - count] ?? null;
+    }
+    await repo.saveColumnWidths(sheetId, patch);
+  }
+  await repo.touchSheet(sheetId);
+
+  return loadSheet(projectId, repo, sheetId, undefined, accountId);
+};
+
+/**
+ * Inserts some blank columns and moves the cells from there on right.
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user inserting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param input { startCol, count } from the payload, e.g. { 2, 1 } is a new C
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the insert, like getSheet
+ * @throws if the sheet isn't this project's, is a template, the range is bad
+ *   or the last columns aren't blank
+ */
+export const insertSheetColumns = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  input: unknown,
+  repo: SheetRepo,
+): Promise<GetSheetResponse> => {
+  const { startCol, count } = (input ?? {}) as Record<string, unknown>;
+  return insertSheetLines(
+    projectId, accountId, sheetId, "col", startCol, count, repo,
+  );
+};
+
+/**
+ * Inserts some blank rows and moves the cells from there on down.
+ *
+ * @param projectId the project from forge's context
+ * @param accountId the user inserting, from forge's context
+ * @param sheetId the sheet from the payload
+ * @param input { startRow, count } from the payload, e.g. { 2, 1 } is a new row 3
+ * @param repo where sheets and cells are stored
+ * @returns the whole sheet after the insert, like getSheet
+ * @throws if the sheet isn't this project's, is a template, the range is bad
+ *   or the last rows aren't blank
+ */
+export const insertSheetRows = async (
+  projectId: string,
+  accountId: string | null,
+  sheetId: string,
+  input: unknown,
+  repo: SheetRepo,
+): Promise<GetSheetResponse> => {
+  const { startRow, count } = (input ?? {}) as Record<string, unknown>;
+  return insertSheetLines(
     projectId, accountId, sheetId, "row", startRow, count, repo,
   );
 };

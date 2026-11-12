@@ -8,6 +8,8 @@ import {
   addSheet,
   deleteSheetColumns,
   deleteSheetRows,
+  insertSheetColumns,
+  insertSheetRows,
   listProjectSheets,
   loadSheet,
   markProjectSheetSeen,
@@ -136,6 +138,18 @@ const fakeRepo = () => {
         const index = row[field];
         if (index >= start && index < start + count) continue;
         const kept = { ...row, [field]: index < start ? index : index - count };
+        moved.set(`${kept.rowIdx}:${kept.colIdx}`, kept);
+      }
+      cells.set(sheetId, moved);
+    },
+    insertLines: async (sheetId, column, start, count, size) => {
+      const field = column === "col_idx" ? "colIdx" : "rowIdx";
+      const sheetCells = cells.get(sheetId) ?? new Map<string, CellRow>();
+      const moved = new Map<string, CellRow>();
+      for (const row of sheetCells.values()) {
+        const index = row[field];
+        if (index >= size - count) continue;
+        const kept = { ...row, [field]: index < start ? index : index + count };
         moved.set(`${kept.rowIdx}:${kept.colIdx}`, kept);
       }
       cells.set(sheetId, moved);
@@ -1388,6 +1402,40 @@ test("another project's sheet isn't found", async () => {
   await expect(
     deleteSheetColumns("10000", "abc", sheetId, { startCol: 0, count: 1 }, repo),
   ).rejects.toThrow("Sheet not found.");
+});
+
+test("inserting a column moves cells, formulas and widths right", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await sheetWithColumns(repo);
+  await saveSheetLayout("10000", sheetId, { "2": 240 }, repo);
+
+  const { cells, columnWidths } = await insertSheetColumns(
+    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  );
+
+  assert.equal(cellAt(cells, 0, 0)?.value, "a");
+  assert.equal(cellAt(cells, 0, 2), undefined);
+  assert.equal(cellAt(cells, 0, 3)?.value, "c");
+  assert.equal(cellAt(cells, 0, 5)?.value, "e");
+  assert.equal(cellAt(cells, 0, 5)?.isBold, true);
+  assert.equal(cellAt(cells, 1, 0)?.value, "=SUM(B1:F1)");
+  assert.equal(cellAt(cells, 1, 5)?.value, "=D1+F1");
+  assert.equal(cellAt(cells, 2, 5)?.value, "=A1");
+  assert.deepStrictEqual(columnWidths, { "3": 240 });
+});
+
+test("inserting a row is refused when the last row has a value", async () => {
+  const { repo } = fakeRepo();
+  const sheetId = await newSheet(repo);
+  await saveSheetCells("10000", "abc", sheetId, [
+    { rowIdx: 199, colIdx: 0, kind: "manual", value: "last" },
+  ], repo);
+
+  await expect(
+    insertSheetRows("10000", "abc", sheetId, { startRow: 0, count: 1 }, repo),
+  ).rejects.toThrow("Clear the last row first.");
+  const { cells } = await loadSheet("10000", repo, sheetId);
+  assert.equal(cellAt(cells, 199, 0)?.value, "last");
 });
 
 test("a sheet with no saved widths loads them as {}", async () => {

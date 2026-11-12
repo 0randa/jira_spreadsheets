@@ -119,6 +119,7 @@ export const importFixture = () => {
       cells.set(sheetId, stored);
     },
     deleteLines: async () => {},
+    insertLines: async () => {},
     saveColumnWidths: async () => {},
     // like the real one, only cells still holding the query that ran
     saveResults: async (sheetId, saves) => {
