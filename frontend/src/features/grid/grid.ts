@@ -1,4 +1,5 @@
 // Handsontable: types describing cell changes and their sources
+import type Handsontable from 'handsontable'
 import type { CellChange, ChangeSource } from 'handsontable'
 
 // Local grid definitions: cell types, dimensions, and coordinate keys
@@ -114,4 +115,17 @@ export const positionToReference = ({ rowIdx, colIdx }: CellPosition): string =>
     column = Math.floor((column - 1) / 26)
   }
   return `${letters}${rowIdx + 1}`
+}
+
+/**
+ * Selects a sheet's remembered cell when its grid opens, like Excel.
+ * it doesn't take keyboard focus, so focus stays on the tab that was clicked.
+ * a cell that's off the grid now (e.g. fewer Jira rows) is skipped
+ *
+ * @param hot the grid, null or undefined before it's ready
+ * @param position the cell to select, null for none
+ */
+export const selectOnOpen = (hot: Pick<Handsontable, 'selectCell'> | null | undefined, position: CellPosition | null) => {
+  if (!hot || !position) return
+  hot.selectCell(position.rowIdx, position.colIdx, position.rowIdx, position.colIdx, true, false)
 }

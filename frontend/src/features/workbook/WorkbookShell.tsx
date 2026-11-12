@@ -630,6 +630,8 @@ export function WorkbookShell() {
                 ref={gridRef}
                 table={table}
                 snapshot={tableSnapshot}
+                selectedCell={session.selection}
+                onSelection={onGridSelection}
               />
             )}
 
@@ -651,6 +653,7 @@ export function WorkbookShell() {
                 key={session.id}
                 ref={capacityRef}
                 capacity={session.capacity}
+                selectedCell={session.selection}
                 onSelection={position => {
                   selectedCellRef.current = position
                   workbook.selectCell(session.id, position)

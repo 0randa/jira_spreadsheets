@@ -530,7 +530,7 @@ test('worksheet selection survives switching and repeated grid notifications', a
     expect(currentGrid().props.selectedCell).toBe(retained)
   }
   await addSheet()
-  expect(currentGrid().props.selectedCell).toBeNull()
+  expect(currentGrid().props.selectedCell).toEqual({ rowIdx: 0, colIdx: 0 })
   await click('Sheet 1')
   expect(currentGrid().props.selectedCell).toEqual(selection)
   expect(grid.maximum).toBe(1)

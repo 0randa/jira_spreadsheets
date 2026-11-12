@@ -452,3 +452,17 @@ test('a failed CSV import shows the backend message', async () => {
   await store.importCsvFile(new File(['a'], 'data.csv'))
   expect(store.getSnapshot()).toMatchObject({ activeId: 's1', isChoosing: true, createError: 'Import failed.', needsReconcile: false })
 })
+
+test('every sheet opens on A1 and keeps its own last cell across tab switches', async () => {
+  const store = await open()
+  expect(store.getSession('s1')!.selection).toEqual({ rowIdx: 0, colIdx: 0 })
+
+  store.selectCell('s1', { rowIdx: 4, colIdx: 2 })
+  store.select('s2')
+  await tick()
+  expect(store.getSession('s2')!.selection).toEqual({ rowIdx: 0, colIdx: 0 })
+
+  store.select('s1')
+  await tick()
+  expect(store.getSession('s1')!.selection).toEqual({ rowIdx: 4, colIdx: 2 })
+})

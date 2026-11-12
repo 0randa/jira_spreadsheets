@@ -8,6 +8,7 @@ import { forwardRef, memo, useImperativeHandle, useEffect, useRef, useMemo } fro
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState, CellSnapshot } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
+import { selectOnOpen } from './grid'
 import { COL_COUNT, ROW_COUNT, ROW_HEADER_WIDTH, cellKey } from './types'
 import type {
   BorderSide,
@@ -227,6 +228,10 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
     useEffect(() => {
       hotRef.current?.hotInstance?.render()
     }, [cellFormatting])
+
+    // only when the grid opens; later selections come from the user
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(() => selectOnOpen(hotRef.current?.hotInstance, selectedCell), [])
 
     const remember = (values: unknown[][], ranges: CopyRange[]) => {
       if (!cells || !ranges.length) { internalClip = null; return }

@@ -16,6 +16,7 @@ import {
 import type { RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
 import type { CellPosition, FontProperty } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
+import { selectOnOpen } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
 
 import { WorksheetActionsDialog } from '@/features/workbook/WorksheetActionsDialog'
@@ -44,6 +45,8 @@ export type CapacityGridHandle = {
 
 type Props = {
   capacity: CapacityState
+  // the sheet's remembered cell, selected when the table first shows
+  selectedCell?: CellPosition | null
   onSelection?: (position: CellPosition) => void
 }
 
@@ -153,12 +156,17 @@ const styleCell = (
 }
 
 export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
-  function CapacityGrid({ capacity, onSelection }, ref) {
+  function CapacityGrid({ capacity, selectedCell = null, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
     const snapshot = useSyncExternalStore(
       capacity.subscribe,
       capacity.getSnapshot,
     )
+
+    // the table only shows once someone has work, so select the cell then
+    const hasRows = snapshot.rows.length > 0
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(() => { if (hasRows) selectOnOpen(hotRef.current?.hotInstance, selectedCell) }, [hasRows])
 
     const [pendingDelete, setPendingDelete] = useState<{
       ids: string[]
