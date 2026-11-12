@@ -179,12 +179,13 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira sessions reload their rows. Formatting, column widths, tab changes and Sprint Capacity sheets still need a reload.
-    - Notifications of changes since the last visit are not implemented.
+    - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid update; From Jira and Sprint Capacity live updates don't move it.
     - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
   - How:
     - `workbookState` gets a subscribe-only token (`getRealtimeToken`) and subscribes to the project's channel; it renews before the token expires.
     - An event names a sheet. If that session is loaded, wait for its own saves, refetch it with `getSheet`, and write only cells nobody has touched locally since.
     - Remote writes are not saved again and are not added to undo.
+    - A session's first `getSheet` keeps `lastSeenAt`, `jiraChangedAt` and `lastSyncedAt` as `session.visit`, then calls `markSheetSeen` once the sheet is shown. Later loads keep the first times, because they would return the visit just recorded. `refreshSheet` returns the sheet's `lastSyncedAt` and `jiraChangedAt` after the run, and each sheet type's refresh controller hands them to `workbookState`.
   - Justification:
     - Events carry ids only, so data is always read back through the checked `getSheet` resolver.
     - Revision checks keep a late refetch from overwriting a newer local edit.
@@ -332,10 +333,11 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Undo/redo and copy/paste work.
-    - Font, font size, bold, italic, strikethrough, text colour, fill colour and left/centre/right align apply to the selected cell, show straight away and are saved. "No fill" clears the fill.
-    - Formatting applies to one selected cell, not a range.
-    - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover.
-    - The Borders menu has 13 options in three groups, each with an icon: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. An option sets only the sides it lists and keeps the cell's others; No Border clears them all. Outside Borders matches All Borders while formatting applies to one cell. Lines are grey: thin, thick or double.
+    - Font, font size, bold, italic, strikethrough, text colour, fill colour, borders and left/centre/right align apply to every selected cell (a dragged range, a row or column header, or several Ctrl-click ranges), show straight away and are saved in one request. "No fill" clears the fill.
+    - Bold, italic and strikethrough follow the active cell, as in Excel: if it has the style, it's removed from the whole selection, otherwise it's added to all of it.
+    - Sprint Capacity sheets still format one cell at a time.
+    - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover. When the toolbar is too narrow, formatting groups that don't fit fold, from the right, into a ⋮ More tools popup; the Jira query control always stays in the row.
+    - The Borders button opens a compact popup of 13 icon-only options in three rows, with each name shown on hover: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. On a range, an option draws only the edges of the range it names, as in Excel: Bottom Border is the bottom row's bottom, Outside Borders and Thick Box are the outline, and All Borders also draws every line between the cells, each once. Sides an option doesn't draw keep their line. No Border clears every selected cell, plus the lines neighbouring cells outside the selection draw along its edges, saved in one request. Lines are grey: thin, thick or double.
     - The text align menu shows an icon for each option, and its button shows the selected cell's alignment.
     - On the selected cell, the blue selection outline hides that cell's borders until another cell is selected.
     - Sum opens placeholder content.
@@ -368,14 +370,16 @@
 
 - Frontend:
   - Status: ✅ Implemented.
-    - Supported Count queries and connected sessions work; additional metrics and the Metric control remain unfinished.
+    - The Metric control offers Count of work items, Story points and Time taken (hours); all three run and are saved.
+    - The toolbar button is **Insert Metric** with a + icon. Hovering it explains what it does and what each metric adds up; the Metric control shows a one-line hint for the chosen metric. From Jira sheets keep a plain **Filter** button.
     - Saved filters remains disabled.
     - The API marks counts as approximate; the UI has no approximation indicator.
   - How:
     - `WorkbookShell` injects `CellQueryDialog` through `queryControl`, using `useCellQuery` callbacks from the active worksheet.
     - `useFilterOptions` loads and caches selectable filter values, ignores stale replies and surfaces lookup failures.
     - `jql.ts` builds supported Basic JQL by quoting/escaping ordinary values, grouping choices within a field with `IN`, joining fields with `AND`, and preserving expressions such as `currentUser()` and `EMPTY`.
-    - Filter opens Basic; Save appears only on Basic. Empty Basic criteria count the current project's issues.
+    - Insert Metric opens Basic; Save appears only on Basic. Empty Basic criteria count the current project's issues.
+    - Metric descriptions live with the options in `fields.ts`, so the tooltip and the hint use the same wording.
     - Raw JQL uses Run query, trims input and rejects empty text.
     - Basic and raw JQL remain independent; they do not synchronise.
     - Cancel closes the popup but retains Basic selections.

@@ -24,6 +24,9 @@ export const cellKey = (rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
 export type CellPosition = { rowIdx: number; colIdx: number }
 
+/** A block of selected cells, 0-based, first to last inclusive. */
+export type CellRange = { firstRow: number; lastRow: number; firstCol: number; lastCol: number }
+
 /**
  * How one cell looks in the grid.
  * built from the saved cell, then replaced by toolbar changes
@@ -73,4 +76,6 @@ export type SpreadsheetGridHandle = {
   writeCell: (position: CellPosition, value: string | number, source: GridWriteSource) => void
   copy: () => void
   paste: () => Promise<void>
+  /** Every selected block, Ctrl-click adds more; [] with nothing selected. */
+  getSelectedRanges: () => CellRange[]
 }

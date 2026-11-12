@@ -13,9 +13,9 @@ import { refreshSheet } from '@/api/sync'
 import { runQuery } from '@/api/queries'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse } from '../../shared/api'
 import type { CellState } from '@/features/grid/cellState'
-import type { SpreadsheetGridHandle } from '@/features/grid/types'
+import type { CellRange, SpreadsheetGridHandle } from '@/features/grid/types'
 
-vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() }))
+vi.mock('@/api/sheets', () => ({ getSheet: vi.fn(), listSheets: vi.fn(), createSheet: vi.fn() , markSheetSeen: vi.fn(async () => ({ ok: true as const })) }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
@@ -75,7 +75,7 @@ vi.mock('@atlaskit/primitives', () => ({
 type MockToolbarProps = {
   queryControl: ReactNode
   onSetFillColor: (position: { rowIdx: number; colIdx: number }, fillColor: string | null) => void
-  onSetBorder: (position: { rowIdx: number; colIdx: number }, lines: { bottom: 'thick' }) => void
+  onSetBorder: (position: { rowIdx: number; colIdx: number }, lines: { bottom: 'thick' } | null, inside: boolean) => void
 }
 vi.mock('@/features/toolbar/SpreadsheetToolbar', () => ({
   SpreadsheetToolbar: ({ queryControl, onSetFillColor, onSetBorder }: MockToolbarProps) => {
@@ -84,9 +84,12 @@ vi.mock('@/features/toolbar/SpreadsheetToolbar', () => ({
       onClick: () => onSetFillColor({ rowIdx: 0, colIdx: 0 }, '#ABCDEF'),
     }, 'Fill A1')
     const topBorderButton = createElement('button', {
-      onClick: () => onSetBorder({ rowIdx: 0, colIdx: 0 }, { bottom: 'thick' }),
+      onClick: () => onSetBorder({ rowIdx: 0, colIdx: 0 }, { bottom: 'thick' }, false),
     }, 'Thick bottom border A1')
-    return createElement('div', null, queryControl, fillButton, topBorderButton)
+    const noBorderButton = createElement('button', {
+      onClick: () => onSetBorder({ rowIdx: 1, colIdx: 1 }, null, false),
+    }, 'No border B2')
+    return createElement('div', null, queryControl, fillButton, topBorderButton, noBorderButton)
   },
 }))
 vi.mock('@/features/jira-query/CellQueryDialog', () => ({
@@ -94,7 +97,8 @@ vi.mock('@/features/jira-query/CellQueryDialog', () => ({
     createElement('button', { onClick: () => onRunJql('status = Done', 'count') }, 'Run raw query'),
 }))
 
-const grid = vi.hoisted(() => ({ mounted: vi.fn(), unmounted: vi.fn(), write: vi.fn() }))
+// ranges is what the grid reports as selected, [] means just the active cell
+const grid = vi.hoisted(() => ({ mounted: vi.fn(), unmounted: vi.fn(), write: vi.fn(), ranges: [] as CellRange[] }))
 vi.mock('@/features/grid/SpreadsheetGrid', () => ({
   SpreadsheetGrid: forwardRef<SpreadsheetGridHandle, Record<string, unknown>>((props, ref) => {
     useEffect(() => {
@@ -116,6 +120,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       writeCell: grid.write,
       copy: () => {},
       paste: async () => {},
+      getSelectedRanges: () => grid.ranges,
     }), [])
     return createElement('div', { ...props, 'data-testid': 'mock-grid' })
   }),
@@ -125,6 +130,7 @@ let renderer: ReactTestRenderer | undefined
 const emptySheet: GetSheetResponse = { sheet: { id: 'saved-sheet', name: 'Delivery summary', type: 'blank', order: 0 }, columnWidths: {}, cells: [] }
 
 beforeEach(() => {
+  grid.ranges = []
   vi.clearAllMocks()
   vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet] })
   vi.mocked(getSheet).mockResolvedValue(emptySheet)
@@ -270,6 +276,21 @@ test('a saved fill colour reaches the grid and a new one is saved', async () => 
   expect(fillColorInGrid()).toBe('#ABCDEF')
 })
 
+test('a fill colour reaches every selected cell in one save', async () => {
+  vi.mocked(getSheet).mockResolvedValue(emptySheet)
+  const root = await openWorkbook()
+  grid.ranges = [{ firstRow: 0, lastRow: 1, firstCol: 0, lastCol: 1 }]
+
+  await act(async () => { button('Fill A1').props.onClick() })
+
+  expect(saveCells).toHaveBeenCalledExactlyOnceWith('saved-sheet', [
+    { rowIdx: 0, colIdx: 0, fillColor: '#ABCDEF' }, { rowIdx: 0, colIdx: 1, fillColor: '#ABCDEF' },
+    { rowIdx: 1, colIdx: 0, fillColor: '#ABCDEF' }, { rowIdx: 1, colIdx: 1, fillColor: '#ABCDEF' },
+  ])
+  const gridProps = root.findByProps({ 'data-testid': 'mock-grid' }).props
+  expect(gridProps.cellFormatting.get('1:1').fillColor).toBe('#ABCDEF')
+})
+
 test('the formula bar shows the selected cell\'s formula, not its result', async () => {
   vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
     sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'formula', value: '=1+1',
@@ -304,7 +325,7 @@ test('pressing Enter in the formula bar saves the edit like typing in the cell',
 test('a thick bottom border keeps the top border the cell already has', async () => {
   const savedTop = { color: '#000000', style: 'thin' as const }
   vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
-    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hello',
+    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'formula', value: '=1+1',
     isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
     isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: { top: savedTop },
   }] })
@@ -316,6 +337,35 @@ test('a thick bottom border keeps the top border the cell already has', async ()
   expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, borders: expectedBorders }])
   const gridProps = root.findByProps({ 'data-testid': 'mock-grid' }).props
   expect(gridProps.cellFormatting.get('0:0').borders).toEqual(expectedBorders)
+})
+
+test('No Border also clears the neighbours\' lines along the cell\'s edges', async () => {
+  const line = { color: '#8590A2', style: 'thin' as const }
+  const savedCell = (rowIdx: number, colIdx: number, borders: object) => ({
+    sheetId: 'saved-sheet', rowIdx, colIdx, kind: 'empty' as const, value: null,
+    isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+    isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders,
+  })
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [
+    savedCell(1, 1, { top: line, right: line, bottom: line, left: line }), // B2, being cleared
+    savedCell(0, 1, { top: line, bottom: line }), // B1 above: keeps its top
+    savedCell(2, 1, { top: line }), // B3 below: nothing left
+    savedCell(1, 0, { top: line }), // A2 left: no line on B2's edge, untouched
+  ] })
+  const root = await openWorkbook()
+
+  await act(async () => { button('No border B2').props.onClick() })
+
+  expect(saveCells).toHaveBeenCalledWith('saved-sheet', [
+    { rowIdx: 1, colIdx: 1, borders: null },
+    { rowIdx: 0, colIdx: 1, borders: { top: line } },
+    { rowIdx: 2, colIdx: 1, borders: null },
+  ])
+  const formatting = root.findByProps({ 'data-testid': 'mock-grid' }).props.cellFormatting
+  expect(formatting.get('1:1').borders).toBeNull()
+  expect(formatting.get('0:1').borders).toEqual({ top: line })
+  expect(formatting.get('2:1').borders).toBeNull()
+  expect(formatting.get('1:0').borders).toEqual({ top: line })
 })
 
 test('Refresh is disabled until the listed worksheet has loaded', async () => {

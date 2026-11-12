@@ -1,5 +1,5 @@
-import type { Cell, SheetSummary, GetSheetResponse } from '../../../../shared/api'
-import { createSheet, getSheet, importCsv, listSheets, renameSheet, deleteSheet } from '@/api/sheets'
+import type { Cell, SheetSummary, GetSheetResponse, RefreshSheetResponse } from '../../../../shared/api'
+import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet } from '@/api/sheets'
 import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
 import { subscribeSheetEvents } from '@/api/realtime'
@@ -18,13 +18,24 @@ import type { CapacityState } from '@/features/capacity/capacityState'
 import { createCapacityRefreshController } from '@/features/capacity/capacitySync'
 import { createTableState } from '@/features/jira-table/tableState'
 import type { TableState } from '@/features/jira-table/tableState'
+import type { SheetVisit } from './updateNotice'
 
+// ---- types ----
+
+/**
+ * Where one worksheet's load is up to.
+ * From Jira sheets use 'ready' with an empty grid; their rows live in session.table
+ */
 export type SheetLoad =
   | { state: 'loading' }
   | { state: 'error'; message: string }
   | { state: 'ready'; grid: string[][]; cells: Cell[]; sheet: SheetSummary }
   | { state: 'capacity-ready'; template: GetSheetResponse; sheet: SheetSummary }
-  
+
+/**
+ * Everything one open worksheet owns. It outlives the mounted grid, so
+ * switching tabs never drops pending saves, queries or refreshes
+ */
 export type WorksheetSession = {
   id: string
   load: SheetLoad
@@ -37,13 +48,20 @@ export type WorksheetSession = {
   sync: RefreshController | null
   // From Jira sheets only; their cells/queue/query/sync stay null
   table: TableState | null
+  // the visit times from the first load, for the header's update notice
+  visit: SheetVisit | null
   cleanup: (() => void)[]
 }
-export type RenameFailure = { kind: 'conflict' | 'error'; message: string }
-type Workspace = {
-  mutating: boolean
-  deletionErrors: Record<string, string>
 
+/** Why a rename didn't go through: a name clash, or anything else. */
+export type RenameFailure = { kind: 'conflict' | 'error'; message: string }
+
+/** The workbook-wide state the UI reads: the tab list and what's in progress. */
+type Workspace = {
+  // a rename or sheet delete is running
+  mutating: boolean
+  // sheets a delete failed on, by id; they stay read-only until a retry works
+  deletionErrors: Record<string, string>
   state: 'loading' | 'ready' | 'error'
   error: string
   sheets: SheetSummary[]
@@ -51,104 +69,227 @@ type Workspace = {
   isChoosing: boolean
   creating: boolean
   createError: string
+  // a create may or may not have happened, so the list must be reloaded first
   needsReconcile: boolean
+  // bumps on every publish, so React sees a new snapshot
   revision: number
 }
-const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-/** Workbook-lifetime ownership. A tab switch detaches a grid, never its pending work. */
+/** The text of a thrown value, for showing to the user. */
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+/**
+ * Makes the store that owns the workbook for its whole life.
+ * a tab switch detaches a grid, never its pending work
+ *
+ * @returns the store's read and action methods
+ */
 export function createWorkbookState() {
-  let state: Workspace = { mutating: false, deletionErrors: {}, state: 'loading', error: '', sheets: [], activeId: null,
-    isChoosing: false, creating: false, createError: '', needsReconcile: false, revision: 0 }
+  // ---- store state ----
+
+  let state: Workspace = {
+    mutating: false,
+    deletionErrors: {},
+    state: 'loading',
+    error: '',
+    sheets: [],
+    activeId: null,
+    isChoosing: false,
+    creating: false,
+    createError: '',
+    needsReconcile: false,
+    revision: 0,
+  }
   const sessions = new Map<string, WorksheetSession>()
   const listeners = new Set<() => void>()
   let alive = false
+  // bumps on dispose, so work started before it can tell it's stale
   let generation = 0
   let listRequest = 0
+
+  /**
+   * Applies a change and tells every listener. Does nothing once disposed.
+   *
+   * @param patch the fields to change, or nothing to just re-render
+   */
   const publish = (patch: Partial<Workspace> = {}) => {
     if (!alive) return
     state = { ...state, ...patch, revision: state.revision + 1 }
     listeners.forEach(listener => listener())
   }
+
+  /**
+   * Whether async work may still change the store.
+   * false once the store is disposed or restarted since the work began
+   *
+   * @param generationAtStart the generation when the work started
+   * @returns true if it's still safe to apply the result
+   */
+  const isCurrent = (generationAtStart: number) => alive && generation === generationAtStart
+
+  // ---- sessions ----
+
+  /**
+   * Moves the header's sync times to the ones a refresh or refetch sent back.
+   * lastSeenAt stays, so the changed-since-last-visit notice doesn't change while open
+   *
+   * @param session the sheet that was refreshed
+   * @param times the sheet's times after it, from refreshSheet or getSheet
+   */
+  const updateSyncTimes = (session: WorksheetSession, times: Pick<RefreshSheetResponse, 'lastSyncedAt' | 'jiraChangedAt'>) => {
+    if (!session.visit) return
+    session.visit = {
+      ...session.visit,
+      lastSyncedAt: times.lastSyncedAt ?? session.visit.lastSyncedAt,
+      jiraChangedAt: times.jiraChangedAt ?? session.visit.jiraChangedAt,
+    }
+    publish()
+  }
+
+  /**
+   * Sets up a Sprint Capacity session: its own state, save queue and refresh.
+   *
+   * @param session the session to fill
+   * @param response the sheet from getSheet
+   * @param sheet the tab's details
+   */
+  const startCapacitySession = (session: WorksheetSession, response: GetSheetResponse, sheet: SheetSummary) => {
+    const capacity = createCapacityState(session.id, response)
+    session.capacity = capacity
+    session.queue = capacity.queue
+    session.sync = createCapacityRefreshController(session.id, capacity, times => updateSyncTimes(session, times))
+
+    session.cleanup.push(
+      capacity.queue.onChange(status => {
+        session.saveStatus = status
+        publish()
+      }),
+      session.sync.subscribe(publish),
+    )
+
+    session.load = {
+      state: 'capacity-ready',
+      template: response,
+      sheet,
+    }
+  }
+
+  /**
+   * Sets up a From Jira session. Its rows live in the table state,
+   * so load gets an empty grid
+   *
+   * @param session the session to fill
+   * @param response the sheet from getSheet
+   * @param sheet the tab's details
+   */
+  const startTableSession = (session: WorksheetSession, response: GetSheetResponse, sheet: SheetSummary) => {
+    const table = createTableState(session.id, response, times => updateSyncTimes(session, times))
+    session.table = table
+
+    session.cleanup.push(
+      table.subscribe(() => {
+        session.saveStatus = table.getSnapshot().saveStatus
+        publish()
+      }),
+    )
+
+    session.load = {
+      state: 'ready',
+      grid: [],
+      cells: [],
+      sheet,
+    }
+  }
+
+  /**
+   * Sets up a Blank Grid or Import CSV session: cells, save queue, Jira queries and refresh.
+   *
+   * @param session the session to fill
+   * @param response the sheet from getSheet
+   * @param sheet the tab's details
+   */
+  const startGridSession = (session: WorksheetSession, response: GetSheetResponse, sheet: SheetSummary) => {
+    const { data, jql, results } = cellsToGrid(response.cells)
+
+    const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
+    const cells = createCellState(data, jql, queue, results)
+    session.cells = cells
+    session.queue = queue
+    session.query = createQueryController(cells)
+    session.sync = createRefreshController(session.id, cells, times => updateSyncTimes(session, times))
+    session.cleanup.push(
+      queue.onChange(status => {
+        session.saveStatus = status
+        publish()
+      }),
+      session.query.subscribe(publish),
+      session.sync.subscribe(publish),
+    )
+
+    session.load = {
+      state: 'ready',
+      grid: data,
+      cells: response.cells,
+      sheet,
+    }
+  }
+
+  /**
+   * Fetches a sheet and sets up its session for its type.
+   * a late answer for a closed, replaced or deleted sheet is dropped
+   *
+   * @param session the session to fill
+   */
   const load = async (session: WorksheetSession) => {
     const generationAtStart = generation
     session.load = { state: 'loading' }
     publish()
     try {
       const response = await getSheet(session.id)
-      if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session || state.deletionErrors[session.id]) return
+      const isStale = !isCurrent(generationAtStart) || sessions.get(session.id) !== session
+      if (isStale || state.deletionErrors[session.id]) return
       if (response.sheet.id !== session.id) throw new Error('The server returned a different worksheet.')
       const sheet = state.sheets.find(item => item.id === session.id) ?? response.sheet
 
+      // keep the first load's times: once marked seen, a retry would get this
+      // visit back as lastSeenAt and the notice would disappear
+      const isFirstVisit = session.visit === null
+      if (isFirstVisit) {
+        session.visit = {
+          lastSeenAt: response.lastSeenAt ?? null,
+          jiraChangedAt: response.jiraChangedAt ?? null,
+          lastSyncedAt: response.lastSyncedAt ?? null,
+        }
+      }
+
+      /** Shows the loaded sheet, then records the visit the first time. */
+      const showLoaded = () => {
+        publish()
+        // a failed mark only means the notice shows again next visit
+        if (isFirstVisit) markSheetSeen(session.id).catch(() => {})
+      }
+
       if (response.sheet.type === 'sprint_capacity') {
-        const capacity = createCapacityState(session.id, response)
-        session.capacity = capacity
-        session.queue = capacity.queue
-        session.sync = createCapacityRefreshController(session.id, capacity)
-
-        session.cleanup.push(
-          capacity.queue.onChange(status => {
-            session.saveStatus = status
-            publish()
-          }),
-          session.sync.subscribe(publish),
-        )
-
-        session.load = {
-          state: 'capacity-ready',
-          template: response,
-          sheet,
-        }
-
-        publish()
-        return
+        startCapacitySession(session, response, sheet)
+      } else if (response.sheet.type === 'from_jira') {
+        startTableSession(session, response, sheet)
+      } else {
+        startGridSession(session, response, sheet)
       }
-
-      if (response.sheet.type === 'from_jira') {
-        const table = createTableState(session.id, response)
-        session.table = table
-
-        session.cleanup.push(
-          table.subscribe(() => {
-            session.saveStatus = table.getSnapshot().saveStatus
-            publish()
-          }),
-        )
-
-        session.load = {
-          state: 'ready',
-          grid: [],
-          cells: [],
-          sheet,
-        }
-
-        publish()
-        return
-      }
-
-      const { data, jql, results } = cellsToGrid(response.cells)
-
-      const queue = createSaveQueue(inputs => saveCells(session.id, inputs))
-      const cells = createCellState(data, jql, queue, results)
-      session.cells = cells
-      session.queue = queue
-      session.query = createQueryController(cells)
-      session.sync = createRefreshController(session.id, cells)
-      session.cleanup.push(queue.onChange(status => { session.saveStatus = status; publish() }),
-        session.query.subscribe(publish), session.sync.subscribe(publish))
-      session.load = {
-        state: 'ready',
-        grid: data,
-        cells: response.cells,
-        sheet,
-      }
-      publish()
+      showLoaded()
     } catch (error) {
-      if (!alive || generationAtStart !== generation || sessions.get(session.id) !== session) return
-      session.load = { state: 'error', message: message(error) }
+      if (!isCurrent(generationAtStart) || sessions.get(session.id) !== session) return
+      session.load = { state: 'error', message: errorMessage(error) }
       publish()
     }
   }
+
+  /**
+   * Opens a session for a sheet and starts loading it, unless it's already open
+   * or blocked by a failed delete.
+   *
+   * @param id the sheet
+   */
   const ensureSession = (id: string) => {
     if (sessions.has(id) || state.deletionErrors[id]) return
     const session: WorksheetSession = {
@@ -162,40 +303,18 @@ export function createWorkbookState() {
       sync: null,
       capacity: null,
       table: null,
+      visit: null,
       cleanup: [],
     }
     sessions.set(id, session)
     void load(session)
   }
-  const list = async () => {
-    const ticket = ++listRequest
-    const generationAtStart = generation
-    publish({ state: 'loading', error: '' })
-    try {
-      const { sheets } = await listSheets()
-      if (!alive || generationAtStart !== generation || ticket !== listRequest) return
-      const activeId = sheets[0]?.id ?? null
-      publish({ state: 'ready', sheets, activeId, isChoosing: !activeId })
-      if (activeId) ensureSession(activeId)
-    } catch (error) {
-      if (alive && generationAtStart === generation && ticket === listRequest) publish({ state: 'error', error: message(error) })
-    }
-  }
-  const reconcile = async () => {
-    if (state.creating) return
-    const generationAtStart = generation
-    publish({ creating: true, needsReconcile: true })
-    try {
-      const { sheets } = await listSheets()
-      if (!alive || generationAtStart !== generation) return
-      const activeId = sheets.some(sheet => sheet.id === state.activeId) ? state.activeId : null
-      publish({ sheets, activeId, needsReconcile: false })
-    } catch {
-      if (alive && generationAtStart === generation) publish({ createError: 'Could not confirm creation or reload worksheets. Reload the list before trying to create another worksheet.' })
-    } finally {
-      if (alive && generationAtStart === generation) publish({ creating: false })
-    }
-  }
+
+  /**
+   * Stops everything a session runs and forgets it.
+   *
+   * @param id the sheet
+   */
   const disposeSession = (id: string) => {
     const session = sessions.get(id)
     if (!session) return
@@ -207,53 +326,168 @@ export function createWorkbookState() {
     session.capacity?.dispose()
     sessions.delete(id)
   }
-  const remove = (id: string) => {
-    const index = state.sheets.findIndex(sheet => sheet.id === id)
-    const sheets = state.sheets.filter(sheet => sheet.id !== id)
-    const activeId = state.activeId === id ? (sheets[index] ?? sheets[index - 1])?.id ?? null : state.activeId
-    const deletionErrors = { ...state.deletionErrors }
-    delete deletionErrors[id]
-    disposeSession(id)
-    publish({ sheets, activeId, deletionErrors,
-      isChoosing: !activeId || (state.activeId !== id && state.isChoosing) })
-    if (activeId) ensureSession(activeId)
+
+  // ---- sheet list and tabs ----
+
+  /** Loads the tab list and opens the first sheet, or the chooser if there are none. */
+  const list = async () => {
+    const ticket = ++listRequest
+    const generationAtStart = generation
+    publish({ state: 'loading', error: '' })
+    try {
+      const { sheets } = await listSheets()
+      // a newer list call wins
+      if (!isCurrent(generationAtStart) || ticket !== listRequest) return
+      const activeId = sheets[0]?.id ?? null
+      publish({ state: 'ready', sheets, activeId, isChoosing: !activeId })
+      if (activeId) ensureSession(activeId)
+    } catch (error) {
+      if (isCurrent(generationAtStart) && ticket === listRequest) {
+        publish({ state: 'error', error: errorMessage(error) })
+      }
+    }
   }
-  const updateMetadata = (sheet: SheetSummary) => {
-    const session = sessions.get(sheet.id)
-    if (session?.load.state === 'ready' || session?.load.state === 'capacity-ready' ) session.load = { ...session.load, sheet }
-    publish({ sheets: state.sheets.map(item => item.id === sheet.id ? sheet : item) })
+
+  /**
+   * Reloads the tab list after a create we couldn't confirm.
+   * creating stays blocked until it works
+   */
+  const reconcile = async () => {
+    if (state.creating) return
+    const generationAtStart = generation
+    publish({ creating: true, needsReconcile: true })
+    try {
+      const { sheets } = await listSheets()
+      if (!isCurrent(generationAtStart)) return
+      const activeId = sheets.some(sheet => sheet.id === state.activeId) ? state.activeId : null
+      publish({ sheets, activeId, needsReconcile: false })
+    } catch {
+      if (isCurrent(generationAtStart)) {
+        publish({ createError: 'Could not confirm creation or reload worksheets. Reload the list before trying to create another worksheet.' })
+      }
+    } finally {
+      if (isCurrent(generationAtStart)) publish({ creating: false })
+    }
   }
-  // Reconcile only metadata for this operation: never replace retained cell sessions.
-  const reconcileTarget = async (id: string) => {
-    const { sheets } = await listSheets()
-    return sheets.find(sheet => sheet.id === id)
-  }
-  const uncertainRenames = new Set<string>()
-  // An { error } result means nothing was made; a throw means we can't tell, so reconcile.
+
+  /**
+   * Makes a sheet with the given request and opens it.
+   * an { error } result means nothing was made; a throw means we can't tell, so reconcile
+   *
+   * @param send the create or import call
+   */
   const create = async (send: () => Promise<{ sheet: SheetSummary } | { error: { message: string } }>) => {
     if (!alive || state.state !== 'ready' || state.creating || state.mutating || state.needsReconcile) return
     const generationAtStart = generation
     publish({ creating: true, createError: '' })
     try {
       const result = await send()
-      if (!alive || generationAtStart !== generation) return
-      if ('error' in result) { publish({ creating: false, createError: result.error.message }); return }
+      if (!isCurrent(generationAtStart)) return
+      if ('error' in result) {
+        publish({ creating: false, createError: result.error.message })
+        return
+      }
       const { sheet } = result
-      const sheets = [...state.sheets.filter(item => item.id !== sheet.id), sheet].sort((a, b) => a.order - b.order)
+      const otherSheets = state.sheets.filter(item => item.id !== sheet.id)
+      const sheets = [...otherSheets, sheet].sort((a, b) => a.order - b.order)
       publish({ sheets, activeId: sheet.id, isChoosing: false, creating: false })
       ensureSession(sheet.id)
     } catch {
-      if (!alive || generationAtStart !== generation) return
+      if (!isCurrent(generationAtStart)) return
       publish({ creating: false, needsReconcile: true,
         createError: 'Could not confirm worksheet creation. Check the reloaded tabs before trying again.' })
       await reconcile()
     }
   }
 
-  // Live edits: one project subscription. An event only says which sheet changed,
-  // so a loaded session refetches it. One run per sheet; an event mid-run reruns once.
+  /**
+   * Drops a deleted sheet's tab and session, and picks the tab to show next.
+   *
+   * @param id the deleted sheet
+   */
+  const remove = (id: string) => {
+    const index = state.sheets.findIndex(sheet => sheet.id === id)
+    const sheets = state.sheets.filter(sheet => sheet.id !== id)
+    const wasActive = state.activeId === id
+
+    // the deleted tab's right neighbour takes its place, else its left one
+    let nextActiveId = state.activeId
+    if (wasActive) {
+      const neighbour = sheets[index] ?? sheets[index - 1]
+      nextActiveId = neighbour?.id ?? null
+    }
+
+    const deletionErrors = { ...state.deletionErrors }
+    delete deletionErrors[id]
+    disposeSession(id)
+    publish({
+      sheets,
+      activeId: nextActiveId,
+      deletionErrors,
+      isChoosing: !nextActiveId || (!wasActive && state.isChoosing),
+    })
+    if (nextActiveId) ensureSession(nextActiveId)
+  }
+
+  /**
+   * Puts a sheet's new name and details into its tab and its open session.
+   *
+   * @param sheet the sheet as the backend now has it
+   */
+  const updateMetadata = (sheet: SheetSummary) => {
+    const session = sessions.get(sheet.id)
+    if (session?.load.state === 'ready' || session?.load.state === 'capacity-ready') {
+      session.load = { ...session.load, sheet }
+    }
+    publish({ sheets: state.sheets.map(item => item.id === sheet.id ? sheet : item) })
+  }
+
+  /**
+   * Looks up a sheet in a fresh tab list. Only the metadata is reconciled;
+   * open cell sessions are never replaced
+   *
+   * @param id the sheet
+   * @returns the sheet, or undefined if it no longer exists
+   * @throws if the list can't be loaded
+   */
+  const reconcileTarget = async (id: string) => {
+    const { sheets } = await listSheets()
+    return sheets.find(sheet => sheet.id === id)
+  }
+
+  /**
+   * Checks the tab list and drops the sheet's tab if the backend no longer has it.
+   * used when a delete may already have happened without us hearing back
+   *
+   * @param id the sheet
+   * @param generationAtStart the generation when the delete started
+   * @returns 'removed' if it was gone, 'present' if it's still there,
+   * or 'stale' if the store was disposed meanwhile and nothing was changed
+   * @throws if the list can't be loaded
+   */
+  const removeIfGone = async (id: string, generationAtStart: number) => {
+    const current = await reconcileTarget(id)
+    if (!isCurrent(generationAtStart)) return 'stale'
+    if (current) return 'present'
+    remove(id)
+    return 'removed'
+  }
+
+  // renames that failed without an answer; the next try checks the list first
+  const uncertainRenames = new Set<string>()
+
+  // ---- live updates ----
+  // one project subscription. An event only says which sheet changed, so a
+  // loaded session refetches it. One run per sheet; an event mid-run reruns once
+
   const rerun = new Map<string, boolean>()
 
+  /**
+   * Refetches a loaded sheet after a Realtime event and shows other viewers' changes.
+   * cells edited here since the refetch began are left alone
+   *
+   * @param id the sheet the event was about
+   */
   const syncRemote = async (id: string) => {
     if (rerun.has(id)) {
       rerun.set(id, true)
@@ -264,7 +498,10 @@ export function createWorkbookState() {
         rerun.set(id, false)
 
         const session = sessions.get(id)
-        if (session?.table && !state.deletionErrors[id]) { await session.table.remote(); continue }
+        if (session?.table && !state.deletionErrors[id]) {
+          await session.table.remote()
+          continue
+        }
         if (!session?.cells || state.deletionErrors[id]) break
 
         const cells = session.cells
@@ -274,6 +511,7 @@ export function createWorkbookState() {
         if (!alive || sessions.get(id) !== session) break
 
         cells.remote(seen, cellsToSnapshots(response.cells))
+        updateSyncTimes(session, response)
       } while (rerun.get(id))
     } catch {
       // A missed update; the next event, resubscription or reload catches up.
@@ -285,12 +523,14 @@ export function createWorkbookState() {
   let subscription: { unsubscribe: () => Promise<void> } | null = null
   let renewTimer: ReturnType<typeof setTimeout> | undefined
 
+  /** Stops the Realtime subscription and its renew timer. */
   const unlisten = () => {
     clearTimeout(renewTimer)
     subscription?.unsubscribe().catch(() => {})
     subscription = null
   }
 
+  /** Subscribes to the project's sheet events, and renews before the token runs out. */
   const listen = async () => {
     const generationAtStart = generation
     try {
@@ -300,7 +540,7 @@ export function createWorkbookState() {
       )
 
       // Closed meanwhile, or another resubscribe already won.
-      if (!alive || generationAtStart !== generation || subscription) {
+      if (!isCurrent(generationAtStart) || subscription) {
         next.unsubscribe().catch(() => {})
         return
       }
@@ -313,13 +553,13 @@ export function createWorkbookState() {
         Math.max(next.expiresAt * 1000 - Date.now() - 60_000, 10_000)
       )
     } catch {
-      if (alive && generationAtStart === generation) {
+      if (isCurrent(generationAtStart)) {
         renewTimer = setTimeout(() => void relisten(), 30_000)
       }
     }
   }
 
-  // Events may have been missed while unsubscribed, so refetch every loaded sheet.
+  /** Resubscribes, then refetches every loaded sheet, since events may have been missed. */
   const relisten = async () => {
     unlisten()
     await listen()
@@ -328,17 +568,44 @@ export function createWorkbookState() {
       void syncRemote(id)
     }
   }
+
+  // ---- the store's API ----
+
   return {
+    /** The current workspace, for useSyncExternalStore. */
     getSnapshot: () => state,
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+
+    /**
+     * Calls the listener after every change.
+     *
+     * @param listener called with no arguments
+     * @returns a function that stops it
+     */
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+
+    /** The open session for a sheet, or null. */
     getSession: (id: string | null) => id ? sessions.get(id) ?? null : null,
+
+    /** Every open session, e.g. to show other tabs' errors. */
     getSessions: () => [...sessions.values()],
+
+    /** Makes and opens a Blank Grid sheet. */
     createBlank: () => create(() => createSheet({ type: 'blank' })),
+
+    /** Makes and opens a Sprint Capacity sheet for a sprint. */
     createSprint: (sprintId: number) =>
       create(() => createSheet({ type: 'sprint_capacity', config: { sprintId } })),
-    // the backend searches Jira before it makes the sheet, so this can take a moment
+
+    /**
+     * Makes and opens a From Jira sheet.
+     * the backend searches Jira before it makes the sheet, so this can take a moment
+     */
     createFromJira: () => create(() => createSheet({ type: 'from_jira' })),
 
+    /** Loads the tab list and starts live updates. Safe to call twice. */
     start() {
       if (!alive) {
         alive = true
@@ -346,61 +613,124 @@ export function createWorkbookState() {
         void listen()
       }
     },
+
+    /** Loads the tab list again after it failed. */
     retryList: list,
+
+    /**
+     * Loads a sheet again after its load failed.
+     *
+     * @param id the sheet
+     */
     retryLoad(id: string) {
       const session = sessions.get(id)
       if (session?.load.state === 'error' && !state.deletionErrors[id]) void load(session)
     },
+
+    /**
+     * Switches to a sheet's tab and opens it.
+     * blocked while a create, rename or delete runs
+     *
+     * @param id the sheet
+     */
     select(id: string) {
-      if (!alive || state.creating || state.mutating || !state.sheets.some(sheet => sheet.id === id)) return
+      const isBusy = state.creating || state.mutating
+      if (!alive || isBusy || !state.sheets.some(sheet => sheet.id === id)) return
       publish({ activeId: id, isChoosing: false })
       ensureSession(id)
     },
+
+    /**
+     * Remembers the selected cell for a sheet. Only publishes when it changed.
+     *
+     * @param id the sheet
+     * @param selection the selected cell
+     */
     selectCell(id: string, selection: CellPosition) {
       const session = sessions.get(id)
-      if (!session || (session.selection?.rowIdx === selection.rowIdx && session.selection.colIdx === selection.colIdx)) return
+      if (!session) return
+      const isSameCell = session.selection?.rowIdx === selection.rowIdx && session.selection.colIdx === selection.colIdx
+      if (isSameCell) return
       session.selection = selection
       publish()
     },
-    openChooser() { if (state.state === 'ready' && !state.creating && !state.mutating) publish({ isChoosing: true, createError: state.needsReconcile ? state.createError : '' }) },
-    closeChooser() { if (state.activeId && !state.creating && !state.mutating) publish({ isChoosing: false }) },
+
+    /** Shows the new-worksheet chooser. */
+    openChooser() {
+      if (state.state !== 'ready' || state.creating || state.mutating) return
+      // a create we couldn't confirm keeps its message until the list is reloaded
+      const createError = state.needsReconcile ? state.createError : ''
+      publish({ isChoosing: true, createError })
+    },
+
+    /** Hides the chooser, if there's a sheet to go back to. */
+    closeChooser() {
+      if (!state.activeId || state.creating || state.mutating) return
+      publish({ isChoosing: false })
+    },
+
     reconcile,
-    // parse problems are shown straight away and nothing is sent
+
+    /**
+     * Imports a CSV file as a new sheet.
+     * parse problems are shown straight away and nothing is sent
+     *
+     * @param file the chosen .csv file
+     */
     async importCsvFile(file: File) {
       const parsed = csvToImport(file.name, await file.text())
-      if ('error' in parsed) { if (!state.creating) publish({ createError: parsed.error }); return }
+      if ('error' in parsed) {
+        if (!state.creating) publish({ createError: parsed.error })
+        return
+      }
       await create(() => importCsv(parsed))
     },
+
+    /**
+     * Renames a sheet. A rename that got no answer is checked against the
+     * tab list before it's tried again
+     *
+     * @param id the sheet
+     * @param input the name as typed
+     * @returns null when done or nothing to do, or why it failed
+     */
     async rename(id: string, input: string): Promise<RenameFailure | null> {
-      if (!alive || state.mutating || state.creating || state.deletionErrors[id]) return { kind: 'error', message: 'Finish the current worksheet operation first.' }
+      const isBusy = !alive || state.mutating || state.creating || Boolean(state.deletionErrors[id])
+      if (isBusy) return { kind: 'error', message: 'Finish the current worksheet operation first.' }
       const name = input.trim()
       if (!name) return null
       if ([...name].length > 255) return { kind: 'error', message: 'Use no more than 255 characters.' }
+
       const generationAtStart = generation
       publish({ mutating: true })
       try {
+        // the last try got no answer, so check whether it already happened
         if (uncertainRenames.has(id)) {
           const current = await reconcileTarget(id)
-          if (!alive || generation !== generationAtStart) return null
+          if (!isCurrent(generationAtStart)) return null
           uncertainRenames.delete(id)
           if (!current) return { kind: 'error', message: 'Sheet no longer exists. Reload the workbook.' }
           updateMetadata(current)
         }
         if (state.sheets.find(sheet => sheet.id === id)?.name === name) return null
+
         uncertainRenames.add(id)
         const response = await renameSheet({ sheetId: id, name })
-        if (!alive || generation !== generationAtStart) return null
+        if (!isCurrent(generationAtStart)) return null
         uncertainRenames.delete(id)
-        if ('error' in response) return { kind: response.error.code === 'NAME_CONFLICT' ? 'conflict' : 'error', message: response.error.message }
+        if ('error' in response) {
+          const kind = response.error.code === 'NAME_CONFLICT' ? 'conflict' : 'error'
+          return { kind, message: response.error.message }
+        }
         if (response.sheet.id !== id) throw new Error('Unexpected worksheet response.')
         updateMetadata(response.sheet)
         return null
       } catch {
-        if (!alive || generation !== generationAtStart) return null
+        if (!isCurrent(generationAtStart)) return null
         uncertainRenames.add(id)
         try {
           const current = await reconcileTarget(id)
-          if (!alive || generation !== generationAtStart) return null
+          if (!isCurrent(generationAtStart)) return null
           uncertainRenames.delete(id)
           if (current) {
             updateMetadata(current)
@@ -409,11 +739,20 @@ export function createWorkbookState() {
         } catch { /* Keep the reconciliation requirement before another mutation. */ }
         return { kind: 'error', message: 'Could not confirm the rename. Your entry is retained; press Enter to check and retry.' }
       } finally {
-        if (alive && generation === generationAtStart) publish({ mutating: false })
+        if (isCurrent(generationAtStart)) publish({ mutating: false })
       }
     },
+
+    /**
+     * Deletes a sheet after its pending saves land.
+     * while it runs, and after a failure, the sheet is read-only
+     *
+     * @param id the sheet
+     * @returns true if the sheet is gone
+     */
     async delete(id: string): Promise<boolean> {
-      if (!alive || state.mutating || state.creating || !state.sheets.some(sheet => sheet.id === id)) return false
+      const isBusy = state.mutating || state.creating
+      if (!alive || isBusy || !state.sheets.some(sheet => sheet.id === id)) return false
       const generationAtStart = generation
       const session = sessions.get(id)
       const previouslyBlocked = Boolean(state.deletionErrors[id])
@@ -422,28 +761,35 @@ export function createWorkbookState() {
       session?.query?.cancelPending()
       session?.sync?.cancelPending()
       try {
-        try { await (session?.queue ?? session?.table)?.whenSaved() } catch {
-          if (alive && generation === generationAtStart) {
-            session?.cells?.suspend(false)
-            return false
-          }
+        // our pending saves land first; a failed one stops the delete
+        let isSaved = true
+        try {
+          await (session?.queue ?? session?.table)?.whenSaved()
+        } catch {
+          isSaved = false
+        }
+        if (!isSaved) {
+          // the sheet stays, so make it editable again
+          if (isCurrent(generationAtStart)) session?.cells?.suspend(false)
           return false
         }
-        if (!alive || generation !== generationAtStart) return false
+        if (!isCurrent(generationAtStart)) return false
         publish({ deletionErrors: { ...state.deletionErrors, [id]: 'Deletion is pending. This worksheet is read-only.' } })
+
         // Retry always checks whether the earlier request already removed the parent.
         if (previouslyBlocked) {
-          const current = await reconcileTarget(id)
-          if (!alive || generation !== generationAtStart) return false
-          if (!current) { remove(id); return true }
+          const outcome = await removeIfGone(id, generationAtStart)
+          if (outcome === 'stale') return false
+          if (outcome === 'removed') return true
         }
+
         const response = await deleteSheet(id)
-        if (!alive || generation !== generationAtStart) return false
+        if (!isCurrent(generationAtStart)) return false
         if ('error' in response) {
           if (response.error.code === 'NOT_FOUND') {
-            const current = await reconcileTarget(id)
-            if (!alive || generation !== generationAtStart) return false
-            if (!current) { remove(id); return true }
+            const outcome = await removeIfGone(id, generationAtStart)
+            if (outcome === 'stale') return false
+            if (outcome === 'removed') return true
           }
           publish({ deletionErrors: { ...state.deletionErrors, [id]: response.error.message } })
           return false
@@ -452,19 +798,23 @@ export function createWorkbookState() {
         remove(id)
         return true
       } catch {
-        if (!alive || generation !== generationAtStart) return false
+        if (!isCurrent(generationAtStart)) return false
         try {
-          const current = await reconcileTarget(id)
-          if (!alive || generation !== generationAtStart) return false
-          if (!current) { remove(id); return true }
+          const outcome = await removeIfGone(id, generationAtStart)
+          if (outcome === 'stale') return false
+          if (outcome === 'removed') return true
         } catch { /* An uncertain deletion remains read-only until a successful retry. */ }
-        if (alive && generation === generationAtStart) publish({ deletionErrors: { ...state.deletionErrors,
-          [id]: 'Could not confirm deletion. Some data may have been removed. Retry deletion to check and finish cleanup.' } })
+        if (isCurrent(generationAtStart)) {
+          const message = 'Could not confirm deletion. Some data may have been removed. Retry deletion to check and finish cleanup.'
+          publish({ deletionErrors: { ...state.deletionErrors, [id]: message } })
+        }
         return false
       } finally {
-        if (alive && generation === generationAtStart) publish({ mutating: false })
+        if (isCurrent(generationAtStart)) publish({ mutating: false })
       }
     },
+
+    /** Stops everything: live updates, every session, and any late async work. */
     dispose() {
       alive = false
       generation++
@@ -475,4 +825,6 @@ export function createWorkbookState() {
     },
   }
 }
+
+/** The workbook store's type, for components that take it as a prop. */
 export type WorkbookState = ReturnType<typeof createWorkbookState>

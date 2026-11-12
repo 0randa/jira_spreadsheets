@@ -5,7 +5,7 @@ import { cellKey } from '@/features/grid/types'
 import type { CellInput } from '@/features/grid/types'
 import { downloadCsv, downloadPdf } from '@/features/import-export/exportSheet'
 import type { ExportFormat } from '@/features/import-export/exportSheet'
-import type { BorderLines, CellBorders, CellFormatting, CellPosition, FontProperty, HAlign, SpreadsheetGridHandle } from '@/features/grid/types'
+import type { BorderLines, CellBorders, CellFormatting, CellPosition, CellRange, FontProperty, HAlign, SpreadsheetGridHandle } from '@/features/grid/types'
 import { useSheet } from '@/features/grid/useSheet'
 import { useSheetSync } from '@/features/grid/useSheetSync'
 import { useUnsavedChangesWarning } from '@/features/grid/useUnsavedChangesWarning'
@@ -24,18 +24,45 @@ import { WorksheetActionsDialog } from './WorksheetActionsDialog'
 import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
 import { useWorkbook } from './useWorkbook'
+import { cellsInRanges, isInRange, rangeBorders } from './rangeFormatting'
 import styles from './WorkbookShell.module.css'
 import { CapacityGrid, type CapacityGridHandle } from '@/features/capacity/capacityGrid'
 import { saveCells } from '@/api/cells'
 
-// every border the toolbar adds is this grey, which shows in both themes
-const borderColour = '#8590A2'
-const borderSides = ['top', 'right', 'bottom', 'left'] as const
+/**
+ * Offsets to each neighbouring cell, and its side that touches this cell.
+ * `as const` keeps `side` as 'top' | 'bottom' | ... instead of any string,
+ * so it can index CellBorders
+ */
+const touchingSides = [
+  { rowStep: -1, colStep: 0, side: 'bottom' },
+  { rowStep: 1, colStep: 0, side: 'top' },
+  { rowStep: 0, colStep: -1, side: 'right' },
+  { rowStep: 0, colStep: 1, side: 'left' },
+] as const
 
-// stand-ins for sheets with no capacity store
+/**
+ * One cell's new formatting, for saveFormatting.
+ *
+ * @property position the cell
+ * @property next its full formatting, shown straight away
+ * @property input just the changed field, sent to saveCells
+ */
+type FormatChange = { position: CellPosition; next: CellFormatting; input: CellInput }
+
+/** Subscribe stand-in for sheets with no capacity store; it never fires. */
 const noSubscribe = () => () => {}
+
+/** Snapshot stand-in for sheets with no capacity store. */
 const noSnapshot = () => null
 
+/**
+ * The whole Spreadsheets tab.
+ * owns the worksheet list, the open sheet, the toolbar and its formatting,
+ * and the header messages
+ *
+ * @returns the header, toolbar, grid and worksheet tabs
+ */
 export function WorkbookShell() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState('')
@@ -44,6 +71,7 @@ export function WorkbookShell() {
   const [formatOverridesBySheet, setFormatOverridesBySheet] = useState<
     Record<string, Map<string, CellFormatting>>
   >({})
+
   const { workbook, session, sessions, ...workspace } = useWorkbook()
   const capacitySnapshot = useSyncExternalStore(
     session?.capacity?.subscribe ?? noSubscribe,
@@ -54,15 +82,21 @@ export function WorkbookShell() {
   const table = session?.table ?? null
   const tableSnapshot = useTable(table)
   const hasDraft = useUnsavedChangesWarning(sessions.some(item => item.saveStatus.unsaved), sheet.cells)
+
   const gridRef = useRef<SpreadsheetGridHandle>(null)
   const capacityRef = useRef<CapacityGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
   useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
+
   const data = sheet.load.state === 'ready' && 'grid' in sheet.load
     ? sheet.load.grid
     : null
 
+  /**
+   * Every formatted cell's formatting, keyed by cellKey.
+   * saved values first, then unsaved toolbar changes on top
+   */
   const cellFormatting = useMemo(() => {
     const formatting = new Map<string, CellFormatting>()
 
@@ -88,9 +122,15 @@ export function WorkbookShell() {
 
     return formatting
   }, [sheet.load, session?.id, formatOverridesBySheet])
-  
-  // the cell's formatting as shown now, or its saved values if it has none yet
-  const currentFormatting = (position: CellPosition): CellFormatting => {
+
+  /**
+   * A cell's formatting as shown now.
+   * cells with no formatting get the defaults
+   *
+   * @param position the cell
+   * @returns its full formatting
+   */
+  const currentFormatting =(position: CellPosition): CellFormatting => {
     const shown = cellFormatting.get(cellKey(position.rowIdx, position.colIdx))
     if (shown) return shown
 
@@ -109,16 +149,24 @@ export function WorkbookShell() {
     }
   }
 
-  // shows the new formatting straight away, then saves it
-  const saveFormatting = (sheetId: string, position: CellPosition, next: CellFormatting, input: CellInput) => {
-    const key = cellKey(position.rowIdx, position.colIdx)
+  /**
+   * Shows new formatting straight away, then saves it.
+   * all the cells go in one saveCells call,
+   * and a failed save shows an error above the grid
+   *
+   * @param sheetId the open worksheet
+   * @param changes one entry per cell to change
+   */
+  const saveFormatting = (sheetId: string, changes: FormatChange[]) => {
     setFormatOverridesBySheet(previous => {
       const sheetOverrides = new Map(previous[sheetId] ?? [])
-      sheetOverrides.set(key, next)
+      for (const change of changes) {
+        sheetOverrides.set(cellKey(change.position.rowIdx, change.position.colIdx), change.next)
+      }
       return { ...previous, [sheetId]: sheetOverrides }
     })
 
-    void saveCells(sheetId, [input]).then(response => {
+    void saveCells(sheetId, changes.map(change => change.input)).then(response => {
       const failures = response.results.filter(result => !result.ok)
       setFormatError(failures.length > 0
         ? `Couldn't save formatting: ${failures.map(result => result.error).join('; ')}`
@@ -128,104 +176,191 @@ export function WorkbookShell() {
     })
   }
 
+  /**
+   * The cells the toolbar formats: every selected block in the grid,
+   * or just the active cell when the grid has no selection
+   *
+   * @param position the active cell
+   * @returns the selected blocks
+   */
+  const selectedRanges = (position: CellPosition): CellRange[] => {
+    const ranges = gridRef.current?.getSelectedRanges() ?? []
+    if (ranges.length > 0) return ranges
+    return [{ firstRow: position.rowIdx, lastRow: position.rowIdx, firstCol: position.colIdx, lastCol: position.colIdx }]
+  }
+
+  /**
+   * Changes one font setting on every selected cell from the toolbar.
+   * bold, italic and strikethrough follow the active cell like Excel:
+   * on there turns it off everywhere, off turns it on everywhere.
+   * font, size and colour are set to the value given
+   *
+   * @param position the active cell
+   * @param property which font setting to change
+   * @param font the new font, only for fontFamily
+   * @param fontSize the new size, only for fontSize
+   * @param fontColor the new colour, only for fontColor
+   */
   const toggleFormatting = (position: CellPosition, property: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
     // From Jira can't save formatting yet; its format controls are greyed out
     if (!session || table) return
 
-    // capacity sheets keep their formatting in the capacity grid
+    // capacity sheets keep their formatting in the capacity grid, one cell at a time
     if (session.capacity) {
       capacityRef.current?.toggleFormat(position, property, font, fontSize, fontColor)
       return
     }
 
     if (sheet.load.state === 'ready') {
-      const current = currentFormatting(position)
+      // decided once from the active cell, so every cell ends up the same
+      const isOn = property === 'isBold' || property === 'isItalic' || property === 'isStrikethrough'
+        ? !currentFormatting(position)[property]
+        : false
 
-      let next: CellFormatting
-      if (property === 'fontFamily') {
-        next = { ...current, [property]: font }
-      } else if (property === 'fontSize') {
-        next = { ...current, [property]: fontSize }
-      } else if (property === 'fontColor') {
-        next = { ...current, [property]: fontColor }
-      } else {
-        next = { ...current, [property]: !current[property] }
+      const changes: FormatChange[] = []
+      for (const cell of cellsInRanges(selectedRanges(position))) {
+        const current = currentFormatting(cell)
+        let next: CellFormatting
+        let input: CellInput
+        switch (property) {
+          case 'fontFamily':
+            next = { ...current, fontFamily: font }
+            input = { ...cell, fontFamily: font }
+            break
+          case 'fontSize':
+            next = { ...current, fontSize: fontSize }
+            input = { ...cell, fontSize: fontSize }
+            break
+          case 'fontColor':
+            next = { ...current, fontColor: fontColor }
+            input = { ...cell, fontColor: fontColor }
+            break
+          case 'isBold':
+          case 'isItalic':
+          case 'isStrikethrough':
+            next = { ...current, [property]: isOn }
+            input = { ...cell, [property]: isOn }
+            break
+        }
+        changes.push({ position: cell, next, input })
       }
 
-      let input: CellInput
+      saveFormatting(session.id, changes)
+    }
+  }
 
-      switch (property) {
-        case 'fontFamily':
-          input = { rowIdx: position.rowIdx, colIdx: position.colIdx, fontFamily: next.fontFamily ?? null }
-          break
-        case 'fontSize':
-          input = { rowIdx: position.rowIdx, colIdx: position.colIdx, fontSize: next.fontSize ?? null }
-          break
-        case 'fontColor':
-          input = { rowIdx: position.rowIdx, colIdx: position.colIdx, fontColor: next.fontColor ?? null }
-          break
-        case 'isBold':
-        case 'isItalic':
-        case 'isStrikethrough':
-          input = { rowIdx: position.rowIdx, colIdx: position.colIdx, [property]: next[property] }
-          break
+  /**
+   * Sets every selected cell's fill colour from the toolbar.
+   *
+   * @param position the active cell
+   * @param fillColor a #RRGGBB colour, or null to clear the fill
+   */
+  const setFillColor =(position: CellPosition, fillColor: string | null) => {
+    // From Jira and capacity sheets have no cell formatting to save
+    if (!session || table || session.capacity) return
+
+    if (sheet.load.state === 'ready') {
+      const changes: FormatChange[] = []
+      for (const cell of cellsInRanges(selectedRanges(position))) {
+        const next = { ...currentFormatting(cell), fillColor: fillColor }
+        changes.push({ position: cell, next, input: { ...cell, fillColor: fillColor } })
       }
-
-      saveFormatting(session.id, position, next, input)
+      saveFormatting(session.id, changes)
     }
   }
 
-  // null clears the fill
-  const setFillColor = (position: CellPosition, fillColor: string | null) => {
+  /**
+   * Sets every selected cell's text alignment from the toolbar.
+   *
+   * @param position the active cell
+   * @param hAlign left, center or right
+   */
+  const setAlign =(position: CellPosition, hAlign: HAlign) => {
     // From Jira and capacity sheets have no cell formatting to save
     if (!session || table || session.capacity) return
 
     if (sheet.load.state === 'ready') {
-      const next = { ...currentFormatting(position), fillColor: fillColor }
-      const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, fillColor: fillColor }
-      saveFormatting(session.id, position, next, input)
+      const changes: FormatChange[] = []
+      for (const cell of cellsInRanges(selectedRanges(position))) {
+        const next = { ...currentFormatting(cell), hAlign: hAlign }
+        changes.push({ position: cell, next, input: { ...cell, hAlign: hAlign } })
+      }
+      saveFormatting(session.id, changes)
     }
   }
 
-  const setAlign = (position: CellPosition, hAlign: HAlign) => {
+  /**
+   * Draws or clears borders on the selection from the toolbar, like Excel.
+   * each option draws only the edges of the selected blocks it names,
+   * sides it leaves out keep their line,
+   * and No Border also clears the neighbours' lines along the blocks' outside
+   *
+   * @param position the active cell
+   * @param lines the sides to draw and their style, or null for No Border
+   * @param inside true for All Borders, which also draws the lines between cells
+   */
+  const setBorder =(position: CellPosition, lines: BorderLines | null, inside: boolean) => {
     // From Jira and capacity sheets have no cell formatting to save
     if (!session || table || session.capacity) return
 
     if (sheet.load.state === 'ready') {
-      const next = { ...currentFormatting(position), hAlign: hAlign }
-      const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, hAlign: hAlign }
-      saveFormatting(session.id, position, next, input)
-    }
-  }
+      const ranges = selectedRanges(position)
+      const changes: FormatChange[] = []
+      // overlapping Ctrl-click blocks would change a cell twice; the first wins
+      const changed = new Set<string>()
 
-  // null clears every side
-  const setBorder = (position: CellPosition, lines: BorderLines | null) => {
-    // From Jira and capacity sheets have no cell formatting to save
-    if (!session || table || session.capacity) return
+      for (const range of ranges) {
+        for (const cell of cellsInRanges([range])) {
+          const key = cellKey(cell.rowIdx, cell.colIdx)
+          if (changed.has(key)) continue
+          changed.add(key)
 
-    if (sheet.load.state === 'ready') {
-      const current = currentFormatting(position)
-
-      let borders: CellBorders | null = null
-      if (lines) {
-        // keep the sides the cell already has, and draw the ones this option lists
-        borders = { ...current.borders }
-        for (const side of borderSides) {
-          const style = lines[side]
-          if (style) {
-            borders[side] = { color: borderColour, style: style }
-          }
+          const current = currentFormatting(cell)
+          let borders: CellBorders | null = null
+          if (lines) borders = rangeBorders(range, cell, current.borders, lines, inside)
+          changes.push({ position: cell, next: { ...current, borders: borders }, input: { ...cell, borders: borders } })
         }
       }
 
-      const next = { ...current, borders: borders }
-      const input: CellInput = { rowIdx: position.rowIdx, colIdx: position.colIdx, borders: borders }
-      saveFormatting(session.id, position, next, input)
+      // a neighbour draws a shared edge inside its own cell, so No Border
+      // also clears the lines that neighbours outside the selection draw along it
+      if (!lines) {
+        // a neighbour can touch the selection on two sides, so its sides are cleared together
+        const neighbourChanges = new Map<string, FormatChange>()
+        for (const cell of cellsInRanges(ranges)) {
+          for (const neighbour of touchingSides) {
+            const neighbourPosition = {
+              rowIdx: cell.rowIdx + neighbour.rowStep,
+              colIdx: cell.colIdx + neighbour.colStep,
+            }
+            const isSelected = ranges.some(range => isInRange(range, neighbourPosition))
+            if (isSelected) continue
+            const key = cellKey(neighbourPosition.rowIdx, neighbourPosition.colIdx)
+            const neighbourFormatting = neighbourChanges.get(key)?.next ?? currentFormatting(neighbourPosition)
+            // skips off-grid cells and neighbours with no line on this edge
+            if (!neighbourFormatting.borders?.[neighbour.side]) continue
+
+            const remaining: CellBorders = { ...neighbourFormatting.borders }
+            delete remaining[neighbour.side]
+            const neighbourBorders = Object.keys(remaining).length > 0 ? remaining : null
+            neighbourChanges.set(key, {
+              position: neighbourPosition,
+              next: { ...neighbourFormatting, borders: neighbourBorders },
+              input: { ...neighbourPosition, borders: neighbourBorders },
+            })
+          }
+        }
+        changes.push(...neighbourChanges.values())
+      }
+
+      saveFormatting(session.id, changes)
     }
   }
 
   const sync = useSheetSync(session?.id ?? null, data, gridRef, sheet.cells, session?.sync)
   const query = useCellQuery(gridRef, selectedCellRef, sheet.cells, session?.query)
+
+  /** The refresh notice for the open sheet's kind. */
   const refreshMessage = table
     ? tableSnapshot?.message ?? ''
     : session?.capacity
@@ -236,7 +371,10 @@ export function WorkbookShell() {
     ? Boolean(tableSnapshot?.message)
     : /fail|couldn.t|error/i.test(refreshMessage)
 
-  // the grid is memoised, so hand it stable callbacks that call the latest handlers
+  /**
+   * The latest grid handlers.
+   * the grid is memoised, so it gets stable callbacks that call these
+   */
   const gridEvents = useRef<{ onChange: typeof sheet.onAfterChange; onSelection: (position: CellPosition) => void }>(
     { onChange: sheet.onAfterChange, onSelection: () => {} })
   useEffect(() => {
@@ -249,26 +387,58 @@ export function WorkbookShell() {
       },
     }
   })
+
+  /** Stable handler for grid edits; passes them to the latest onChange. */
   const onGridChange = useCallback((changes: CellChange[] | null, source: ChangeSource) =>
     gridEvents.current.onChange(changes, source), [])
+
+  /** Stable handler for grid selection; passes it to the latest onSelection. */
   const onGridSelection = useCallback((position: CellPosition) => gridEvents.current.onSelection(position), [])
+
   const isChoosing = workspace.isChoosing
   const blocked = Boolean(session && workspace.deletionErrors[session.id])
   const ready = Boolean(data || session?.capacity)
   const toolbarDisabled = isChoosing || !ready || workspace.creating || workspace.mutating || blocked
   const dialogSheet = workspace.sheets.find(item => item.id === deleteId)
+  const activeSheet = workspace.sheets.find(item => item.id === workspace.activeId) ?? null
+
+  /**
+   * Opens the delete dialog for a worksheet.
+   *
+   * @param id the worksheet to delete
+   */
   const openDelete = (id: string) => {
     setDeleteError('')
     setDeleteId(id)
   }
-  const activeSheet = workspace.sheets.find(item => item.id === workspace.activeId) ?? null
+
+  /**
+   * Leaves the current sheet view safely.
+   * does nothing while a worksheet change is running,
+   * and finishes any open cell edit first
+   *
+   * @param action what to do after, e.g. switch sheet
+   */
   const navigate = (action: () => void) => {
     if (workspace.creating || workspace.mutating) return
     gridRef.current?.commitEdit()
     capacityRef.current?.commitEdit()
     action()
   }
+
+  /**
+   * The grid the toolbar acts on.
+   *
+   * @returns the capacity grid on capacity sheets, otherwise the cell grid
+   */
   const activeGrid = () => (session?.capacity ? capacityRef.current : gridRef.current)
+
+  /**
+   * Downloads the open sheet as CSV or PDF.
+   * a failed export shows an error above the grid
+   *
+   * @param format csv or pdf
+   */
   const exportSheet = async (format: ExportFormat) => {
     const grid = gridRef.current
     if (!grid?.isReady()) return
@@ -282,22 +452,50 @@ export function WorkbookShell() {
       setExportError(`Couldn't export ${format.toUpperCase()}: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
+
+  /** Closes the worksheet chooser and moves focus back to the sheet tab. */
   const openSheet = () => {
     navigate(workbook.closeChooser)
     sheetButtonRef.current?.focus({ preventScroll: true })
   }
 
+  /**
+   * A saved cell, for the toolbar's lookups.
+   *
+   * @param position the selected cell, or null
+   * @returns the saved cell, or undefined if there isn't one
+   */
   const findCell = (position: CellPosition | null) =>
     position && sheet.load.state === 'ready' && 'cells' in sheet.load
       ? sheet.load.cells.find(c => c.rowIdx === position.rowIdx && c.colIdx === position.colIdx)
       : undefined
+
+  /**
+   * The font of a cell, for the toolbar's font menu.
+   *
+   * @param position the selected cell, or null
+   * @returns its font, or undefined if it has none
+   */
   const findSelectedFont = (position: CellPosition | null) =>
     session?.capacity ? capacityRef.current?.getFormat(position)?.fontFamily : findCell(position)?.fontFamily
+
+  /**
+   * The font size of a cell, for the toolbar's size picker.
+   *
+   * @param position the selected cell, or null
+   * @returns its size, or undefined if it has none
+   */
   const findSelectedSize = (position: CellPosition | null) =>
     session?.capacity ? capacityRef.current?.getFormat(position)?.fontSize : findCell(position)?.fontSize
 
-  // reads the shown formatting, so the align button updates before the save finishes
-  const findSelectedAlign = (position: CellPosition | null) => {
+  /**
+   * The shown alignment of a cell, for the toolbar's align button.
+   * reads the shown formatting, so it updates before the save finishes
+   *
+   * @param position the selected cell, or null
+   * @returns its alignment, or null
+   */
+  const findSelectedAlign =(position: CellPosition | null) => {
     if (!position) return null
     return currentFormatting(position).hAlign
   }
@@ -334,6 +532,7 @@ export function WorkbookShell() {
         isDisabled={toolbarDisabled}
         refreshMessage={refreshMessage}
         refreshFailed={refreshFailed}
+        visit={session?.visit ?? null}
         status={<>
           {workspace.state === 'loading' && <div className={styles.sheetMessage} role="status">Loading worksheets…</div>}
           {workspace.state === 'error' && <div className={styles.sheetMessage} role="alert">
