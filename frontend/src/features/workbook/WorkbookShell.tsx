@@ -19,6 +19,7 @@ import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
 import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
 import { useTable } from '@/features/jira-table/tableState'
 import { formulaBarCell } from '@/features/jira-table/table'
+import { formulaBarCell as capacityFormulaBarCell } from '@/features/capacity/capacityCells'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetActionsDialog } from './WorksheetActionsDialog'
@@ -505,7 +506,11 @@ export function WorkbookShell() {
   const selection = session?.selection ?? null
   let formulaBarText = ''
   let isFormulaBarReadOnly = false
-  if (selection && tableSnapshot) {
+  if (selection && capacitySnapshot) {
+    const cell = capacityFormulaBarCell(capacitySnapshot.rows, capacitySnapshot.customColumns, selection)
+    formulaBarText = cell.text
+    isFormulaBarReadOnly = cell.isReadOnly
+  } else if (selection && tableSnapshot) {
     const cell = formulaBarCell(tableSnapshot.data, selection)
     formulaBarText = cell.text
     isFormulaBarReadOnly = cell.isReadOnly
@@ -521,7 +526,11 @@ export function WorkbookShell() {
    * @param text the new text
    */
   const commitFormulaBar = (position: CellPosition, text: string) => {
-    // From Jira saves from the grid's own edits, so write it in as one
+    // Sprint Capacity and From Jira save from their grid's own edits, so write it in as one
+    if (session?.capacity) {
+      capacityRef.current?.editCell(position, text)
+      return
+    }
     if (table) {
       gridRef.current?.writeCell(position, text, 'edit')
       return
@@ -630,8 +639,7 @@ export function WorkbookShell() {
                   )
             }
           />
-          {/* Sprint Capacity doesn't get the bar yet */}
-          {(tableSnapshot || sheet.cells) && <FormulaBar key={session?.id} position={selection}
+          {(capacitySnapshot || tableSnapshot || sheet.cells) && <FormulaBar key={session?.id} position={selection}
             text={formulaBarText} isReadOnly={isFormulaBarReadOnly} onCommit={commitFormulaBar} />}
         </div>
         <div id="worksheet-content" className={styles.content}>

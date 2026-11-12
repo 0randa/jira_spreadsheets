@@ -24,7 +24,7 @@ export const COL_COUNT = 26
  * Width of the grid's row number column, in px.
  * fixed on every grid so the formula bar's cell name box lines up with it
  */
-export const ROW_HEADER_WIDTH = 64
+export const ROW_HEADER_WIDTH = 60
 
 export const cellKey =(rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
