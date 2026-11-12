@@ -1,4 +1,4 @@
-import type { RenameSheetRequest, RenameSheetResponse, DeleteSheetResponse, CreateSheetRequest, CreateSheetResponse, GetSheetResponse, ImportCsvRequest, MarkSheetSeenResponse, ImportCsvResponse, ListSheetsResponse } from '../../../shared/api'
+import type { RenameSheetRequest, RenameSheetResponse, DeleteSheetResponse, DeleteRowsResponse, DeleteColumnsResponse, CreateSheetRequest, CreateSheetResponse, GetSheetResponse, ImportCsvRequest, MarkSheetSeenResponse, ImportCsvResponse, ListSheetsResponse } from '../../../shared/api'
 import { loadInvoke } from './bridge'
 
 export const listSheets = async () => {
@@ -48,6 +48,38 @@ export const renameSheet = async (payload: RenameSheetRequest) => {
   const invoke = await loadInvoke()
   const response = await invoke<RenameSheetResponse>('renameSheet', payload)
   if ('sheet' in response || 'error' in response) return response
+  throw new Error('Unexpected worksheet response.')
+}
+
+/**
+ * Deletes some rows on a Blank Grid or Import CSV sheet. Later rows move up.
+ *
+ * @param sheetId the sheet to change
+ * @param startRow the first row to delete, 0-based
+ * @param count how many rows, at least 1
+ * @returns the whole sheet after the delete, like getSheet
+ * @throws if the call fails or the response isn't the expected shape
+ */
+export const deleteRows = async (sheetId: string, startRow: number, count: number) => {
+  const invoke = await loadInvoke()
+  const response = await invoke<DeleteRowsResponse>('deleteRows', { sheetId, startRow, count })
+  if ('sheet' in response) return response
+  throw new Error('Unexpected worksheet response.')
+}
+
+/**
+ * Deletes some columns on a Blank Grid or Import CSV sheet. Later columns move left.
+ *
+ * @param sheetId the sheet to change
+ * @param startCol the first column to delete, 0-based
+ * @param count how many columns, at least 1
+ * @returns the whole sheet after the delete, like getSheet
+ * @throws if the call fails or the response isn't the expected shape
+ */
+export const deleteColumns = async (sheetId: string, startCol: number, count: number) => {
+  const invoke = await loadInvoke()
+  const response = await invoke<DeleteColumnsResponse>('deleteColumns', { sheetId, startCol, count })
+  if ('sheet' in response) return response
   throw new Error('Unexpected worksheet response.')
 }
 
