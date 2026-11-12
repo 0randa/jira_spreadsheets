@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { CellChange } from 'handsontable'
 import type { FromJiraRow } from '../../shared/api'
-import { changesToRenames, changesToRowInputs, columnHeaders, hasCustomValues, nextColumnName, rowsToData, uniqueColumnName } from '@/features/jira-table/table'
+import { changesToRenames, changesToRowInputs, columnHeaders, formulaBarCell, hasCustomValues, nextColumnName, rowsToData, uniqueColumnName } from '@/features/jira-table/table'
 
 const issue = (id: string, inputs: FromJiraRow['inputs'] = {}): FromJiraRow => ({
   rowKey: `issue:${id}`,
@@ -83,4 +83,14 @@ test('a rename to a name already in use gets the next number, like Excel', () =>
   expect(uniqueColumnName('extra', [notes, extra], 'custom:n')).toBe('extra2')
   expect(uniqueColumnName('key', [notes], 'custom:n')).toBe('key2')
   expect(uniqueColumnName('Notes', [notes], 'custom:n')).toBe('Notes')
+})
+
+test('the formula bar shows a custom cell\'s formula and can\'t edit Jira columns', () => {
+  const data = rowsToData([issue('1', { 'custom:n': '=G1&"!"' })], [notes])
+
+  expect(formulaBarCell(data, { rowIdx: 1, colIdx: 6 })).toEqual({ text: '=G1&"!"', isReadOnly: false })
+  expect(formulaBarCell(data, { rowIdx: 0, colIdx: 6 })).toEqual({ text: 'Notes', isReadOnly: false })
+  expect(formulaBarCell(data, { rowIdx: 1, colIdx: 0 })).toEqual({ text: 'MSD-1', isReadOnly: true })
+  // a remembered cell below the last issue shows nothing
+  expect(formulaBarCell(data, { rowIdx: 9, colIdx: 6 }).text).toBe('')
 })

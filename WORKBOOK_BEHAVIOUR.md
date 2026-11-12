@@ -432,7 +432,7 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Editing and Basic/raw Count queries work; Metric and other spreadsheet features remain unfinished.
-    - A formula bar under the toolbar shows the selected cell's name (e.g. `C4`), in a box as wide as the grid's row numbers and split from the rest by a line in line with their edge, and its text as written, so a formula shows as `=SUM(A1:A3)`, not its result. Editing it saves on Enter or click-away and cancels on Escape, with the same undo step and save as typing in the cell. Import CSV sheets have it too; From Jira and Sprint Capacity sheets don't yet.
+    - A formula bar under the toolbar shows the selected cell's name (e.g. `C4`), in a box as wide as the grid's row numbers and split from the rest by a line in line with their edge, and its text as written, so a formula shows as `=SUM(A1:A3)`, not its result. Editing it saves on Enter or click-away and cancels on Escape, with the same undo step and save as typing in the cell. Import CSV and From Jira sheets have it too; on From Jira, custom columns and their names can be edited from it, and Jira columns show their value but can't be edited. Sprint Capacity sheets don't have it yet.
     - Every sheet opens on A1. Each tab remembers its last selected cell while the page is open, and selects it again when you switch back.
   - How:
     - `WorkbookShell` renders the active Handsontable grid from a retained `workbookState` session.

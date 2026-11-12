@@ -70,7 +70,9 @@ export type BorderLines = {
  */
 export type FontProperty = 'isBold' | 'isItalic' | 'isStrikethrough' | 'fontFamily' | 'fontSize' | 'fontColor'
 
-export type GridWriteSource = 'jql-result' | 'refresh'
+// 'edit' is a person's edit from outside the grid, e.g. the formula bar,
+// so the grid saves it and it can be undone like typing in the cell
+export type GridWriteSource = 'jql-result' | 'refresh' | 'edit'
 
 /** The only imperative grid operations exposed outside the Handsontable wrapper. */
 export type SpreadsheetGridHandle = {

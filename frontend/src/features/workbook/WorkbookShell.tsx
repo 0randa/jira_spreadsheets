@@ -18,6 +18,7 @@ import { changesToInputs } from '@/features/grid/grid'
 import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
 import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
 import { useTable } from '@/features/jira-table/tableState'
+import { formulaBarCell } from '@/features/jira-table/table'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetActionsDialog } from './WorksheetActionsDialog'
@@ -503,11 +504,28 @@ export function WorkbookShell() {
   // the formula bar shows the selected cell's text as written, e.g. =SUM(A1:A3)
   const selection = session?.selection ?? null
   let formulaBarText = ''
-  if (selection) formulaBarText = sheet.cells?.snapshot(selection)?.display ?? ''
+  let isFormulaBarReadOnly = false
+  if (selection && tableSnapshot) {
+    const cell = formulaBarCell(tableSnapshot.data, selection)
+    formulaBarText = cell.text
+    isFormulaBarReadOnly = cell.isReadOnly
+  } else if (selection) {
+    formulaBarText = sheet.cells?.snapshot(selection)?.display ?? ''
+  }
 
-  // saves a formula bar edit the same way as typing in the cell, so it gets
-  // the same undo step and save queue
+  /**
+   * Saves a formula bar edit the same way as typing in the cell,
+   * so it gets the same undo step and save.
+   *
+   * @param position the cell the edit started on
+   * @param text the new text
+   */
   const commitFormulaBar = (position: CellPosition, text: string) => {
+    // From Jira saves from the grid's own edits, so write it in as one
+    if (table) {
+      gridRef.current?.writeCell(position, text, 'edit')
+      return
+    }
     const oldText = sheet.cells?.snapshot(position)?.display ?? ''
     const change: CellChange = [position.rowIdx, position.colIdx, oldText, text]
     sheet.enqueue(changesToInputs([change], 'edit'))
@@ -612,9 +630,9 @@ export function WorkbookShell() {
                   )
             }
           />
-          {/* From Jira sheets edit through their own table, so they don't get the bar yet */}
-          {!table && sheet.cells && <FormulaBar key={session?.id} position={selection}
-            text={formulaBarText} onCommit={commitFormulaBar} />}
+          {/* Sprint Capacity doesn't get the bar yet */}
+          {(tableSnapshot || sheet.cells) && <FormulaBar key={session?.id} position={selection}
+            text={formulaBarText} isReadOnly={isFormulaBarReadOnly} onCommit={commitFormulaBar} />}
         </div>
         <div id="worksheet-content" className={styles.content}>
           <div

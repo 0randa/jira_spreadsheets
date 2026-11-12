@@ -12,6 +12,8 @@ type Props = {
   position: CellPosition | null
   // the selected cell's text as written, e.g. =SUM(A1:A3) rather than its result
   text: string
+  // true for cells that can't be edited, e.g. From Jira's Jira columns
+  isReadOnly?: boolean
   /**
    * Saves a changed edit on Enter or click-away, like typing in the cell.
    *
@@ -25,7 +27,7 @@ type Props = {
  * The bar under the toolbar that shows and edits the selected cell's text.
  * Enter or clicking away saves, Escape cancels
  */
-export function FormulaBar({ position, text, onCommit }: Props) {
+export function FormulaBar({ position, text, isReadOnly = false, onCommit }: Props) {
   // what's typed while the box has focus. null means show the cell's own text
   const [draft, setDraft] = useState<string | null>(null)
   // the cell being edited, kept from when the box got focus. clicking another
@@ -72,6 +74,7 @@ export function FormulaBar({ position, text, onCommit }: Props) {
         appearance="subtle"
         isCompact
         isDisabled={!position}
+        isReadOnly={isReadOnly}
         value={draft ?? text}
         onFocus={startEditing}
         onChange={event => setDraft(event.currentTarget.value)}
