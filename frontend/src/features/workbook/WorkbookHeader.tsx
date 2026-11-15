@@ -12,6 +12,8 @@ import type { SheetVisit } from './updateNotice'
 import styles from './WorkbookShell.module.css'
 
 type Props = {
+  // shown beside the title, e.g. a capacity sheet's sprint
+  label?: ReactNode
   status?: ReactNode
   hasWorksheet: boolean
   isRefreshing: boolean
@@ -53,6 +55,7 @@ function ExportMenu({ onExport, isDisabled }: { onExport: (format: ExportFormat)
 }
 
 export function WorkbookHeader({
+  label,
   status,
   hasWorksheet,
   isRefreshing,
@@ -78,6 +81,7 @@ export function WorkbookHeader({
           />
           <h2 className={styles.heading}>Spreadsheets</h2>
         </div>
+        {label}
         {status && (
           <div className={styles.headerStatus}>{status}</div>
         )}

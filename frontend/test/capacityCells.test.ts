@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { SprintCapacityRow } from '../../shared/api'
-import { formulaBarCell } from '@/features/capacity/capacityCells'
+import { formulaBarCell, sprintLabel } from '@/features/capacity/capacityCells'
 
 const ana: SprintCapacityRow = {
   rowKey: 'user:ana',
@@ -21,4 +21,11 @@ test('the formula bar can edit Available hours and custom columns, not Jira valu
   expect(cell(0, 5)).toEqual({ text: 'Notes', isReadOnly: false })
   // a remembered cell below the last person
   expect(cell(4, 5)).toEqual({ text: '', isReadOnly: true })
+})
+
+test('the sprint label uses the saved name, or the id on older sheets', () => {
+  expect(sprintLabel({ sprintId: 7, sprintName: 'Sprint 2' })).toBe('Sprint 2')
+  expect(sprintLabel({ sprintId: 7 })).toBe('Sprint ID 7')
+  expect(sprintLabel({ jql: '', editorMode: 'basic' })).toBe('')
+  expect(sprintLabel(undefined)).toBe('')
 })

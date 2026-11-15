@@ -19,7 +19,7 @@ import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
 import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
 import { useTable } from '@/features/jira-table/tableState'
 import { formulaBarCell } from '@/features/jira-table/table'
-import { formulaBarCell as capacityFormulaBarCell } from '@/features/capacity/capacityCells'
+import { formulaBarCell as capacityFormulaBarCell, sprintLabel } from '@/features/capacity/capacityCells'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetActionsDialog } from './WorksheetActionsDialog'
@@ -551,9 +551,18 @@ export function WorkbookShell() {
     sheet.enqueue(changesToInputs([change], 'edit'))
   }
 
+  // capacity sheets show which sprint they plan, next to the title
+  let sprintText = ''
+  if (sheet.load.state === 'capacity-ready') sprintText = sprintLabel(sheet.load.template.config)
+
   return (
     <>
       <WorkbookHeader
+        label={sprintText && (
+          <span className={styles.sprintLozenge} title={sprintText} aria-label={`Sprint: ${sprintText}`}>
+            {sprintText}
+          </span>
+        )}
         hasWorksheet={workspace.sheets.length > 0}
         isRefreshing={table ? tableSnapshot?.busy === 'refresh' : sync.isRefreshing}
         onRefresh={table

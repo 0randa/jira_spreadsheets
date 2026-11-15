@@ -536,16 +536,15 @@
   - Available Hours and custom columns must not expose cell-level Jira Query in the MVP.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - No planning toolbar; the chooser shows a placeholder.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
+    - Capacity sheets use the shared toolbar with no Jira Query or Metric control. Refresh Jira data re-reads the sheet's sprint.
+  - How: `WorkbookShell` passes no `queryControl` when the session has a capacity store; refresh goes through `createCapacityRefreshController` (`capacity/capacitySync.ts`).
+  - Justification: The sprint fixes the sheet's Jira data, so there is no query for the user to write.
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No sprint-specific toolbar or data-update workflow.
-  - How: Sprint listing, row refresh, Available Hours and custom-column resolvers now exist; the toolbar still needs frontend wiring.
-  - Justification: Backend calls are ready, but the toolbar is not a backend-rendered surface.
+  - Status: ✅ Implemented.
+  - How: Sprint listing, row refresh, Available Hours and custom-column resolvers back the toolbar.
+  - Justification: The toolbar is not a backend-rendered surface.
 
 #### 2.4.2 Sprint Capacity Planning worksheet
 
@@ -563,15 +562,17 @@
   - Hide generic Jira Query and Metric controls.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - The card shows Not yet available with Back; no planning worksheet is created.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
+    - The chooser's Sprint Capacity card opens a sprint picker grouped Active, Future, Closed, starting on the active sprint. Sprints that already have a sheet are disabled and marked "(already has a sheet)".
+    - The sheet shows one row per assignee with Available (hrs), Allocated, Remaining (hrs), Utilisation and custom columns. A missing estimate shows ⚠ with a hint. Custom columns are inserted and deleted from the grid's right-click menu, and renamed by editing their header cell.
+    - The header shows the sheet's sprint name in a purple lozenge next to the title, split from the save status by a divider. Sheets made before the name was stored show `Sprint ID <id>`.
+  - How: `features/capacity/` holds the grid, row state and save queue. The picker sends `sprintName` with `createSheet`; `sprintLabel` (`capacityCells.ts`) picks the lozenge text from the sheet's config, and `WorkbookHeader` shows it in its `label` slot.
+  - Justification: The tab name can be changed by anyone, so the sprint is shown from the sheet's own config.
 
 - Backend:
   - Status: ❌ Partly implemented.
     - Creation/config, paginated sprint selection and issue retrieval, allocation aggregation, row persistence/loading, manual inputs, refresh reconciliation and manual custom columns are implemented and covered by local tests.
-    - Custom formulas remain pending D5. Unattended sync remains feature #6. Hosted Jira/SQL verification is outstanding.
+    - Custom formulas remain pending D5. Unattended sync is covered in section 1.4. Hosted Jira/SQL verification is outstanding.
     - The sprint's name is stored with the sheet when the frontend sends it. A second sheet for the same sprint is refused, and `listSprints` returns the sprints that already have one. Sheets made before the name was stored have no name; a sprint renamed in Jira keeps its old name on the sheet.
   - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing createSheet/getSheet/refreshSheet calls dispatch to the template path. `createSheet` fetches the sprint from Jira before inserting the sheet, so a Jira error creates no sheet; if storing the rows fails afterwards, the empty sheet stays and Refresh fills it. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Frontend integration and derived capacity calculations remain frontend work; this branch changes the backend only.
   - Justification: Manual custom values are supported while formula semantics remain unresolved; incomplete estimates are flagged and never presented as confirmed zero-work capacity.

@@ -15,6 +15,27 @@
   gap: var(--ds-space-200, 16px);
 }
 
+/* the sprint a capacity sheet plans; a divider splits it from the save status */
+.sprintLozenge {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 240px;
+  padding: var(--ds-space-025, 2px) var(--ds-space-100, 8px);
+  border-radius: 3px;
+  background: var(--ds-background-discovery, #eed7fc);
+  color: var(--ds-text-discovery, #803fa5);
+  font: var(--ds-font-body-small, normal 400 12px/16px var(--ds-font-family-body, sans-serif));
+  font-weight: var(--ds-font-weight-medium, 500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sprintLozenge + .headerStatus {
+  padding-left: var(--ds-space-200, 16px);
+  border-left: var(--ds-border-width, 1px) solid var(--ds-border, #0b120e24);
+}
+
 .headerStatus {
   min-width: 0;
   color: var(--ds-text-subtle, #505258);

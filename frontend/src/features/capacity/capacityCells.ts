@@ -1,6 +1,6 @@
 // What each Sprint Capacity cell shows, worked out from the capacity data.
 // No Handsontable import here, so tests can load it directly.
-import type { CustomColumn, SprintCapacityRow } from '../../../../shared/api'
+import type { CustomColumn, GetSheetResponse, SprintCapacityRow } from '../../../../shared/api'
 import type { CellPosition } from '@/features/grid/types'
 
 /** The input key Available (hrs) is saved under. */
@@ -115,4 +115,17 @@ export const formulaBarCell = (
   let text = ''
   if (value !== null && value !== undefined) text = String(value)
   return { text, isReadOnly }
+}
+
+/**
+ * The sprint a capacity sheet plans, for the label in the header.
+ * sheets made before the name was saved only have the sprint's id
+ *
+ * @param config the sheet's config from getSheet
+ * @returns the sprint's name, or its id when there's no name, or '' for other sheets
+ */
+export const sprintLabel = (config: GetSheetResponse['config']) => {
+  if (!config || !('sprintId' in config)) return ''
+  if (config.sprintName) return config.sprintName
+  return `Sprint ID ${config.sprintId}`
 }

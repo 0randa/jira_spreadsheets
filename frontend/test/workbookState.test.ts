@@ -594,3 +594,12 @@ test('Sprint Capacity: a refetch that finishes after the workbook closed changes
 
   expect(capacity.getSnapshot().rows.map(row => row.jiraValues.name)).toEqual(['alex'])
 })
+
+test('Sprint Capacity: creating sends the sprint name the picker showed', async () => {
+  vi.mocked(createSheet).mockResolvedValue({ sheet: capacitySheet })
+  const store = await open()
+  vi.mocked(getSheet).mockResolvedValue(capacityResponse([]))
+  store.openChooser()
+  await store.createSprint(7, 'Sprint 2')
+  expect(createSheet).toHaveBeenCalledExactlyOnceWith({ type: 'sprint_capacity', config: { sprintId: 7, sprintName: 'Sprint 2' } })
+})

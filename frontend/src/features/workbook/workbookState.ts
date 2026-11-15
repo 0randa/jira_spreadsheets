@@ -621,9 +621,9 @@ export function createWorkbookState() {
     /** Makes and opens a Blank Grid sheet. */
     createBlank: () => create(() => createSheet({ type: 'blank' })),
 
-    /** Makes and opens a Sprint Capacity sheet for a sprint. */
-    createSprint: (sprintId: number) =>
-      create(() => createSheet({ type: 'sprint_capacity', config: { sprintId } })),
+    /** Makes and opens a Sprint Capacity sheet for a sprint, keeping its name to show on the sheet. */
+    createSprint: (sprintId: number, sprintName: string) =>
+      create(() => createSheet({ type: 'sprint_capacity', config: { sprintId, sprintName } })),
 
     /**
      * Makes and opens a From Jira sheet.
