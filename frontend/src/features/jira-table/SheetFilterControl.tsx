@@ -48,7 +48,7 @@ export function SheetFilterControl({ table, snapshot }: Props) {
       <CellQueryDialog value={filter} onChange={setFilter} showMetric={false}
         jql={jql} onJqlChange={setJql}
         isApplying={snapshot.busy === 'filter'}
-        onApply={() => { void submit(buildFilterJql(filter), 'basic').catch(() => {}) }}
+        onApply={() => submit(buildFilterJql(filter), 'basic')}
         onRunJql={jql => submit(jql, 'raw')} />
 
       {replacement && (

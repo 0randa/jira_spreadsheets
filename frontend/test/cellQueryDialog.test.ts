@@ -93,6 +93,13 @@ test('Basic Insert without a metric shows an error instead of submitting', () =>
   expect(onApply).toHaveBeenCalledOnce()
 })
 
+test('a Basic filter that fails shows why under the filter', async () => {
+  const { root, buttons, onApply } = openDialog(countFilter)
+  onApply.mockRejectedValueOnce(new Error('You do not have permission to view this project.'))
+  await act(async () => { await buttons('Insert')[0].props.onClick() })
+  expect(root.findByType(JqlError).props.message).toBe('You do not have permission to view this project.')
+})
+
 test('Basic Insert remains disabled while applying', () => {
   const { buttons } = openDialog(doneFilter, true)
   expect(buttons('Inserting...')[0].props.disabled).toBe(true)

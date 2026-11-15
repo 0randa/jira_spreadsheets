@@ -11,6 +11,7 @@ import type { FilterProps, QueryTab, RunJqlProps } from './types'
 
 // Local UI component: Basic and raw JQL query controls
 import { QueryBuilder } from './QueryBuilder'
+import { JqlError } from './JqlError'
 
 // Local styles: filter trigger, popup, and footer
 import styles from './QueryBuilder.module.css'
@@ -23,7 +24,8 @@ type Props = FilterProps & RunJqlProps & {
   jql: string
   onJqlChange: (jql: string) => void
   isApplying: boolean
-  onApply: () => void
+  // a rejected promise shows its message under the Basic filter
+  onApply: () => void | Promise<void>
   // a sheet-level filter has no metric, so Save doesn't need one
   showMetric?: boolean
 }
@@ -43,6 +45,7 @@ export const CellQueryDialog = ({
   const [triedSave, setTriedSave] = useState(false)
   const metricError = triedSave && !value.metric ? METRIC_REQUIRED : undefined
   const [jqlError, setJqlError] = useState<string | null>(null)
+  const [applyError, setApplyError] = useState<string | null>(null)
   const [isRunningJql, setIsRunningJql] = useState(false)
   const isSaving = tab === 'basic' ? isApplying : isRunningJql
   const rootRef = useRef<HTMLDivElement>(null)
@@ -57,7 +60,15 @@ export const CellQueryDialog = ({
   }
   const save = async () => {
     if (showMetric && !value.metric) { setTriedSave(true); return }
-    if (tab === 'basic') { onApply(); return }
+    if (tab === 'basic') {
+      setApplyError(null)
+      try {
+        await onApply()
+      } catch (err) {
+        setApplyError(err instanceof Error ? err.message : 'The filter could not be applied. Please try again.')
+      }
+      return
+    }
 
     const query = jql.trim()
     if (!query) { setJqlError('Enter a JQL query before running it.'); return }
@@ -77,6 +88,7 @@ export const CellQueryDialog = ({
     if (nextJql !== buildFilterJql(value)) {
       onJqlChange(nextJql)
       setJqlError(null)
+      setApplyError(null)
     }
     onChange(next)
   }
@@ -137,7 +149,11 @@ export const CellQueryDialog = ({
       trailingMetric={count}
       isSelected={isOpen}
       onClick={() => {
-        if (!isOpen) { setTab('basic'); setJqlError(null) }
+        if (!isOpen) {
+          setTab('basic')
+          setJqlError(null)
+          setApplyError(null)
+        }
         setTriedSave(false)
         setIsOpen(!isOpen)
       }}
@@ -170,6 +186,7 @@ export const CellQueryDialog = ({
               onJqlChange(next)
               setJqlError(null)
             }} />
+          {tab === 'basic' && applyError && <JqlError message={applyError} />}
 
           <div className={styles.filterFooter}>
             <Button

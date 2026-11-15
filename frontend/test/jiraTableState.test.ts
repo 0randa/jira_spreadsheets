@@ -113,7 +113,7 @@ test('delete removes every selected column, and reloads even if one fails', asyn
   vi.mocked(deleteCustomColumn).mockResolvedValueOnce({ customColumns: [] }).mockRejectedValueOnce(new Error('Sheet is busy. Please retry.'))
   vi.mocked(getSheet).mockResolvedValue(response([issue('1')]))
   const table = createTableState('s1', response([issue('1', { 'custom:n': 'hi' })]))
-  await expect(table.deleteColumns(['custom:a', 'custom:b'])).rejects.toThrow('busy')
+  await expect(table.deleteColumns(['custom:a', 'custom:b'])).resolves.toBeUndefined() // the header shows why
   expect(vi.mocked(deleteCustomColumn).mock.calls.map(([payload]) => payload.columnKey)).toEqual(['custom:a', 'custom:b'])
   expect(getSheet).toHaveBeenCalledOnce()
   expect(table.getSnapshot()).toMatchObject({ busy: '', message: 'Sheet is busy. Please retry.' })
@@ -138,7 +138,7 @@ test('a blank rename or a failed one puts the saved name back', async () => {
 
   vi.mocked(renameCustomColumn).mockRejectedValueOnce(new Error('Enter a column name of 1–255 characters.'))
   vi.mocked(getSheet).mockResolvedValue(response([issue('1')]))
-  await expect(table.renameColumns([{ columnKey: 'custom:n', name: 'x'.repeat(300) }])).rejects.toThrow('1–255')
+  await expect(table.renameColumns([{ columnKey: 'custom:n', name: 'x'.repeat(300) }])).resolves.toBeUndefined()
   expect(getSheet).toHaveBeenCalledOnce()
   expect(table.getSnapshot()).toMatchObject({ busy: '', message: 'Enter a column name of 1–255 characters.' })
 })

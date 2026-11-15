@@ -59,7 +59,7 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
           disabled: () => (selectedColumns()?.first ?? 0) < JIRA_COUNT,
           callback: () => {
             const columns = selectedColumns()
-            if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.first - JIRA_COUNT).catch(() => {})
+            if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.first - JIRA_COUNT)
           },
         },
         insert_right: {
@@ -67,7 +67,7 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
           disabled: () => (selectedColumns()?.last ?? 0) < JIRA_COUNT - 1,
           callback: () => {
             const columns = selectedColumns()
-            if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.last - JIRA_COUNT + 1).catch(() => {})
+            if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.last - JIRA_COUNT + 1)
           },
         },
         // opens the column's name cell, same as double-clicking it
@@ -91,7 +91,7 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
             const columns = selectedColumns()
             if (!columns) return
             const ids = snapshot.customColumns.slice(columns.first - JIRA_COUNT, columns.last - JIRA_COUNT + 1).map(column => column.id)
-            void table.deleteColumns(ids).catch(() => {})
+            void table.deleteColumns(ids)
           },
         },
       },
@@ -145,7 +145,7 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         contextMenu={contextMenu}
         afterChange={(changes, source) => {
           table.edit(changesToRowInputs(changes, source, snapshot.rows, snapshot.customColumns))
-          void table.renameColumns(changesToRenames(changes, source, snapshot.customColumns)).catch(() => {})
+          void table.renameColumns(changesToRenames(changes, source, snapshot.customColumns))
         }}
       />
     )
