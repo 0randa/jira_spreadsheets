@@ -113,7 +113,9 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
       await operation()
       update({ busy: '' })
     } catch (error) {
-      update({ busy: '', message: toMessage(error) })
+      // filter errors show in the filter panel, not the header
+      if (busy === 'filter') update({ busy: '' })
+      else update({ busy: '', message: toMessage(error) })
       throw error
     }
   }

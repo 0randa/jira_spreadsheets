@@ -77,12 +77,12 @@ test('a filter change waits for saves, then reloads the new rows', async () => {
   expect(table.getSnapshot()).toMatchObject({ jql: 'status = Done', busy: '', data: [['Key', 'Summary', 'Status', 'Assignee', 'Type', 'Priority', 'Notes'], ['MSD-5', 'Issue 5', 'To Do', '', 'Task', 'Medium', '']] })
 })
 
-test('a rejected filter keeps the current rows and reports Jira\'s message', async () => {
+test('a rejected filter rejects, keeps the rows and leaves the header message empty', async () => {
   vi.mocked(setFromJiraFilter).mockRejectedValue(new Error('The value \'x\' does not exist'))
   const table = createTableState('s1', response([issue('1')]))
   await expect(table.setFilter('status = x', 'raw')).rejects.toThrow('does not exist')
   expect(getSheet).not.toHaveBeenCalled()
-  expect(table.getSnapshot()).toMatchObject({ jql: '', busy: '', message: 'The value \'x\' does not exist' })
+  expect(table.getSnapshot()).toMatchObject({ jql: '', busy: '', message: '' })
   expect(table.getSnapshot().rows[0].rowKey).toBe('issue:1')
 })
 
