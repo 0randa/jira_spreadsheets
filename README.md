@@ -370,7 +370,7 @@ We test in three layers. The fast unit tests run on every merge request; the bro
 | Browser regression | Playwright (Chromium) | `frontend/browser-tests/` | Real Handsontable editing, paste, undo/redo with formulas, focus and keyboard use, popups under StrictMode, rename/delete flows, late query results not overwriting newer edits | `npm run test:browser --prefix frontend` |
 | Manual | Jira (`andy-dev` etc.) | — | Real Jira data and permissions, Forge SQL, Realtime, light/dark themes, the deployed bundle | See [FRONTEND.md § 5](FRONTEND.md#5-verification) |
 
-`npm test` runs both unit layers, and `npm run validate` adds lint, typecheck and build. CI runs `npm run validate` (Section 7). The browser suite is opt-in and is not run in CI.
+`npm test` runs both unit layers, and `npm run validate` adds lint, typecheck and build. Before opening a merge request, run `npm run validate:browser` on the host: it runs `npm run validate` and then the browser suite, so the suite doesn't go stale. CI runs only `npm run validate` (Section 7), because its `node:24-alpine` image has no Chromium or system libraries.
 
 ### What's mocked, and why
 
@@ -400,7 +400,7 @@ The low numbers are where code drives Handsontable or the Forge Bridge directly:
 
 ### Running the browser suite
 
-Install Chromium once with `cd frontend && npx playwright install chromium`, then run `npm run test:browser --prefix frontend` from the repository root. No Jira login is needed. The suite starts its own Vite harness on `127.0.0.1:5174`, so keep that port free. Traces and results go to the ignored `frontend/.cache/playwright/` folder; open a failed test's trace with `npx playwright show-trace <path>`.
+Install Chromium once with `cd frontend && npx playwright install chromium`, then run `npm run test:browser --prefix frontend` from the repository root. No Jira login is needed. The suite starts its own Vite harness on `127.0.0.1:5174`, so keep that port free, or set `PLAYWRIGHT_PORT` to use another (results then go to `frontend/.cache/playwright-<port>/`, so two suites can run side by side). Traces and results go to the ignored `frontend/.cache/playwright/` folder; open a failed test's trace with `npx playwright show-trace <path>`.
 
 Run Chromium on the host. The Docker development image doesn't include browsers or their Linux system libraries, so the browser suite can't run inside it. Unit tests, lint, typecheck and build do run in Docker.
 
@@ -971,8 +971,9 @@ Production is separate from normal development.
 - implemented root validation scripts (run from repository root after installing dependencies)
   - `npm run validate` runs `npm run lint && npm run typecheck:backend && npm test && npm run build`
   - `npm run validate:forge` runs `npm run validate && forge lint`
+  - `npm run validate:browser` runs `npm run validate && npm run test:browser --prefix frontend` (host only; needs `npx playwright install chromium` once, takes about 45 seconds, and CI does not run it)
   - frontend build already checks frontend application, tooling, and test TypeScript
-  - both scripts stop on failure; neither installs dependencies, starts servers, deploys, or performs Git operations
+  - all scripts stop on failure; neither installs dependencies, starts servers, deploys, or performs Git operations
   - `validate` needs no Forge credentials; `validate:forge` additionally requires Forge CLI authentication and app access
 
 - Merge Request pipeline
@@ -1001,7 +1002,7 @@ Production is separate from normal development.
 
 - local validation before push
   - current host workflow:
-    - `npm run validate:forge` (or `npm run validate` for code checks without Forge)
+    - `npm run validate:browser` (code checks plus the browser suite), and `npm run validate:forge` when Forge files changed (or `npm run validate` for code checks alone)
   - Docker workflow:
     - `docker compose exec dev npm run validate:forge`
 

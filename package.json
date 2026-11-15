@@ -18,7 +18,8 @@
     "build": "npm run build:frontend",
     "lint": "npm run lint --prefix frontend",
     "validate": "npm run lint && npm run typecheck:backend && npm test && npm run build",
-    "validate:forge": "npm run validate && forge lint"
+    "validate:forge": "npm run validate && forge lint",
+    "validate:browser": "npm run validate && npm run test:browser --prefix frontend"
   },
   "devDependencies": {
     "@types/node": "^24.19.1",
