@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { SprintCapacityRow } from '../../shared/api'
-import { formulaBarCell, sprintLabel } from '@/features/capacity/capacityCells'
+import { formulaBarCell, missingEstimateHint, sprintLabel } from '@/features/capacity/capacityCells'
 
 const ana: SprintCapacityRow = {
   rowKey: 'user:ana',
@@ -28,4 +28,34 @@ test('the sprint label uses the saved name, or the id on older sheets', () => {
   expect(sprintLabel({ sprintId: 7 })).toBe('Sprint ID 7')
   expect(sprintLabel({ jql: '', editorMode: 'basic' })).toBe('')
   expect(sprintLabel(undefined)).toBe('')
+})
+
+/** Cassie's Jira values with the given hours and counts. */
+const cassie = (allocatedHours: number, issueCount?: number, missingEstimateCount?: number) => ({
+  name: 'Cassie', allocatedHours, hasMissingEstimates: true, issueCount, missingEstimateCount,
+})
+
+test('the missing-estimate hint names the person and counts their issues', () => {
+  expect(missingEstimateHint(cassie(4, 5, 2))).toBe(
+    "2 of Cassie's 5 issues in this sprint have no Original Estimate, so 4 hrs only counts the other 3. Add estimates in Jira to include them.")
+  expect(missingEstimateHint(cassie(4, 5, 1))).toBe(
+    "1 of Cassie's 5 issues in this sprint has no Original Estimate, so 4 hrs only counts the other 4. Add estimates in Jira to include them.")
+})
+
+test('the hint says hours can\'t be worked out when nothing is estimated', () => {
+  expect(missingEstimateHint(cassie(0, 3, 3))).toBe(
+    "None of Cassie's 3 issues in this sprint have an Original Estimate, so their hours can't be worked out. Add estimates in Jira to include them.")
+  expect(missingEstimateHint(cassie(0, 1, 1))).toBe(
+    "Cassie's only issue in this sprint has no Original Estimate, so their hours can't be worked out. Add estimates in Jira to include them.")
+})
+
+test('rows saved before the counts existed still get a per-person hint', () => {
+  expect(missingEstimateHint(cassie(4))).toBe(
+    "Some of Cassie's issues in this sprint have no Original Estimate, so 4 hrs only counts the estimated ones. Refresh Jira data to see how many.")
+  expect(missingEstimateHint(cassie(0))).toBe(
+    "Cassie's issues in this sprint have no Original Estimate, so their hours can't be worked out. Add estimates in Jira to include them.")
+})
+
+test('no hint when every issue is estimated', () => {
+  expect(missingEstimateHint({ name: 'Ana', allocatedHours: 6, hasMissingEstimates: false, issueCount: 2, missingEstimateCount: 0 })).toBe('')
 })

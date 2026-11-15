@@ -27,6 +27,45 @@ export const BUILT_IN = [
 const hours = (n: number) => String(Math.round(n * 100) / 100)
 
 /**
+ * The hover text on a person's Allocated (hrs) cell when some estimates are missing.
+ * it names the person and counts their issues, so it's clearly about them
+ * and not the whole sprint
+ *
+ * @param jiraValues the person's name, hours and issue counts from Jira
+ * @returns the message, or '' when all their issues are estimated
+ */
+export const missingEstimateHint = ({
+  name, allocatedHours, hasMissingEstimates, issueCount, missingEstimateCount,
+}: SprintCapacityRow['jiraValues']) => {
+  if (!hasMissingEstimates) return ''
+
+  const howToFix = 'Add estimates in Jira to include them.'
+
+  // rows saved before the counts existed only know something is missing
+  if (issueCount === undefined || missingEstimateCount === undefined) {
+    if (allocatedHours === 0) {
+      return `${name}'s issues in this sprint have no Original Estimate, so their hours can't be worked out. ${howToFix}`
+    }
+    return `Some of ${name}'s issues in this sprint have no Original Estimate, `
+      + `so ${hours(allocatedHours)} hrs only counts the estimated ones. Refresh Jira data to see how many.`
+  }
+
+  // nothing is estimated, so there are no hours to show
+  if (missingEstimateCount === issueCount) {
+    if (issueCount === 1) {
+      return `${name}'s only issue in this sprint has no Original Estimate, so their hours can't be worked out. ${howToFix}`
+    }
+    return `None of ${name}'s ${issueCount} issues in this sprint have an Original Estimate, `
+      + `so their hours can't be worked out. ${howToFix}`
+  }
+
+  const verb = missingEstimateCount === 1 ? 'has' : 'have'
+  const estimatedCount = issueCount - missingEstimateCount
+  return `${missingEstimateCount} of ${name}'s ${issueCount} issues in this sprint ${verb} no Original Estimate, `
+    + `so ${hours(allocatedHours)} hrs only counts the other ${estimatedCount}. ${howToFix}`
+}
+
+/**
  * The Remaining and Utilisation cells for one person.
  * both stay blank until Available (hrs) is filled in
  *

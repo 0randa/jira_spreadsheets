@@ -566,7 +566,7 @@
 - Frontend:
   - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
     - The chooser's Sprint Capacity card opens a sprint picker grouped Active, Future, Closed, starting on the active sprint. Sprints that already have a sheet are disabled and marked "(already has a sheet)".
-    - The sheet shows one row per assignee with Available (hrs), Allocated, Remaining (hrs), Utilisation and custom columns. A missing estimate shows ⚠ with a hint. Custom columns are inserted and deleted from the grid's right-click menu, and renamed by editing their header cell.
+    - The sheet shows one row per assignee with Available (hrs), Allocated, Remaining (hrs), Utilisation and custom columns. A missing estimate shows ⚠; hovering it names the person and says how many of their issues have no Original Estimate and what the hours count, e.g. "2 of Cassie's 5 issues in this sprint have no Original Estimate, so 4 hrs only counts the other 3." Rows saved before the counts were stored say "Some of Cassie's issues…" until the next refresh. Custom columns are inserted and deleted from the grid's right-click menu, and renamed by editing their header cell.
     - The header shows the sheet's sprint name in a purple lozenge after the sheet-type pill. Sheets made before the name was stored show `Sprint ID <id>`.
   - How: `features/capacity/` holds the grid, row state and save queue. The picker sends `sprintName` with `createSheet`; `sprintLabel` (`capacityCells.ts`) picks the lozenge text from the sheet's config, and `WorkbookHeader` shows it in its `label` slot.
   - Justification: The tab name can be changed by anyone, so the sprint is shown from the sheet's own config.
