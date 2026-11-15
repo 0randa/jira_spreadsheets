@@ -483,8 +483,43 @@ export function createWorkbookState() {
     return 'removed'
   }
 
+  /**
+   * Like removeIfGone, but gives the answer delete() should return.
+   *
+   * @param id the sheet
+   * @param generationAtStart the generation when the delete started
+   * @returns true if the sheet was gone and is now removed, false if the store
+   * was disposed meanwhile, or null if the sheet is still there
+   * @throws if the list can't be loaded
+   */
+  const finishIfGone = async (id: string, generationAtStart: number): Promise<boolean | null> => {
+    const outcome = await removeIfGone(id, generationAtStart)
+    if (outcome === 'stale') return false
+    if (outcome === 'removed') return true
+    return null
+  }
+
   // renames that failed without an answer; the next try checks the list first
   const uncertainRenames = new Set<string>()
+
+  /**
+   * Checks a sheet against the tab list after a rename that may have happened.
+   * a sheet that's still there gets its name and details updated
+   *
+   * @param id the sheet
+   * @param generationAtStart the generation when the rename started
+   * @returns the sheet as the backend has it, 'missing' if it no longer exists,
+   * or 'stale' if the store was disposed meanwhile and nothing was changed
+   * @throws if the list can't be loaded
+   */
+  const reconcileRename = async (id: string, generationAtStart: number): Promise<SheetSummary | 'missing' | 'stale'> => {
+    const current = await reconcileTarget(id)
+    if (!isCurrent(generationAtStart)) return 'stale'
+    uncertainRenames.delete(id)
+    if (!current) return 'missing'
+    updateMetadata(current)
+    return current
+  }
 
   // ---- live updates ----
   // one project subscription. An event only says which sheet changed, so a
@@ -493,8 +528,49 @@ export function createWorkbookState() {
   const rerun = new Map<string, boolean>()
 
   /**
-   * Refetches a loaded sheet after a Realtime event and shows other viewers' changes.
+   * Refetches one loaded sheet once and shows the other viewers' changes.
    * cells and capacity inputs edited here since the refetch began are left alone
+   *
+   * @param id the sheet to refetch
+   * @returns false when there was nothing to refetch or the sheet changed meanwhile, so the caller stops
+   * @throws if the refetch fails
+   */
+  const refetchOnce = async (id: string): Promise<boolean> => {
+    const session = sessions.get(id)
+    if (!session || state.deletionErrors[id]) return false
+
+    if (session.table) {
+      await session.table.remote()
+      return true
+    } else if (session.capacity) {
+      const capacity = session.capacity
+      // our own edits land first, so the refetch includes them
+      await capacity.queue.whenSaved()
+      const response = await getSheet(id)
+      if (!alive || sessions.get(id) !== session) return false
+
+      // keeps unsaved inputs, and does nothing if the rows didn't change
+      capacity.applyServer(response)
+      updateSyncTimes(session, response)
+      return true
+    } else if (session.cells) {
+      const cells = session.cells
+      const seen = await cells.prepareRemote()
+      const response = await getSheet(id)
+      if (!alive || sessions.get(id) !== session) return false
+
+      cells.remote(seen, cellsToSnapshots(response.cells))
+      // formatting is read from load.cells, so it moves when someone deletes lines
+      if (session.load.state === 'ready') session.load = { ...session.load, cells: response.cells }
+      updateSyncTimes(session, response)
+      return true
+    }
+    return false
+  }
+
+  /**
+   * Refetches a loaded sheet after a Realtime event.
+   * an event that arrives mid-run makes it run once more, not once each
    *
    * @param id the sheet the event was about
    */
@@ -504,41 +580,11 @@ export function createWorkbookState() {
       return
     }
     try {
-      do {
+      while (true) {
         rerun.set(id, false)
-
-        const session = sessions.get(id)
-        if (session?.table && !state.deletionErrors[id]) {
-          await session.table.remote()
-          continue
-        }
-
-        if (session?.capacity && !state.deletionErrors[id]) {
-          const capacity = session.capacity
-          // our own edits land first, so the refetch includes them
-          await capacity.queue.whenSaved()
-          const response = await getSheet(id)
-          if (!alive || sessions.get(id) !== session) break
-
-          // keeps unsaved inputs, and does nothing if the rows didn't change
-          capacity.applyServer(response)
-          updateSyncTimes(session, response)
-          continue
-        }
-
-        if (!session?.cells || state.deletionErrors[id]) break
-
-        const cells = session.cells
-        const seen = await cells.prepareRemote()
-        const response = await getSheet(id)
-
-        if (!alive || sessions.get(id) !== session) break
-
-        cells.remote(seen, cellsToSnapshots(response.cells))
-        // formatting is read from load.cells, so it moves when someone deletes lines
-        if (session.load.state === 'ready') session.load = { ...session.load, cells: response.cells }
-        updateSyncTimes(session, response)
-      } while (rerun.get(id))
+        const shouldContinue = await refetchOnce(id)
+        if (!shouldContinue || !rerun.get(id)) break
+      }
     } catch {
       // A missed update; the next event, resubscription or reload catches up.
     } finally {
@@ -773,11 +819,9 @@ export function createWorkbookState() {
       try {
         // the last try got no answer, so check whether it already happened
         if (uncertainRenames.has(id)) {
-          const current = await reconcileTarget(id)
-          if (!isCurrent(generationAtStart)) return null
-          uncertainRenames.delete(id)
-          if (!current) return { kind: 'error', message: 'Sheet no longer exists. Reload the workbook.' }
-          updateMetadata(current)
+          const checked = await reconcileRename(id, generationAtStart)
+          if (checked === 'stale') return null
+          if (checked === 'missing') return { kind: 'error', message: 'Sheet no longer exists. Reload the workbook.' }
         }
         if (state.sheets.find(sheet => sheet.id === id)?.name === name) return null
 
@@ -796,13 +840,9 @@ export function createWorkbookState() {
         if (!isCurrent(generationAtStart)) return null
         uncertainRenames.add(id)
         try {
-          const current = await reconcileTarget(id)
-          if (!isCurrent(generationAtStart)) return null
-          uncertainRenames.delete(id)
-          if (current) {
-            updateMetadata(current)
-            if (current.name === name) return null
-          }
+          const checked = await reconcileRename(id, generationAtStart)
+          if (checked === 'stale') return null
+          if (checked !== 'missing' && checked.name === name) return null
         } catch { /* Keep the reconciliation requirement before another mutation. */ }
         return { kind: 'error', message: 'Could not confirm the rename. Your entry is retained; press Enter to check and retry.' }
       } finally {
@@ -845,18 +885,16 @@ export function createWorkbookState() {
 
         // Retry always checks whether the earlier request already removed the parent.
         if (previouslyBlocked) {
-          const outcome = await removeIfGone(id, generationAtStart)
-          if (outcome === 'stale') return false
-          if (outcome === 'removed') return true
+          const result = await finishIfGone(id, generationAtStart)
+          if (result !== null) return result
         }
 
         const response = await deleteSheet(id)
         if (!isCurrent(generationAtStart)) return false
         if ('error' in response) {
           if (response.error.code === 'NOT_FOUND') {
-            const outcome = await removeIfGone(id, generationAtStart)
-            if (outcome === 'stale') return false
-            if (outcome === 'removed') return true
+            const result = await finishIfGone(id, generationAtStart)
+            if (result !== null) return result
           }
           publish({ deletionErrors: { ...state.deletionErrors, [id]: response.error.message } })
           return false
@@ -867,9 +905,8 @@ export function createWorkbookState() {
       } catch {
         if (!isCurrent(generationAtStart)) return false
         try {
-          const outcome = await removeIfGone(id, generationAtStart)
-          if (outcome === 'stale') return false
-          if (outcome === 'removed') return true
+          const result = await finishIfGone(id, generationAtStart)
+          if (result !== null) return result
         } catch { /* An uncertain deletion remains read-only until a successful retry. */ }
         if (isCurrent(generationAtStart)) {
           const message = 'Could not confirm deletion. Some data may have been removed. Retry deletion to check and finish cleanup.'
