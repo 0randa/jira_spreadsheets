@@ -48,6 +48,17 @@ test('an old acknowledgement cannot report a newer queued edit as saved', async 
   expect(statuses.at(-1)?.unsaved).toBe(false)
 })
 
+test('an error names a cell past column Z with two letters', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+  const statuses: SaveStatus[] = []
+  queue.onChange(status => statuses.push(status))
+  queue.enqueue([manual(4, 27, 'keep')])
+  calls[0].resolve({ results: [] })
+  await settle()
+  expect(statuses.at(-1)?.error).toContain('No save acknowledgement for AB5')
+})
+
 test('a missing acknowledgement remains unsaved and retryable without a retry loop', async () => {
   const { save, calls } = fakeSave()
   const queue = createSaveQueue(save)

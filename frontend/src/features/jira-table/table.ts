@@ -2,7 +2,7 @@
 // No Handsontable or bridge import here, so tests can load it directly.
 import type { CellChange, ChangeSource } from 'handsontable'
 import type { CustomColumn, FromJiraRow, RowInput } from '../../../../shared/api'
-import { cellReferenceToPosition } from '@/features/grid/grid'
+import { USER_SOURCES, cellReferenceToPosition, columnLabel } from '@/features/grid/grid'
 import type { CellPosition } from '@/features/grid/types'
 
 type JiraValues = FromJiraRow['jiraValues']
@@ -19,11 +19,6 @@ export const JIRA_COLUMNS: { field: keyof JiraValues; title: string }[] = [
 
 // row 0 shows the column names; issues start on row 1 (A2 in a formula)
 const NAME_ROW_KEY = 'header'
-
-// only edits a person made get saved, same list as the blank grid
-const USER_SOURCES: ReadonlySet<string> = new Set([
-  'edit', 'CopyPaste.paste', 'CopyPaste.cut', 'Autofill.fill', 'UndoRedo.undo', 'UndoRedo.redo',
-])
 
 // same A1 pattern as src/services/formulaRefs.ts: a "quoted string", or a ref with an optional :B2 end
 const REFERENCE =
@@ -43,12 +38,6 @@ const layoutOf = (rows: FromJiraRow[], customColumns: CustomColumn[]): Layout =>
   return { columnKeys, rowKeys,
     columnAt: new Map(columnKeys.map((key, index) => [key, index])),
     rowAt: new Map(rowKeys.map((key, index) => [key, index])) }
-}
-
-const toLetters = (index: number) => {
-  let letters = ''
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters
-  return letters
 }
 
 /**
@@ -75,7 +64,7 @@ const toShownFormula = (saved: string, layout: Layout) => {
   const show = (d1: string, columnKey: string, d2: string, rowKey: string) => {
     const colIdx = layout.columnAt.get(columnKey)
     const rowIdx = layout.rowAt.get(rowKey)
-    return colIdx === undefined || rowIdx === undefined ? null : `${d1}${toLetters(colIdx)}${d2}${rowIdx + 1}`
+    return colIdx === undefined || rowIdx === undefined ? null : `${d1}${columnLabel(colIdx)}${d2}${rowIdx + 1}`
   }
   return saved.replace(SAVED_REF, (match, d1, k1, d2, r1, d3, k2, d4, r2) => {
     if (k1 === undefined) return match // a quoted string

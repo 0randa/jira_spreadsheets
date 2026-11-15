@@ -2,15 +2,13 @@
 import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type { CellChange, CellProperties, ChangeSource, HotInstance } from 'handsontable'
-import { registerAllModules } from 'handsontable/registry'
 import { forwardRef, memo, useImperativeHandle, useEffect, useRef, useMemo } from 'react'
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState, CellSnapshot } from './cellState'
 import { managedHistorySources, recordCellAction } from './cellHistory'
-import { selectOnOpen } from './grid'
+import { columnLabel, selectOnOpen } from './grid'
 import { COL_COUNT, ROW_COUNT, ROW_HEADER_WIDTH, cellKey } from './types'
-import { columnLabel } from '@/features/import-export/exportSheet'
 import type {
   BorderSide,
   CellBorders,
@@ -24,6 +22,7 @@ import type {
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import './SpreadsheetGrid.css'
+import './registerHandsontable'
 import Handsontable from 'handsontable'
 
 // Hyperformula:
@@ -51,7 +50,6 @@ const moveTo = ({ input, display }: CellSnapshot, { rowIdx, colIdx }: CellPositi
   display,
 })
 
-registerAllModules()
 
 // one inset shadow along a cell side, `width` pixels in from the edge
 const insetLine = (side: keyof CellBorders, width: number, colour: string) => {

@@ -1,4 +1,5 @@
 // Local grid definitions: queued cell writes, save responses, and coordinate keys
+import { positionToReference } from './grid'
 import { cellKey } from './types'
 import type { CellInput, SaveCellsResponse } from './types'
 
@@ -21,10 +22,6 @@ export type SaveQueue = {
 
 const toMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err)
-
-// A1-style name for error messages
-const cellName = (rowIdx: number, colIdx: number) =>
-  `${String.fromCharCode(65 + colIdx)}${rowIdx + 1}`
 
 /**
  * Sends cell edits to the backend one save at a time.
@@ -69,14 +66,14 @@ export const createSaveQueue = (
             const result = results.find(item => item.rowIdx === input.rowIdx && item.colIdx === input.colIdx)
             if (!result) {
               if (!pending.has(key)) pending.set(key, input)
-              failed.set(key, `No save acknowledgement for ${cellName(input.rowIdx, input.colIdx)}.`)
+              failed.set(key, `No save acknowledgement for ${positionToReference(input)}.`)
               continue
             }
             if (result.ok) {
               failed.delete(key)
             } else {
               // the backend said no to this value, resending won't help
-              const name = cellName(result.rowIdx, result.colIdx)
+              const name = positionToReference(result)
               failed.set(key, `${name}: ${result.error}`)
             }
           }

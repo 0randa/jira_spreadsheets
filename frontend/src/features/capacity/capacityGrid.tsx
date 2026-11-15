@@ -16,7 +16,7 @@ import {
 import type { RowInput, RowInputFormat } from '../../../../shared/api'
 import type { CellPosition, FontProperty } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
-import { selectOnOpen } from '@/features/grid/grid'
+import { USER_SOURCES, selectOnOpen } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
 import { AVAILABLE, BUILT_IN, FIXED, derived, missingEstimateHint, rowValues } from './capacityCells'
 
@@ -27,6 +27,7 @@ import styles from './CapacityGrid.module.css'
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import '@/features/grid/SpreadsheetGrid.css'
+import '@/features/grid/registerHandsontable'
 
 export type CapacityGridHandle = {
   copy: () => void
@@ -55,15 +56,6 @@ type Props = {
 }
 
 const DERIVED_SOURCE = 'capacity-derived'
-
-const USER_SOURCES: ReadonlySet<string> = new Set([
-  'edit',
-  'CopyPaste.paste',
-  'CopyPaste.cut',
-  'Autofill.fill',
-  'UndoRedo.undo',
-  'UndoRedo.redo',
-])
 
 // Last in-app copy, used by the Paste button when the browser blocks reading
 // the clipboard. Module-level so it also works between capacity sheets.

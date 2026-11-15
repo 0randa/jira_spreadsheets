@@ -1,4 +1,4 @@
-import { columnLabel } from '@/features/import-export/exportSheet'
+import { columnLabel } from '@/features/grid/grid'
 import type { CellPosition, CellRange } from '@/features/grid/types'
 
 /** The functions the Sum button offers. */

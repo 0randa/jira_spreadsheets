@@ -8,8 +8,10 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'rea
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
 import { selectOnOpen } from '@/features/grid/grid'
-// the blank grid's module registers every Handsontable plugin; registering twice throws
-import '@/features/grid/SpreadsheetGrid'
+import 'handsontable/styles/handsontable.min.css'
+import 'handsontable/styles/ht-theme-main.min.css'
+import '@/features/grid/SpreadsheetGrid.css'
+import '@/features/grid/registerHandsontable'
 import { JIRA_COLUMNS, changesToRenames, changesToRowInputs } from './table'
 import type { TableSnapshot, TableState } from './tableState'
 
