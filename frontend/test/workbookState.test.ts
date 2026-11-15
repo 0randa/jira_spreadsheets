@@ -5,13 +5,15 @@ import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
 import { subscribeSheetEvents } from '@/api/realtime'
-import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SheetSummary } from '../../shared/api'
+import { saveRowInputs } from '@/api/capacity'
+import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SaveRowInputsResponse, SheetSummary, SprintCapacityRow } from '../../shared/api'
 
 vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), markSheetSeen: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn(), deleteRows: vi.fn(), deleteColumns: vi.fn(), insertRows: vi.fn(), insertColumns: vi.fn() }))
 vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 vi.mock('@/api/realtime', () => ({ subscribeSheetEvents: vi.fn() }))
+vi.mock('@/api/capacity', () => ({ saveRowInputs: vi.fn(), listSprints: vi.fn(), addCustomColumn: vi.fn(), renameCustomColumn: vi.fn(), deleteCustomColumn: vi.fn() }))
 const sheets: SheetSummary[] = [1, 2].map(n => ({ id: `s${n}`, name: `Sheet ${n}`, type: 'blank', order: n - 1 }))
 const stores: ReturnType<typeof createWorkbookState>[] = []
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
@@ -524,4 +526,71 @@ test('every sheet opens on A1 and keeps its own last cell across tab switches', 
   store.select('s1')
   await tick()
   expect(store.getSession('s1')!.selection).toEqual({ rowIdx: 4, colIdx: 2 })
+})
+
+// ---- Sprint Capacity live sync ----
+
+const capacitySheet: SheetSummary = { id: 'c1', name: 'Sheet 4', type: 'sprint_capacity', order: 0 }
+/** A capacity row for one assignee with their allocated hours and Available Hours. */
+const capacityRow = (name: string, allocatedHours: number, available: number | null = null): SprintCapacityRow => ({
+  rowKey: `user:${name}`,
+  jiraValues: { name, allocatedHours, hasMissingEstimates: false },
+  inputs: available === null ? {} : { available_hours: available },
+})
+/** The getSheet response for the capacity sheet. */
+const capacityResponse = (rows: SprintCapacityRow[], lastSyncedAt: string | null = null): GetSheetResponse => ({
+  sheet: capacitySheet, columnWidths: {}, cells: [], config: { sprintId: 7, customColumns: [] }, rows, lastSyncedAt,
+})
+/** Opens a workbook whose only sheet is the capacity sheet. */
+async function openCapacity(rows: SprintCapacityRow[]) {
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [capacitySheet] })
+  vi.mocked(getSheet).mockResolvedValue(capacityResponse(rows))
+  const store = await open()
+  return { store, capacity: store.getSession('c1')!.capacity! }
+}
+
+test('Sprint Capacity: a Jira change event shows the new rows and moves the sync time', async () => {
+  const { store, capacity } = await openCapacity([capacityRow('alex', 5), capacityRow('cassie', 8, 30)])
+
+  // cassie was unassigned, sam picked up work, alex's estimate went up
+  vi.mocked(getSheet).mockResolvedValueOnce(capacityResponse([capacityRow('alex', 9), capacityRow('sam', 3)], '2026-11-15T01:00:00Z'))
+  events()[0]({ type: 'jira_changed', sheetId: 'c1' })
+  await tick()
+
+  const rows = capacity.getSnapshot().rows
+  expect(rows.map(row => [row.jiraValues.name, row.jiraValues.allocatedHours])).toEqual([['alex', 9], ['sam', 3]])
+  expect(store.getSession('c1')?.visit?.lastSyncedAt).toBe('2026-11-15T01:00:00Z')
+  expect(saveRowInputs).not.toHaveBeenCalled()
+})
+
+test('Sprint Capacity: an event waits for a pending Available Hours save, then keeps the value', async () => {
+  const { capacity } = await openCapacity([capacityRow('alex', 5)])
+  const save = deferred<SaveRowInputsResponse>()
+  vi.mocked(saveRowInputs).mockReturnValueOnce(save.promise)
+  capacity.setInputs([{ rowKey: 'user:alex', columnKey: 'available_hours', value: 40 }])
+
+  events()[0]({ type: 'cell_changed', sheetId: 'c1' })
+  await tick()
+  expect(getSheet).toHaveBeenCalledTimes(1) // only the first load
+
+  vi.mocked(getSheet).mockResolvedValueOnce(capacityResponse([capacityRow('alex', 5, 40)]))
+  save.resolve({ saved: 1 })
+  await tick()
+
+  expect(getSheet).toHaveBeenCalledTimes(2)
+  expect(capacity.getSnapshot().rows[0].inputs.available_hours).toBe(40)
+})
+
+test('Sprint Capacity: a refetch that finishes after the workbook closed changes nothing', async () => {
+  const { store, capacity } = await openCapacity([capacityRow('alex', 5)])
+  const refetch = deferred<GetSheetResponse>()
+  vi.mocked(getSheet).mockReturnValueOnce(refetch.promise)
+
+  events()[0]({ type: 'jira_changed', sheetId: 'c1' })
+  await tick()
+  store.dispose()
+  refetch.resolve(capacityResponse([capacityRow('sam', 3)]))
+  await tick()
+
+  expect(capacity.getSnapshot().rows.map(row => row.jiraValues.name)).toEqual(['alex'])
 })
