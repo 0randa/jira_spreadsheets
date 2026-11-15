@@ -1,6 +1,5 @@
 // Atlaskit and React: toolbar controls, Sum popup state, and the injected query UI
 import Button from '@atlaskit/button/default/button'
-import { Popup } from '@atlaskit/popup/popup'
 import { Popup as CompositionalPopup } from '@atlaskit/popup/compositional/popup'
 import { PopupTrigger } from '@atlaskit/popup/compositional/popup-trigger'
 import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
@@ -15,6 +14,8 @@ import styles from './SpreadsheetToolbar.module.css'
 import IconButton from '@atlaskit/button/icon/button'
 import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, BorderIcon, CopyIconExp, FillColourIcon, ItalicsIcon, MoreIcon, PasteIcon, RedoIconExp, StrikethroughIcon, UndoIconExp } from '../workbook/icons'
 import { SumIcon, TextColourIcon } from './ToolbarIcons'
+import { AUTO_SUM_FUNCTIONS } from './autoSum'
+import type { AutoSumFunction } from './autoSum'
 import { visibleGroupCount } from './toolbarOverflow'
 import type { BorderLines, CellPosition, FontProperty, HAlign } from '../grid/types'
 import { BorderMenuIcon } from './BorderMenuIcon'
@@ -132,6 +133,8 @@ type Props = {
   queryControl: ReactNode
   onCopy: () => void
   onPaste: () => void
+  // writes =FN(range) for the Sum button's picked function
+  onAutoSum: (fn: AutoSumFunction) => void
   // true on Sprint Capacity sheets, which only keep the font; the other format controls and Sum are greyed out
   isCapacity?: boolean
   // false on sheets that can't save formatting yet (From Jira); the format controls are greyed out
@@ -180,10 +183,10 @@ export function SpreadsheetToolbar({
   queryControl,
   onCopy,
   onPaste,
+  onAutoSum,
   isCapacity = false,
   canFormat = true,
 }: Props) {
-  const [sumOpen, setSumOpen] = useState(false)
   const [colourOpen, setColourOpen] = useState(false)
   const [fillOpen, setFillOpen] = useState(false)
   const [borderOpen, setBorderOpen] = useState(false)
@@ -499,7 +502,11 @@ export function SpreadsheetToolbar({
           >
             {() =>
               <div style={{ padding: token('space.200') }}>
-                <b>Fill colour</b>
+                {/* like Excel: No fill first, then the colour rows */}
+                <button type="button" className={styles.noFillRow} onClick={clearFillColor}>
+                  <span className={styles.noFillMark} aria-hidden="true" />
+                  No fill
+                </button>
                 <div className={styles.swatchGrid} role="group" aria-label="Fill colour">
                   {fillColours.map(fill => (
                     <button
@@ -511,7 +518,6 @@ export function SpreadsheetToolbar({
                     ></button>
                   ))}
                 </div>
-                <Button appearance="subtle" onClick={clearFillColor}>No fill</Button>
               </div>
             }
           </PopupContent>
@@ -596,27 +602,26 @@ export function SpreadsheetToolbar({
   /** The Sum button and its popup. */
   const sumControl = (
     <>
-      {/* Sum popup */}
-      <Popup
-        isOpen={sumOpen}
-        onClose={() => setSumOpen(false)}
-        content={() => (
-          <div style={{ padding: token('space.200') }}>Content</div>
-        )}
-        trigger={triggerProps => (
+      {/* Sum menu */}
+      <DropdownMenu<HTMLButtonElement>
+        trigger={({ triggerRef, ...triggerProps }) => (
           <IconButton
             {...triggerProps}
+            ref={triggerRef}
             appearance="subtle"
             icon={SumIcon}
             label="Sum"
             isTooltipDisabled={false}
-            isSelected={sumOpen}
-            isDisabled={isCapacity}
-            onClick={() => setSumOpen(!sumOpen)}
+            isDisabled={!canFormat || isCapacity}
           />
         )}
-        placement="bottom-start"
-      />
+      >
+        <DropdownItemGroup>
+          {AUTO_SUM_FUNCTIONS.map(item => (
+            <DropdownItem key={item.fn} onClick={() => onAutoSum(item.fn)}>{item.label}</DropdownItem>
+          ))}
+        </DropdownItemGroup>
+      </DropdownMenu>
     </>
   )
 

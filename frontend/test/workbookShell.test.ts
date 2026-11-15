@@ -200,6 +200,25 @@ test('the header names the open sheet\'s type, with no sprint on a blank sheet',
   expect(header.findAll(node => node.props['aria-label']?.startsWith?.('Sprint:'))).toHaveLength(0)
 })
 
+test('an imported CSV sheet reads as Blank Grid in the header', async () => {
+  const csvSheet = { ...emptySheet.sheet, type: 'import_csv' as const }
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [csvSheet] })
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, sheet: csvSheet })
+  const root = await openWorkbook()
+  const header = root.findByType('header')
+  expect(header.findAll(node => node.type === 'span' && node.children.includes('Blank Grid'))).toHaveLength(1)
+  expect(header.findAll(node => node.type === 'span' && node.children.includes('Import CSV'))).toHaveLength(0)
+})
+
+test('the header shows no type pill while the chooser is open', async () => {
+  const root = await openWorkbook()
+  act(() => button('Add worksheet').props.onClick())
+  const header = root.findByType('header')
+  expect(header.findAll(node => node.type === 'span' && node.children.includes('Blank Grid'))).toHaveLength(0)
+  act(() => button('Back').props.onClick())
+  expect(root.findByType('header').findAll(node => node.type === 'span' && node.children.includes('Blank Grid'))).toHaveLength(1)
+})
+
 test('an in-flight edit can fail under the chooser and retry on the same sheet', async () => {
   const request = deferred<SaveCellsResponse>()
   vi.mocked(saveCells).mockImplementationOnce(() => request.promise)
@@ -416,4 +435,21 @@ test('switching commits the editor, mounts one grid, and returning reuses the re
   await act(async () => { button('Delivery summary').props.onClick() })
   expect(getSheet).toHaveBeenCalledTimes(2)
   expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, kind: 'manual', value: 'first' }])
+})
+
+test('a background sheet\'s save error shows no banner or Open button on the active tab', async () => {
+  const second = { id: 's2', name: 'Second', type: 'blank' as const, order: 1 }
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet, second] })
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: id === second.id ? second : emptySheet.sheet, columnWidths: {}, cells: [] }))
+  const request = deferred<SaveCellsResponse>()
+  vi.mocked(saveCells).mockImplementationOnce(() => request.promise)
+  const root = await openWorkbook()
+  act(() => root.findByProps({ 'data-testid': 'mock-grid' }).props.onChange([[0, 0, '', 'first']], 'edit'))
+  await act(async () => { button('Second').props.onClick() })
+  await act(async () => { request.reject(new Error('Save unavailable')) })
+  // the failed save belongs to the first sheet, so the second tab stays clean
+  expect(button('Open Delivery summary')).toBeUndefined()
+  expect(root.findAllByProps({ role: 'alert' })).toHaveLength(0)
+  await act(async () => { button('Delivery summary').props.onClick() })
+  expect(root.findAllByProps({ role: 'alert' })[0].children.join(' ')).toContain('Save unavailable')
 })

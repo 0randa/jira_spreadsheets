@@ -14,6 +14,8 @@ import { SpreadsheetGrid } from '@/features/grid/SpreadsheetGrid'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { SpreadsheetToolbar } from '@/features/toolbar/SpreadsheetToolbar'
 import { FormulaBar } from '@/features/toolbar/FormulaBar'
+import { autoSumFormula } from '@/features/toolbar/autoSum'
+import type { AutoSumFunction } from '@/features/toolbar/autoSum'
 import { changesToInputs } from '@/features/grid/grid'
 import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
 import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
@@ -25,7 +27,7 @@ import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetActionsDialog } from './WorksheetActionsDialog'
 import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
-import { GridIcon, SprintIcon, UploadIcon, WorkItemIcon } from './icons'
+import { GridIcon, SprintIcon, WorkItemIcon } from './icons'
 import { useWorkbook } from './useWorkbook'
 import { cellsInRanges, isInRange, rangeBorders } from './rangeFormatting'
 import type { LineChange } from './workbookState'
@@ -55,12 +57,15 @@ const touchingSides = [
  */
 type FormatChange = { position: CellPosition; next: CellFormatting; input: CellInput }
 
-/** The header pill for each sheet type: its name, as on the chooser cards, and icon. */
+/**
+ * The header pill for each sheet type: its name, as on the chooser cards, and icon.
+ * an imported CSV is just an editable grid once it's in, so it reads as Blank Grid
+ */
 const sheetTypePills: Record<SheetType, { name: string; Icon: typeof GridIcon }> = {
   blank: { name: 'Blank Grid', Icon: GridIcon },
   from_jira: { name: 'From Jira', Icon: WorkItemIcon },
   sprint_capacity: { name: 'Sprint Capacity Planning', Icon: SprintIcon },
-  import_csv: { name: 'Import CSV', Icon: UploadIcon },
+  import_csv: { name: 'Blank Grid', Icon: GridIcon },
 }
 
 /** Subscribe stand-in for sheets with no capacity store; it never fires. */
@@ -200,6 +205,24 @@ export function WorkbookShell() {
     const ranges = gridRef.current?.getSelectedRanges() ?? []
     if (ranges.length > 0) return ranges
     return [{ firstRow: position.rowIdx, lastRow: position.rowIdx, firstCol: position.colIdx, lastCol: position.colIdx }]
+  }
+
+  /**
+   * Writes the toolbar Sum formula for the selection.
+   * goes through commitFormulaBar so it saves and undoes like typing
+   *
+   * @param fn the function picked in the Sum menu
+   */
+  const autoSum = (fn: AutoSumFunction) => {
+    const grid = gridRef.current
+    if (!grid) return
+    grid.commitEdit()
+    const result = autoSumFormula(grid.getData(), grid.getSelectedRanges(), fn)
+    if (!result) {
+      setFormatError('Select a cell below or beside some numbers.')
+      return
+    }
+    commitFormulaBar(result.position, result.formula)
   }
 
   /**
@@ -562,9 +585,10 @@ export function WorkbookShell() {
   }
 
   // next to the title: what kind of sheet this is, and for capacity sheets their sprint
+  // the chooser isn't a sheet yet, so it gets no pills even though the old tab stays active underneath
   let sprintText = ''
-  if (sheet.load.state === 'capacity-ready') sprintText = sprintLabel(sheet.load.template.config)
-  const typePill = activeSheet ? sheetTypePills[activeSheet.type] : null
+  if (!isChoosing && sheet.load.state === 'capacity-ready') sprintText = sprintLabel(sheet.load.template.config)
+  const typePill = activeSheet && !isChoosing ? sheetTypePills[activeSheet.type] : null
 
   return (
     <>
@@ -614,14 +638,6 @@ export function WorkbookShell() {
             filterLoading={table ? tableSnapshot?.busy === 'filter' : query.filterResult?.state === 'loading'}
             filterError={query.filterResult?.state === 'error' ? query.filterResult.message : null}
           />
-          {sessions.filter(item => item.id !== session?.id && (item.saveStatus.error || item.query?.getSnapshot().filterResult?.state === 'error' || item.sync?.getSnapshot().refreshMessage || item.table?.getSnapshot().message)).map(item => {
-            const name = workspace.sheets.find(tab => tab.id === item.id)?.name ?? item.id
-            return <div key={item.id} className={`${styles.sheetMessage} ${styles.error}`} role="alert">
-              {name}: {item.saveStatus.error ? 'Changes not saved.' : 'A Jira operation failed.'}
-              <Button appearance="subtle" isDisabled={workspace.creating || workspace.mutating}
-                onClick={() => navigate(() => workbook.select(item.id))}>Open {name}</Button>
-            </div>
-          })}
           {workspace.createError && <div className={styles.sheetMessage} role="alert">
             {workspace.createError}
             {workspace.needsReconcile && <Button appearance="subtle" isDisabled={workspace.creating || workspace.mutating}
@@ -652,6 +668,7 @@ export function WorkbookShell() {
             onSetBorder={setBorder}
             onCopy={() => activeGrid()?.copy()}
             onPaste={() => void activeGrid()?.paste()}
+            onAutoSum={autoSum}
             onUndo={() => activeGrid()?.undo()}
             onRedo={() => activeGrid()?.redo()}
             selectedFont={findSelectedFont}
