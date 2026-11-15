@@ -1,6 +1,7 @@
 import type { SprintOption } from "../../shared/api";
 import type { JiraBoard } from "../clients/jira";
 import { buildProjectScopedJql } from "./query";
+import type { SheetRow } from "./sheet";
 
 export type CapacityIssue = {
   id: string;
@@ -45,6 +46,23 @@ export const listProjectSprints = async (
     }
   }
   return [...results.values()];
+};
+
+/**
+ * Finds the sprints that already have a Sprint Capacity sheet.
+ * a project gets one capacity sheet per sprint
+ *
+ * @param sheets every sheet in the project
+ * @returns the sprint ids in use, each once
+ */
+export const findUsedSprintIds = (sheets: SheetRow[]): number[] => {
+  const usedIds = new Set<number>();
+  for (const sheet of sheets) {
+    if (sheet.type === "sprint_capacity" && sheet.config && "sprintId" in sheet.config) {
+      usedIds.add(sheet.config.sprintId);
+    }
+  }
+  return [...usedIds];
 };
 
 /**

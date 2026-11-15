@@ -132,7 +132,7 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 
 **Current implemented contract:**
 - `createSheet` accepts `blank`, `import_csv`, `sprint_capacity` and `from_jira`.
-- Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer). From Jira omits `config`; the backend saves `{ jql: "", editorMode: "basic" }`, where `""` means the whole project (Schema §Q.2).
+- Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer) and takes an optional `sprintName` (trimmed, 1–255 characters, display text only, never used in JQL or SQL). From Jira omits `config`; the backend saves `{ jql: "", editorMode: "basic" }`, where `""` means the whole project (Schema §Q.2).
 - Settings are validated before sheet number allocation, serialized to `sheets.config_json`, and decoded on repository reads. `getSheet` returns optional top-level `config`; tab summaries stay unchanged. Invalid stored JSON/settings fail explicitly; SQL NULL remains readable for existing sheets.
 - `config_json` also holds `columnWidths` on any sheet type. `saveSheetLayout` merges them in with one `JSON_MERGE_PATCH` statement, so settings and other columns are kept; `getSheet` always returns `columnWidths` (`{}` when none). `deleteColumns` shifts saved widths left with the cells, and `insertColumns` shifts them right.
 - Jira-backed creation fetches its Jira result before allocating a worksheet, then fills stored rows. From Jira starts on all visible project issues; Sprint Capacity uses the selected sprint. A SQL failure after insertion leaves a sheet that Refresh can reconcile. CSV import processing remains separate.
@@ -524,7 +524,8 @@ Sprint Capacity is a Jira-backed sheet with one fixed sprint configuration.
 
 Target backend rules:
 - User selects the sprint during worksheet creation.
-- Persist `sprintId` in sheet configuration and treat it as immutable for that worksheet.
+- Persist `sprintId` in sheet configuration and treat it as immutable for that worksheet. `sprintName` is the name the picker showed at creation; it isn't updated if the sprint is renamed in Jira.
+- One Sprint Capacity sheet per sprint in a project. `addCapacitySheet` refuses a second one before calling Jira. The check reads the project's sheets first, so two creates at the same moment can both pass and leave a duplicate tab; no data is lost. `listSprints` returns `usedSprintIds` so the picker can disable those sprints.
 - Scope source issues to **both** the owning Jira project and saved sprint.
 - Create one Jira-backed row for each assignee with at least one matching issue.
 - Use stable identity such as `assignee:<accountId>` for `row_key`.

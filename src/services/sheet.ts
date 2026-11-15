@@ -552,14 +552,23 @@ export const parseSheetConfig = (
     if (typeof sprintId !== "number" || !Number.isSafeInteger(sprintId) || sprintId <= 0) {
       throw new Error("Sprint ID must be a positive integer.");
     }
-    if (config.customColumns === undefined) {
-      return { sprintId };
-    }
 
-    return {
-      sprintId,
-      customColumns: parseCustomColumns(config.customColumns),
-    };
+    // optional, so sheets saved before the name was stored still load
+    const parsed: SprintCapacityConfig = { sprintId };
+    if (config.sprintName !== undefined) {
+      const sprintName = typeof config.sprintName === "string"
+        ? config.sprintName.trim()
+        : "";
+      // same limit as tab names; it's display text only, never in JQL or SQL
+      if (!sprintName || [...sprintName].length > 255) {
+        throw new Error("Sprint name must be 1–255 characters.");
+      }
+      parsed.sprintName = sprintName;
+    }
+    if (config.customColumns !== undefined) {
+      parsed.customColumns = parseCustomColumns(config.customColumns);
+    }
+    return parsed;
   }
 
   const { jql, editorMode } = config;

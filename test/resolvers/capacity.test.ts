@@ -7,6 +7,8 @@ const handlers = vi.hoisted(() => ({
   deleteProjectCustomColumn: vi.fn(),
   saveProjectRowInputs: vi.fn(),
   listProjectSprints: vi.fn(),
+  findUsedSprintIds: vi.fn(),
+  listSheets: vi.fn(),
   ensureMigrated: vi.fn(),
   notifySheet: vi.fn(),
 }));
@@ -14,7 +16,7 @@ vi.mock("../../src/services/capacity", () => handlers);
 vi.mock("../../src/services/sprint", () => handlers);
 vi.mock("../../src/repositories/migrations", () => handlers);
 vi.mock("../../src/clients/realtime", () => handlers);
-vi.mock("../../src/repositories/sheets", () => ({}));
+vi.mock("../../src/repositories/sheets", () => handlers);
 vi.mock("../../src/repositories/jiraRows", () => ({}));
 vi.mock("../../src/clients/jira", () => ({
   listProjectBoards: vi.fn(),
@@ -52,6 +54,9 @@ test("slice 1: list resolver uses Forge context and wraps the service result", a
       state: "active",
     },
   ]);
+  const projectSheets = [{ id: "s1" }];
+  handlers.listSheets.mockResolvedValueOnce(projectSheets);
+  handlers.findUsedSprintIds.mockReturnValueOnce([42]);
   expect(await listSprints(request({ projectId: "attacker" }))).toEqual({
     sprints: [
       {
@@ -60,11 +65,15 @@ test("slice 1: list resolver uses Forge context and wraps the service result", a
         state: "active",
       },
     ],
+    usedSprintIds: [42],
   });
   expect(handlers.listProjectSprints).toHaveBeenCalledWith(
     "10000",
     expect.any(Object),
   );
+  // used sprints are read from the trusted project's sheets, not the payload
+  expect(handlers.listSheets).toHaveBeenCalledWith("10000");
+  expect(handlers.findUsedSprintIds).toHaveBeenCalledWith(projectSheets);
 });
 
 test("slices 5/7/8: mutations forward changed data with trusted project and user", async () => {

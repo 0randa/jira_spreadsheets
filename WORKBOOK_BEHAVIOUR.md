@@ -551,6 +551,8 @@
 
 - Behaviour:
   - Select one sprint when creating the worksheet; the sprint is fixed afterward.
+  - A project has at most one Sprint Capacity worksheet per sprint.
+  - The worksheet shows which sprint it plans.
   - Show one row per assignee with at least one issue in that sprint **and current project**.
   - **Allocated Hours** comes from the sum of Jira **Original Estimate** hours, not Story Points or Time Spent.
   - Surface missing estimates instead of treating them as confirmed zero-hour work.
@@ -570,6 +572,7 @@
   - Status: ❌ Partly implemented.
     - Creation/config, paginated sprint selection and issue retrieval, allocation aggregation, row persistence/loading, manual inputs, refresh reconciliation and manual custom columns are implemented and covered by local tests.
     - Custom formulas remain pending D5. Unattended sync remains feature #6. Hosted Jira/SQL verification is outstanding.
+    - The sprint's name is stored with the sheet when the frontend sends it. A second sheet for the same sprint is refused, and `listSprints` returns the sprints that already have one. Sheets made before the name was stored have no name; a sprint renamed in Jira keeps its old name on the sheet.
   - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing createSheet/getSheet/refreshSheet calls dispatch to the template path. `createSheet` fetches the sprint from Jira before inserting the sheet, so a Jira error creates no sheet; if storing the rows fails afterwards, the empty sheet stays and Refresh fills it. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Frontend integration and derived capacity calculations remain frontend work; this branch changes the backend only.
   - Justification: Manual custom values are supported while formula semantics remain unresolved; incomplete estimates are flagged and never presented as confirmed zero-work capacity.
 

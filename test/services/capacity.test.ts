@@ -344,6 +344,8 @@ const creatable = () => {
     return true;
   });
   fixture.repo.insertSheet = insertSheet;
+  // the project has no sheets until this create
+  fixture.repo.listSheets = async () => [];
   return { ...fixture, insertSheet };
 };
 
@@ -374,6 +376,34 @@ test("a failed Jira search or bad config creates no capacity sheet", async () =>
   ).rejects.toThrow("Sprint ID");
   expect(search).not.toHaveBeenCalled();
   expect(insertSheet).not.toHaveBeenCalled();
+});
+
+test("creating keeps the sprint name the picker sent", async () => {
+  const { repo, sheet } = creatable();
+  await addCapacitySheet(
+    "10000",
+    { sprintId: 42, sprintName: "  MSD Sprint 2 " },
+    repo,
+    async () => [],
+  );
+  expect(sheet.config).toEqual({ sprintId: 42, sprintName: "MSD Sprint 2" });
+});
+
+test("a sprint that already has a capacity sheet gets no second one", async () => {
+  const { repo, sheet, insertSheet } = creatable();
+  repo.listSheets = async () => [
+    { ...sheet, id: "other", name: "Sheet 9", config: { sprintId: 42 } },
+  ];
+  const search = vi.fn(async () => []);
+  await expect(
+    addCapacitySheet("10000", { sprintId: 42 }, repo, search),
+  ).rejects.toThrow("already has a Sprint Capacity sheet");
+  expect(search).not.toHaveBeenCalled();
+  expect(insertSheet).not.toHaveBeenCalled();
+
+  // another sprint is still fine
+  await addCapacitySheet("10000", { sprintId: 43 }, repo, search);
+  expect(insertSheet).toHaveBeenCalledOnce();
 });
 
 test("SQL failing after create keeps the sheet and Refresh fills it", async () => {

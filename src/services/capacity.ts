@@ -19,6 +19,7 @@ import {
 } from "./sheet";
 import {
   fetchSprintCapacityRows,
+  findUsedSprintIds,
   type CapacityIssue,
   type CapacityRow,
 } from "./sprint";
@@ -232,6 +233,7 @@ export const rebuildJiraRows = async (
 };
 /**
  * Creates a Sprint Capacity sheet with its rows already filled.
+ * a project gets one per sprint, a second one is refused
  * Jira goes first, so a bad sprint or a consent prompt creates nothing,
  * if SQL fails after the insert the empty sheet stays and Refresh fills it
  *
@@ -240,7 +242,8 @@ export const rebuildJiraRows = async (
  * @param repo where the sheet and rows live
  * @param searchIssues runs the sprint JQL in Jira
  * @returns the new tab
- * @throws if the config is invalid, or Jira or SQL fails
+ * @throws if the config is invalid, the sprint already has a sheet,
+ * or Jira or SQL fails
  */
 export const addCapacitySheet = async (
   projectId: string,
@@ -251,6 +254,12 @@ export const addCapacitySheet = async (
   const parsed = parseSheetConfig("sprint_capacity", config);
   if (!parsed || !("sprintId" in parsed)) {
     throw new Error("Missing sprint configuration.");
+  }
+  // checked before Jira, so a duplicate costs no search. Two creates at the
+  // same moment can both pass; that leaves a duplicate tab, not lost data
+  const usedSprintIds = findUsedSprintIds(await repo.listSheets(projectId));
+  if (usedSprintIds.includes(parsed.sprintId)) {
+    throw new Error("This sprint already has a Sprint Capacity sheet.");
   }
   const rows = await fetchSprintCapacityRows(
     projectId,
