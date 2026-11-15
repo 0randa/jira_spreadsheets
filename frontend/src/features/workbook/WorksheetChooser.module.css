@@ -137,7 +137,8 @@
 
 .sprintPicker {
   width: min(360px, 100%);
-  margin: 0 auto;
+  /* same gap below the description as the template cards */
+  margin: var(--ds-space-500, 40px) auto 0;
   align-self: center;
   display: flex;
   flex-direction: column;
