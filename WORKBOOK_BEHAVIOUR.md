@@ -68,7 +68,8 @@
   - Keep the Spreadsheets heading and logo in the shared header.
   - Show Refresh and Export on the right when a worksheet exists.
   - Separate these from editing controls; identify unfinished actions.
-  - Next to the heading, name the open sheet's type in a pill with its icon (Blank Grid, From Jira, Sprint Capacity Planning, Import CSV). Sprint Capacity sheets also show their sprint (section 2.4.2). A divider splits these from the save status.
+  - Next to the heading, name the open sheet's type in a pill with its icon (Blank Grid, From Jira, Sprint Capacity Planning). Import CSV sheets show Blank Grid, since they're an ordinary editable grid once imported. Sprint Capacity sheets also show their sprint (section 2.4.2). A divider splits these from the save status.
+  - While the creation chooser is open, show no type pill or sprint, because no sheet is open yet.
 - Frontend:
   - Status: ✅ Implemented. Light theme checked in the mocked-bridge browser harness; dark theme not yet checked in Jira.
     - Shared header layout and worksheet-based visibility exist.
@@ -316,7 +317,7 @@
   - How:
     - `addSheet` in [sheet.ts](src/services/sheet.ts) rejects non-blank types.
     - Claim `projects.next_sheet_number` through a conditional update in [sheets.ts](src/repositories/sheets.ts).
-    - Use the claimed number for the project-specific `Sheet N` name; numbers may have gaps.
+    - Use the claimed number for the project-specific `Sheet N` name; numbers may have gaps. A caller-supplied name (capacity sheets use the sprint name) replaces it when valid and not already used by another tab, ignoring case.
     - Read the last saved position; insert a UUID-backed worksheet at `last.order + 1`, or 0 for the first worksheet.
     - Unique name/position indexes reject collisions.
     - On a recognised conflict, claim a fresh name and reread the last position. Retry up to five attempts.
@@ -336,11 +337,12 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Undo/redo and copy/paste work.
-    - Font, font size, bold, italic, strikethrough, text colour, fill colour, borders and left/centre/right align apply to every selected cell (a dragged range, a row or column header, or several Ctrl-click ranges), show straight away and are saved in one request. "No fill" clears the fill.
+    - Font, font size, bold, italic, strikethrough, text colour, fill colour, borders and left/centre/right align apply to every selected cell (a dragged range, a row or column header, or several Ctrl-click ranges), show straight away and are saved in one request. "No fill", the first row of the fill popup above the colours, clears the fill.
     - Bold, italic and strikethrough follow the active cell, as in Excel: if it has the style, it's removed from the whole selection, otherwise it's added to all of it.
     - Sprint Capacity sheets still format one cell at a time.
     - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover. When the toolbar is too narrow, formatting groups that don't fit fold, from the right, into a ⋮ More tools popup; the Jira query control always stays in the row.
     - The Borders button opens a compact popup of 13 icon-only options in three rows, with each name shown on hover: single sides; No / All / Outside / Thick Box; and double, thick and top-and-bottom combinations. On a range, an option draws only the edges of the range it names, as in Excel: Bottom Border is the bottom row's bottom, Outside Borders and Thick Box are the outline, and All Borders also draws every line between the cells, each once. Sides an option doesn't draw keep their line. No Border clears every selected cell, plus the lines neighbouring cells outside the selection draw along its edges, saved in one request. Lines are grey: thin, thick or double.
+    - The Sum button (Blank Grid and Import CSV only) offers Sum, Average, Count, Max and Min. With one cell selected it sums the numbers directly above it (else to its left) into that cell; with a column or row range it writes below or to the right of the range. With no numbers found it shows a dismissable message.
     - The text align menu shows an icon for each option, and its button shows the selected cell's alignment.
     - On the selected cell, the blue selection outline hides that cell's borders until another cell is selected.
     - Sum opens placeholder content.
@@ -554,6 +556,7 @@
   - Select one sprint when creating the worksheet; the sprint is fixed afterward.
   - A project has at most one Sprint Capacity worksheet per sprint.
   - The worksheet shows which sprint it plans.
+  - A new capacity tab is named after its sprint (falls back to "Sheet N" if that name is taken).
   - Show one row per assignee with at least one issue in that sprint **and current project**.
   - **Allocated Hours** comes from the sum of Jira **Original Estimate** hours, not Story Points or Time Spent.
   - Surface missing estimates instead of treating them as confirmed zero-hour work.
@@ -909,7 +912,7 @@
 
 - Behaviour:
   - Preserve pending/in-flight saves for their original `sheetId` when switching worksheets.
-  - Keep an inactive worksheet's errors and retry state associated with that worksheet.
+  - Keep an inactive worksheet's errors and retry state on that worksheet. They show only when its own tab is open, never in another tab's header.
 
 - Frontend:
   - Status: ✅ Implemented.
@@ -917,11 +920,11 @@
   - How:
     - The workbook owns each worksheet's queues and subscriptions until teardown.
     - Grid unmount detaches only the display adapter; pending/in-flight saves continue for their original worksheet.
-    - `WorkbookShell` reports inactive errors by worksheet name and provides an Open action for correction/retry.
+    - `WorkbookShell` shows only the open worksheet's errors. Another tab's errors appear when that tab is opened.
     - `useSheet` retries the selected worksheet session's queue.
   - Justification:
     - Workbook-owned queues survive tab changes. A queue owned only by the mounted grid could lose pending work when that grid unmounts.
-    - Per-worksheet errors remain visible when another worksheet saves successfully; a shared success state could hide the failed save.
+    - Per-worksheet errors stay with their worksheet when another worksheet saves successfully; a shared success state could hide the failed save.
 
 - Backend:
   - Status: ✅ Implemented.

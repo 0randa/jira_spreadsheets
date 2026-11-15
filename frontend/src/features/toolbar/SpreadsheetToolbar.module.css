@@ -106,10 +106,60 @@
   width: 72px;
 }
 
+/* the fill popup's first row, full width like Excel's No Fill */
+.noFillRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-100, 8px);
+  width: 100%;
+  margin-bottom: var(--ds-space-100, 8px);
+  padding: var(--ds-space-075, 6px) var(--ds-space-100, 8px);
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ds-text, #172b4d);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.noFillRow:hover {
+  background: var(--ds-background-neutral-subtle-hovered, #091e420f);
+}
+
+.noFillRow:focus-visible {
+  outline: 2px solid var(--ds-border-focused, #4688ec);
+  outline-offset: 2px;
+}
+
+/* a blank square with a red slash, the usual "no fill" mark */
+.noFillMark {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ds-border, #091e4224);
+  border-radius: 2px;
+  background:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 1px),
+      var(--ds-icon-danger, #c9372c) calc(50% - 1px),
+      var(--ds-icon-danger, #c9372c) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    ),
+    var(--ds-surface, #fff); /* no fill shows the theme's background */
+}
+
 .swatchGrid {
   display: grid;
   grid-template-columns: repeat(10, 32px);
   gap: 8px;
+}
+
+/* the 10 fill colours sit in 2 rows of 5 */
+.fillGrid {
+  grid-template-columns: repeat(5, 32px);
 }
 
 .swatch {
@@ -137,4 +187,8 @@
 /* tick colour: set per swatch so it stays readable */
 .swatch[aria-pressed="true"] {
   color: var(--swatch-tick, #fff); /* icon uses currentcolor */
+}
+/* padding around the text colour and fill popups' content */
+.popupBody {
+  padding: var(--ds-space-200, 16px);
 }

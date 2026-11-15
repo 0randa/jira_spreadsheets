@@ -10,15 +10,24 @@ import { buildFilterJql, parseFilterJql } from './jql'
 import { METRIC_REQUIRED } from './types'
 import type { FilterState, Metric } from './types'
 
+/** Where the Basic filter's last run is up to. */
 type FilterResult =
   | { state: 'loading' }
   | { state: 'success'; result: RunQueryResponse }
   | { state: 'error'; message: string }
   | null
+/** The query state before any cell is selected. */
 const emptyQuery = { filter: EMPTY_FILTER, jql: '', filterResult: null as FilterResult, rawError: null as string | null }
+/** A subscribe that does nothing, for when there's no controller yet. */
 const noSubscription = () => () => {}
 
-// Requests belong to a cell session, not the currently mounted grid or tab.
+/**
+ * Runs Jira queries for a worksheet's cells.
+ * requests belong to a cell session, not the currently mounted grid or tab
+ *
+ * @param cells the worksheet's cell state, where query results are written
+ * @returns the controller: readable state, change handlers and run/cancel
+ */
 export function createQueryController(cells: CellState) {
   let state = emptyQuery
   let alive = true
@@ -28,11 +37,13 @@ export function createQueryController(cells: CellState) {
   const applied = new Map<string, { jql: string; filter: FilterState }>()
   let selectedCell: { key: string; input: unknown } | null = null
   const listeners = new Set<() => void>()
+  /** Replaces the state and tells every listener, unless disposed. */
   const update = (next: typeof state) => {
     if (!alive) return
     state = next
     listeners.forEach(listener => listener())
   }
+  /** Shows an error under the Basic filter. */
   const error = (message: string) => update({ ...state, filterResult: { state: 'error', message } })
   return {
     getSnapshot: () => state,
@@ -69,7 +80,7 @@ export function createQueryController(cells: CellState) {
       if (!metric) { error(METRIC_REQUIRED); return }
 
       if (!basic && !jql.trim()) throw new Error('Enter a JQL query before running it.')
-      
+
       const ticket = cells.beginQuery(position)
       pending.add(ticket)
 
@@ -77,7 +88,7 @@ export function createQueryController(cells: CellState) {
       if (basic) basicTicket = ticket
       if (basic) update({ ...state, filterResult: { state: 'loading' } })
       else update({ ...state, rawError: null })
-    
+
       try {
         const result = await runQuery({ metric, jql })
         if (!alive || (basic && id !== requestId)) return
@@ -85,7 +96,8 @@ export function createQueryController(cells: CellState) {
         const key = cellKey(position.rowIdx, position.colIdx)
         if (inserted && basic) applied.set(key, { jql, filter })
         else if (inserted) applied.delete(key)
-        if (basic && id === requestId) update({ ...state, filterResult: inserted ? { state: 'success', result } : null })
+        // no await since the stale check above, so this is still the latest basic request
+        if (basic) update({ ...state, filterResult: inserted ? { state: 'success', result } : null })
       } catch (cause) {
         if (alive && cells.current(ticket)) {
           const text = cause instanceof Error ? cause.message : String(cause)
@@ -113,8 +125,18 @@ export function createQueryController(cells: CellState) {
     },
   }
 }
+/** The query controller object that createQueryController returns. */
 export type QueryController = ReturnType<typeof createQueryController>
 
+/**
+ * Gives the toolbar and query dialog their query state and handlers.
+ *
+ * @param gridRef the grid, used to check it's ready and to finish open edits
+ * @param selectedCellRef the cell a query would land in
+ * @param cells the worksheet's cell state, or null before it loads
+ * @param retained a controller that outlives this tab, if the sheet keeps one
+ * @returns the query state plus handlers for filter, JQL, selection and run
+ */
 export const useCellQuery = (
   gridRef: RefObject<SpreadsheetGridHandle>,
   selectedCellRef: RefObject<CellPosition | null>,
@@ -131,12 +153,13 @@ export const useCellQuery = (
     handleJqlChange: (jql: string) => controller?.changeJql(jql),
     handleCellSelect: (position: CellPosition) => controller?.selectCell(position),
     handleApplyFilter: async () => {
-      const selected = selectedCellRef.current // gets the current cell position in form CellPosition: { rowIdx: number; colIdx: number } 
-      if (!selected) { controller?.error('Select a spreadsheet cell first.'); return } // checking if a cell is selected or not
+      const selected = selectedCellRef.current
+      if (!selected) { controller?.error('Select a spreadsheet cell first.'); return }
       if (!gridRef.current?.isReady() || !controller) { controller?.error('Spreadsheet is not ready.'); return }
-      gridRef.current.commitEdit() // something handsontable
+      // finish any open cell edit first, so the query doesn't race it
+      gridRef.current.commitEdit()
 
-      await controller.run(selected) // the actual logic for basic filter
+      await controller.run(selected)
     },
     handleRunJql: async (jql: string, metric: Metric | null) => {
       if (!metric) throw new Error(METRIC_REQUIRED)

@@ -7,6 +7,8 @@ import { act, create } from 'react-test-renderer'
 import type { ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { WorkbookShell } from '@/features/workbook/WorkbookShell'
+import { SheetBadges } from '@/features/workbook/SheetBadges'
+import { WorkbookMessages } from '@/features/workbook/WorkbookMessages'
 import { getSheet, listSheets, createSheet } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { refreshSheet } from '@/api/sync'
@@ -200,6 +202,25 @@ test('the header names the open sheet\'s type, with no sprint on a blank sheet',
   expect(header.findAll(node => node.props['aria-label']?.startsWith?.('Sprint:'))).toHaveLength(0)
 })
 
+test('an imported CSV sheet reads as Blank Grid in the header', async () => {
+  const csvSheet = { ...emptySheet.sheet, type: 'import_csv' as const }
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [csvSheet] })
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, sheet: csvSheet })
+  const root = await openWorkbook()
+  const header = root.findByType('header')
+  expect(header.findAll(node => node.type === 'span' && node.children.includes('Blank Grid'))).toHaveLength(1)
+  expect(header.findAll(node => node.type === 'span' && node.children.includes('Import CSV'))).toHaveLength(0)
+})
+
+test('the header shows no type pill while the chooser is open', async () => {
+  const root = await openWorkbook()
+  act(() => button('Add worksheet').props.onClick())
+  const header = root.findByType('header')
+  expect(header.findAll(node => node.type === 'span' && node.children.includes('Blank Grid'))).toHaveLength(0)
+  act(() => button('Back').props.onClick())
+  expect(root.findByType('header').findAll(node => node.type === 'span' && node.children.includes('Blank Grid'))).toHaveLength(1)
+})
+
 test('an in-flight edit can fail under the chooser and retry on the same sheet', async () => {
   const request = deferred<SaveCellsResponse>()
   vi.mocked(saveCells).mockImplementationOnce(() => request.promise)
@@ -283,6 +304,23 @@ test('a saved fill colour reaches the grid and a new one is saved', async () => 
 
   expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, fillColor: '#ABCDEF' }])
   expect(fillColorInGrid()).toBe('#ABCDEF')
+})
+
+test('a fill colour that fails to save goes back to the saved one', async () => {
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
+    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hello',
+    isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+    isStrikethrough: false, fillColor: '#FFF59D', hAlign: null, fontFamily: null, borders: null,
+  }] })
+  vi.mocked(saveCells).mockRejectedValueOnce(new Error('Sheet busy'))
+  const root = await openWorkbook()
+
+  await act(async () => { button('Fill A1').props.onClick() })
+
+  const gridProps = root.findByProps({ 'data-testid': 'mock-grid' }).props
+  expect(gridProps.cellFormatting.get('0:0').fillColor).toBe('#FFF59D')
+  expect(root.findAllByProps({ role: 'alert' }).map(node => node.children.join(' ')).join(' '))
+    .toContain("Couldn't save formatting: Sheet busy")
 })
 
 test('a fill colour reaches every selected cell in one save', async () => {
@@ -416,4 +454,85 @@ test('switching commits the editor, mounts one grid, and returning reuses the re
   await act(async () => { button('Delivery summary').props.onClick() })
   expect(getSheet).toHaveBeenCalledTimes(2)
   expect(saveCells).toHaveBeenCalledWith('saved-sheet', [{ rowIdx: 0, colIdx: 0, kind: 'manual', value: 'first' }])
+})
+
+test('a background sheet\'s save error shows no banner or Open button on the active tab', async () => {
+  const second = { id: 's2', name: 'Second', type: 'blank' as const, order: 1 }
+  vi.mocked(listSheets).mockResolvedValue({ sheets: [emptySheet.sheet, second] })
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: id === second.id ? second : emptySheet.sheet, columnWidths: {}, cells: [] }))
+  const request = deferred<SaveCellsResponse>()
+  vi.mocked(saveCells).mockImplementationOnce(() => request.promise)
+  const root = await openWorkbook()
+  act(() => root.findByProps({ 'data-testid': 'mock-grid' }).props.onChange([[0, 0, '', 'first']], 'edit'))
+  await act(async () => { button('Second').props.onClick() })
+  await act(async () => { request.reject(new Error('Save unavailable')) })
+  // the failed save belongs to the first sheet, so the second tab stays clean
+  expect(button('Open Delivery summary')).toBeUndefined()
+  expect(root.findAllByProps({ role: 'alert' })).toHaveLength(0)
+  await act(async () => { button('Delivery summary').props.onClick() })
+  expect(root.findAllByProps({ role: 'alert' })[0].children.join(' ')).toContain('Save unavailable')
+})
+
+test('SheetBadges shows a capacity sheet\'s sprint beside its type', () => {
+  const badges = create(createElement(SheetBadges, {
+    sheetType: 'sprint_capacity', sprintText: 'MSD Sprint 3', isChoosing: false,
+  }))
+  const spans = badges.root.findAllByType('span')
+  expect(spans[0].children).toContain('Sprint Capacity Planning')
+  expect(spans[1].props['aria-label']).toBe('Sprint: MSD Sprint 3')
+  expect(spans[1].props.title).toBe('MSD Sprint 3')
+})
+
+test('SheetBadges shows nothing with no sheet open or while choosing', () => {
+  const noSheet = create(createElement(SheetBadges, { sheetType: null, sprintText: '', isChoosing: false }))
+  expect(noSheet.toJSON()).toBeNull()
+  const choosing = create(createElement(SheetBadges, {
+    sheetType: 'sprint_capacity', sprintText: 'MSD Sprint 3', isChoosing: true,
+  }))
+  expect(choosing.toJSON()).toBeNull()
+})
+
+/** WorkbookMessages props with nothing to report, so each test sets only its own message. */
+const quietMessages = {
+  listState: 'ready' as const, listError: '', onRetryList: vi.fn(), sheetStatus: null,
+  createError: '', needsReconcile: false, onReconcile: vi.fn(), creating: false, mutating: false,
+  deletionErrors: {}, sheets: [emptySheet.sheet], onRetryDelete: vi.fn(),
+  exportError: '', onDismissExportError: vi.fn(), formatError: '', onDismissFormatError: vi.fn(),
+}
+
+test('WorkbookMessages shows only the sheet status when nothing is wrong', () => {
+  const sheetStatus = createElement('p', null, 'All changes saved')
+  const messages = create(createElement(WorkbookMessages, { ...quietMessages, sheetStatus }))
+  expect(messages.toJSON()).toEqual({ type: 'p', props: {}, children: ['All changes saved'] })
+})
+
+test('WorkbookMessages lists each failure with a working button', () => {
+  const props = {
+    ...quietMessages,
+    listState: 'error' as const, listError: 'Network down',
+    createError: 'Create failed', needsReconcile: true, mutating: true,
+    deletionErrors: { 'saved-sheet': 'Delete failed' },
+    exportError: 'Export failed', formatError: 'Format failed',
+  }
+  const messages = create(createElement(WorkbookMessages, props))
+  const alerts = messages.root.findAllByProps({ role: 'alert' }).filter(node => node.type === 'div')
+  expect(alerts.map(node => node.children.filter(child => typeof child === 'string').join(''))).toEqual([
+    "Couldn't load worksheets: Network down", 'Create failed', 'Delivery summary: Delete failed',
+    'Export failed', 'Format failed',
+  ])
+
+  const buttons = messages.root.findAllByType('button')
+  // a rename or delete is running, so reloading the list and retrying the delete wait
+  expect(buttons.find(node => node.children.includes('Reload worksheet list'))?.props.disabled).toBe(true)
+  act(() => buttons.find(node => node.children.includes('Retry deletion'))?.props.onClick())
+  expect(props.onRetryDelete).toHaveBeenCalledWith('saved-sheet')
+  for (const dismiss of buttons.filter(node => node.children.includes('Dismiss'))) act(() => dismiss.props.onClick())
+  expect(props.onDismissExportError).toHaveBeenCalledOnce()
+  expect(props.onDismissFormatError).toHaveBeenCalledOnce()
+})
+
+test('WorkbookMessages shows progress while the list loads or a sheet is created', () => {
+  const messages = create(createElement(WorkbookMessages, { ...quietMessages, listState: 'loading', creating: true }))
+  const statuses = messages.root.findAllByProps({ role: 'status' }).map(node => node.children.join(''))
+  expect(statuses).toEqual(['Loading worksheets…', 'Updating worksheet list…'])
 })

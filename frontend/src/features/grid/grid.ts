@@ -13,9 +13,12 @@ export type LoadedGrid = {
   results: Map<string, number>
 }
 
-// only edits a person made get saved. loadData/updateData and our own
-// writes (e.g. a jql count with a custom source) are skipped
-const USER_SOURCES: ReadonlySet<string> = new Set([
+/**
+ * Change sources that mean a person edited the grid, so the edit gets saved.
+ * loadData/updateData and our own writes (e.g. a jql count with a custom source) are skipped.
+ * every grid uses this list
+ */
+export const USER_SOURCES: ReadonlySet<string> = new Set([
   'edit',
   'CopyPaste.paste',
   'CopyPaste.cut',
@@ -104,8 +107,13 @@ export const cellReferenceToPosition = (reference: string): CellPosition | null 
   return { rowIdx: row - 1, colIdx: column - 1 }
 }
 
-/** Convert zero-based coordinates into a spreadsheet address, e.g. row 3 column 2 is C4. */
-export const positionToReference = ({ rowIdx, colIdx }: CellPosition): string => {
+/**
+ * Names a zero-based column the way a spreadsheet does: 0 is A, 25 is Z, 26 is AA.
+ *
+ * @param colIdx the zero-based column
+ * @returns the column's letters
+ */
+export const columnLabel = (colIdx: number): string => {
   // columns count A..Z, then AA, AB.. like a base-26 number with no zero
   let letters = ''
   let column = colIdx + 1
@@ -114,8 +122,12 @@ export const positionToReference = ({ rowIdx, colIdx }: CellPosition): string =>
     letters = String.fromCharCode(65 + remainder) + letters
     column = Math.floor((column - 1) / 26)
   }
-  return `${letters}${rowIdx + 1}`
+  return letters
 }
+
+/** Convert zero-based coordinates into a spreadsheet address, e.g. row 3 column 2 is C4. */
+export const positionToReference = ({ rowIdx, colIdx }: CellPosition): string =>
+  `${columnLabel(colIdx)}${rowIdx + 1}`
 
 /**
  * Selects a sheet's remembered cell when its grid opens, like Excel.

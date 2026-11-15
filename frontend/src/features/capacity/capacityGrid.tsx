@@ -13,21 +13,38 @@ import {
   useState,
 } from 'react'
 
-import type { RowInput, RowInputFormat } from '../../../../shared/api'
+import type { CustomColumn, RowInput, RowInputFormat } from '../../../../shared/api'
 import type { CellPosition, FontProperty } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
-import { selectOnOpen } from '@/features/grid/grid'
+import { USER_SOURCES, selectOnOpen } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
-import { AVAILABLE, BUILT_IN, FIXED, derived, missingEstimateHint, rowValues } from './capacityCells'
+import {
+  ALLOCATED_COL,
+  ASSIGNEE_COL,
+  AVAILABLE_COL,
+  BUILT_IN,
+  FIXED,
+  availableHoursInput,
+  columnKeyAt,
+  customColumnInput,
+  formatAt,
+  headerRename,
+  isValidAvailableHours,
+  missingEstimateHint,
+  rowValues,
+} from './capacityCells'
+import type { CellUpdate } from './capacityCells'
+import { DeleteColumnsDialog } from './DeleteColumnsDialog'
 
-import { WorksheetActionsDialog } from '@/features/workbook/WorksheetActionsDialog'
 import { nextColumnName } from '@/features/jira-table/table'
 
 import styles from './CapacityGrid.module.css'
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import '@/features/grid/SpreadsheetGrid.css'
+import '@/features/grid/registerHandsontable'
 
+/** What the toolbar and formula bar can ask the capacity grid to do. */
 export type CapacityGridHandle = {
   copy: () => void
   paste: () => Promise<void>
@@ -47,6 +64,7 @@ export type CapacityGridHandle = {
   ) => void
 }
 
+/** The capacity grid's props. */
 type Props = {
   capacity: CapacityState
   // the sheet's remembered cell, selected when the table first shows
@@ -54,21 +72,20 @@ type Props = {
   onSelection?: (position: CellPosition) => void
 }
 
+/** Change source for cells the grid fills in itself, kept out of undo. */
 const DERIVED_SOURCE = 'capacity-derived'
-
-const USER_SOURCES: ReadonlySet<string> = new Set([
-  'edit',
-  'CopyPaste.paste',
-  'CopyPaste.cut',
-  'Autofill.fill',
-  'UndoRedo.undo',
-  'UndoRedo.redo',
-])
 
 // Last in-app copy, used by the Paste button when the browser blocks reading
 // the clipboard. Module-level so it also works between capacity sheets.
 let copiedValues: string[][] | null = null
 
+/**
+ * Copied cells as tab-separated text, the way the clipboard holds them.
+ * cells with tabs, newlines or quotes get quoted, like a spreadsheet does
+ *
+ * @param values the copied cells, row by row
+ * @returns the text to paste
+ */
 const toTsv = (values: string[][]) =>
   values
     .map(row =>
@@ -82,20 +99,33 @@ const toTsv = (values: string[][]) =>
     )
     .join('\n')
 
+/**
+ * Keeps an in-app copy of copied or cut cells, as text.
+ *
+ * @param values the copied cells, row by row
+ */
 const remember = (values: unknown[][]) => {
   copiedValues = values.map(row => row.map(cell => String(cell ?? '')))
 }
 
+/**
+ * Handsontable validator for Available (hrs): blank or a number 0 or more.
+ *
+ * @param value what was typed or pasted
+ * @param done called with whether it's allowed
+ */
 const nonNegative = (
   value: unknown,
   done: (valid: boolean) => void,
-) =>
-  done(
-    value === null ||
-      value === '' ||
-      (Number.isFinite(Number(value)) && Number(value) >= 0),
-  )
+) => done(isValidAvailableHours(value))
 
+/**
+ * Applies a cell's saved bold, italic, font and colour to its element.
+ * a missing format clears them, since Handsontable reuses cell elements
+ *
+ * @param td the cell element
+ * @param format the cell's saved format, if any
+ */
 const styleCell = (
   td: HTMLTableCellElement,
   format: RowInputFormat | undefined,
@@ -108,6 +138,10 @@ const styleCell = (
   td.style.color = format?.fontColor ?? ''
 }
 
+/**
+ * The Sprint Capacity table: one row per person, then custom columns.
+ * row 1 names the columns; only Available (hrs) and custom columns are editable
+ */
 export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
   function CapacityGrid({ capacity, selectedCell = null, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
@@ -118,42 +152,31 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
 
     // the table only shows once someone has work, so select the cell then
     const hasRows = snapshot.rows.length > 0
+    // only when the table first shows, not each time the remembered cell changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
     useEffect(() => { if (hasRows) selectOnOpen(hotRef.current?.hotInstance, selectedCell) }, [hasRows])
 
-    const [pendingDelete, setPendingDelete] = useState<{
-      ids: string[]
-      names: string[]
-    } | null>(null)
+    // the columns waiting on the delete confirm, null when it's closed
+    const [pendingDelete, setPendingDelete] = useState<CustomColumn[] | null>(null)
 
-    const [deleting, setDeleting] = useState(false)
-    const [deleteError, setDeleteError] = useState('')
-
-    // Only Available Hours and custom columns are editable,
-    // so only they can be formatted.
-    // Grid row 0 is reserved for column names.
-    const columnKeyAt = (col: number): string | null => {
-      if (col === 1) return AVAILABLE
-      if (col >= FIXED) {
-        return capacity.getSnapshot().customColumns[col - FIXED]?.id ?? null
-      }
-      return null
-    }
-
-    const formatAt = (
-      rowIdx: number,
-      colIdx: number,
-    ): RowInputFormat | undefined => {
-      if (rowIdx < 1) return undefined
-
-      const key = columnKeyAt(colIdx)
-
-      return key
-        ? capacity.getSnapshot().rows[rowIdx - 1]?.formats?.[key]
-        : undefined
-    }
+    /**
+     * The saved format of a grid cell, read from the latest snapshot.
+     *
+     * @param rowIdx the grid row
+     * @param colIdx the grid column
+     * @returns the cell's format, or undefined when it has none
+     */
+    const cellFormat = useCallback((rowIdx: number, colIdx: number) => {
+      const { rows, customColumns } = capacity.getSnapshot()
+      return formatAt(rows, customColumns, rowIdx, colIdx)
+    }, [capacity])
 
     const contextMenu = useMemo(() => {
+      /**
+       * The selected grid columns, for the right-click menu.
+       *
+       * @returns the first and last selected column, or null with no selection
+       */
       const selected = () => {
         const range = hotRef.current?.hotInstance?.getSelectedRangeLast()
 
@@ -167,10 +190,19 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
         }
       }
 
+      /** The latest custom columns. */
       const columns = () => capacity.getSnapshot().customColumns
 
+      /**
+       * Adds a new custom column at a position.
+       * a failed add leaves the columns as they were, so only say why
+       *
+       * @param index where it goes among the custom columns
+       */
       const insert = (index: number) => {
-        void capacity.insertColumn(nextColumnName(columns()), index)
+        void capacity.insertColumn(nextColumnName(columns()), index).then(message => {
+          if (message) capacity.setNotice(message)
+        })
       }
 
       return {
@@ -211,11 +243,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
 
               if (!doomed.length) return
 
-              setDeleteError('')
-              setPendingDelete({
-                ids: doomed.map(column => column.id),
-                names: doomed.map(column => column.name),
-              })
+              setPendingDelete(doomed)
             },
           },
         },
@@ -280,7 +308,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
 
         getFormat: position =>
           position
-            ? formatAt(position.rowIdx, position.colIdx)
+            ? cellFormat(position.rowIdx, position.colIdx)
             : undefined,
 
         toggleFormat: (
@@ -290,8 +318,9 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
           fontSize,
           fontColor,
         ) => {
-          const row = capacity.getSnapshot().rows[rowIdx - 1]
-          const columnKey = columnKeyAt(colIdx)
+          const { rows, customColumns } = capacity.getSnapshot()
+          const row = rows[rowIdx - 1]
+          const columnKey = columnKeyAt(customColumns, colIdx)
 
           if (!row || !columnKey) return
 
@@ -320,7 +349,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
           ])
         },
       }),
-      [capacity],
+      [capacity, cellFormat],
     )
 
     // Repaint when values or formatting change locally.
@@ -330,7 +359,6 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
 
     // Row 0 contains column names.
     // All actual capacity data starts at grid row 1.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     const data = useMemo(() => {
       const { rows, customColumns } = capacity.getSnapshot()
 
@@ -341,20 +369,31 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
         ],
         ...rows.map(row => rowValues(row, customColumns)),
       ]
+      // version only bumps when the table must be rebuilt, so local edits
+      // don't reload the data and wipe undo
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [snapshot.version])
 
+    /**
+     * Handsontable cell settings: which cells are locked, numeric or text.
+     *
+     * @param row the grid row
+     * @param col the grid column
+     * @returns the cell's settings
+     */
     const cells = useCallback(
       (row: number, col: number): Handsontable.CellMeta => {
         if (row === 0) {
+          let className = styles.headerCell
+          if (col < FIXED) className = `cell-locked ${styles.headerCell}`
           return {
             type: 'text',
             readOnly: col < FIXED,
-            className: col < FIXED ? 'cell-locked' : '',
+            className,
           }
         }
 
-        if (col === 1) {
+        if (col === AVAILABLE_COL) {
           return {
             type: 'numeric',
             allowInvalid: false,
@@ -365,7 +404,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
         if (col < FIXED) {
           return {
             readOnly: true,
-            className: col === 0
+            className: col === ASSIGNEE_COL
               ? 'cell-locked'
               : 'cell-locked htRight',
           }
@@ -376,6 +415,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       [],
     )
 
+    // pixel widths of the built-in columns, then each custom one
     const widths = useMemo(
       () => [
         180,
@@ -388,6 +428,58 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       [snapshot.customColumns],
     )
 
+    /**
+     * Renames a custom column, putting the old name back if the save fails.
+     * the header only goes back if it still shows this rename,
+     * so a newer edit isn't overwritten
+     *
+     * @param columnKey the column's id
+     * @param col its grid column
+     * @param oldName the saved name
+     * @param name the name typed into the header
+     */
+    const renameColumn = async (columnKey: string, col: number, oldName: string, name: string) => {
+      const message = await capacity.renameColumn(columnKey, name)
+      if (!message) return
+      capacity.setNotice(message)
+      const hot = hotRef.current?.hotInstance
+      if (hot && hot.getDataAtCell(0, col) === name) hot.setDataAtCell(0, col, oldName, DERIVED_SOURCE)
+    }
+
+    /**
+     * Checks a name typed into a custom column's header and saves it.
+     *
+     * @param customColumns the custom columns, in order
+     * @param col the grid column
+     * @param typed the new header value
+     * @returns the header text to show instead, or null to leave it as typed
+     */
+    const renameHeaderCell = (
+      customColumns: CustomColumn[],
+      col: number,
+      typed: unknown,
+    ): CellUpdate | null => {
+      // built-in names can't change, and the grid locks them anyway
+      const column = customColumns[col - FIXED]
+      if (!column) return null
+
+      const { shownName, newName } = headerRename(customColumns, column, typed)
+
+      if (newName !== null) {
+        void renameColumn(column.id, col, column.name, newName)
+      }
+
+      if (shownName === null) return null
+      return [0, col, shownName]
+    }
+
+    /**
+     * Saves what people typed or pasted, then fills in the cells that follow
+     * from it (Remaining and Utilisation, or a tidied header name).
+     *
+     * @param changes Handsontable's [row, column, old, new] list
+     * @param source what made the change; the grid's own writes are skipped
+     */
     const onChange = (
       changes: CellChange[] | null,
       source: ChangeSource,
@@ -399,81 +491,30 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       const { rows, customColumns } = capacity.getSnapshot()
 
       const inputs: RowInput[] = []
-      const updates: [number, number, string][] = []
+      const updates: CellUpdate[] = []
 
       for (const [rowIdx, prop, , next] of changes) {
         if (typeof prop !== 'number') continue
 
-        // Row 0: rename custom columns.
+        // row 0: rename custom columns
         if (rowIdx === 0) {
-          const column = customColumns[prop - FIXED]
-          if (!column) continue
-
-          const name = String(next ?? '').trim()
-
-          const taken = new Set(
-            [
-              ...BUILT_IN,
-              ...customColumns
-                .filter(c => c.id !== column.id)
-                .map(c => c.name),
-            ].map(n => n.toLowerCase()),
-          )
-
-          if (!name || taken.has(name.toLowerCase())) {
-            updates.push([0, prop, column.name])
-            continue
-          }
-
-          if (name !== String(next)) {
-            updates.push([0, prop, name])
-          }
-
-          if (name !== column.name) {
-            void capacity.renameColumn(column.id, name)
-          }
-
+          const headerUpdate = renameHeaderCell(customColumns, prop, next)
+          if (headerUpdate) updates.push(headerUpdate)
           continue
         }
 
-        // Grid row n maps to capacity row n - 1.
+        // grid row n maps to capacity row n - 1
         const row = rows[rowIdx - 1]
         if (!row) continue
 
-        if (prop === 1) {
-          const value =
-            next === null || next === ''
-              ? null
-              : Number(next)
-
-          if (value !== null && !Number.isFinite(value)) continue
-
-          inputs.push({
-            rowKey: row.rowKey,
-            columnKey: AVAILABLE,
-            value,
-          })
-
-          const [remaining, utilisation] = derived(
-            row.jiraValues,
-            value,
-          )
-
-          updates.push(
-            [rowIdx, 3, remaining],
-            [rowIdx, 4, utilisation],
-          )
-        } else if (
-          prop >= FIXED &&
-          customColumns[prop - FIXED]
-        ) {
-          inputs.push({
-            rowKey: row.rowKey,
-            columnKey: customColumns[prop - FIXED].id,
-            value: next === null || next === ''
-              ? null
-              : String(next),
-          })
+        if (prop === AVAILABLE_COL) {
+          const change = availableHoursInput(row, rowIdx, next)
+          if (change) {
+            inputs.push(change.input)
+            updates.push(...change.updates)
+          }
+        } else if (prop >= FIXED && customColumns[prop - FIXED]) {
+          inputs.push(customColumnInput(row, customColumns[prop - FIXED], next))
         }
       }
 
@@ -486,14 +527,44 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       }
     }
 
+    /**
+     * Styles a cell after Handsontable draws it: saved formatting,
+     * plus the per-person missing-estimate hover text on Allocated (hrs).
+     *
+     * @param td the cell element
+     * @param row the grid row
+     * @param col the grid column
+     */
+    const styleCapacityCell = (
+      td: HTMLTableCellElement,
+      row: number,
+      col: number,
+    ) => {
+      // row 0's look comes from the headerCell class
+      let format: RowInputFormat | undefined
+      if (row > 0) format = cellFormat(row, col)
+      styleCell(td, format)
+
+      if (col !== ALLOCATED_COL) return
+
+      // per person, so it says whose issues and how many
+      const person = row > 0 ? capacity.getSnapshot().rows[row - 1] : undefined
+      const hint = person ? missingEstimateHint(person.jiraValues) : ''
+
+      if (hint) {
+        td.title = hint
+      } else {
+        td.removeAttribute('title')
+      }
+    }
+
     return (
       <div className={styles.root}>
         <div className={styles.table}>
           {snapshot.rows.length === 0 ? (
             <p
               role="status"
-              className={styles.notice}
-              style={{ padding: 16 }}
+              className={`${styles.notice} ${styles.emptyNotice}`}
             >
               No one has work assigned in this sprint yet.
             </p>
@@ -520,27 +591,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
               beforeUndoStackChange={(_actions, source) => {
                 if (source === DERIVED_SOURCE) return false
               }}
-              afterRenderer={(td, row, col) => {
-                styleCell(td, row === 0 ? undefined : formatAt(row, col))
-
-                td.style.background = row === 0 ? '#f4f5f7' : ''
-
-                if (row === 0) {
-                  td.style.fontWeight = '600'
-                }
-
-                if (col === 2) {
-                  // per person, so it says whose issues and how many
-                  const person = row > 0 ? capacity.getSnapshot().rows[row - 1] : undefined
-                  const hint = person ? missingEstimateHint(person.jiraValues) : ''
-
-                  if (hint) {
-                    td.title = hint
-                  } else {
-                    td.removeAttribute('title')
-                  }
-                }
-              }}
+              afterRenderer={styleCapacityCell}
               afterSelection={(row, col) => {
                 if (row >= 0 && col >= 0) {
                   onSelection?.({
@@ -557,39 +608,10 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
         </div>
 
         {pendingDelete && (
-          <WorksheetActionsDialog
-            title={
-              pendingDelete.ids.length === 1
-                ? 'Delete column?'
-                : `Delete ${pendingDelete.ids.length} columns?`
-            }
-            message={`${pendingDelete.names.map(n => `“${n}”`).join(', ')} and everything entered in ${
-              pendingDelete.ids.length === 1 ? 'it' : 'them'
-            } will be permanently deleted.`}
-            detail="This cannot be undone."
-            isPending={deleting}
-            error={deleteError}
-            onClose={() => {
-              if (!deleting) {
-                setPendingDelete(null)
-                setDeleteError('')
-              }
-            }}
-            onDelete={async () => {
-              setDeleting(true)
-
-              try {
-                await capacity.deleteColumns(pendingDelete.ids)
-                return true
-              } catch (e) {
-                setDeleteError(
-                  e instanceof Error ? e.message : String(e),
-                )
-                return false
-              } finally {
-                setDeleting(false)
-              }
-            }}
+          <DeleteColumnsDialog
+            columns={pendingDelete}
+            deleteColumns={capacity.deleteColumns}
+            onClose={() => setPendingDelete(null)}
           />
         )}
       </div>

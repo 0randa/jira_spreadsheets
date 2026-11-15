@@ -104,7 +104,8 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     if (fromRemote && (seen !== revision || pending.size || inFlight || isEditing())) return
     update(fromResponse(response))
   }
-  // one Jira or column operation at a time; saves finish first so nothing is lost
+  // one Jira or column operation at a time; saves finish first so nothing is lost.
+  // a failure is kept in message for the header, so only setFilter's callers need the throw
   const run = async (busy: TableSnapshot['busy'], operation: () => Promise<void>) => {
     if (!alive || state.busy) return
     update({ busy, message: '' })
@@ -113,7 +114,9 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
       await operation()
       update({ busy: '' })
     } catch (error) {
-      update({ busy: '', message: toMessage(error) })
+      // filter errors show in the filter panel, not the header
+      if (busy === 'filter') update({ busy: '' })
+      else update({ busy: '', message: toMessage(error) })
       throw error
     }
   }
@@ -146,7 +149,7 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
       onRefreshed?.(refreshed)
       await reload()
     }).catch(() => {}),
-    /** Inserts count new columns at position among the custom columns. Reloads even if one fails. */
+    /** Inserts count new columns at position among the custom columns. Reloads even if one fails; never throws. */
     insertColumns: (count: number, position: number) => run('column', async () => {
       try {
         let columns = state.customColumns
@@ -160,10 +163,11 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
       } finally {
         await reload()
       }
-    }),
+    }).catch(() => { /* run put the message in the header */ }),
     /**
      * Renames custom columns from their name-row cells. A blank name is skipped; a failure
-     * or a busy sheet puts the saved names back, so a cell never shows a name that wasn't saved
+     * or a busy sheet puts the saved names back, so a cell never shows a name that wasn't saved.
+     * never throws; a failure shows in the header
      */
     renameColumns: async (renames: { columnKey: string; name: string }[]) => {
       if (!alive || renames.length === 0) return
@@ -178,16 +182,16 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
         } finally {
           await reload()
         }
-      })
+      }).catch(() => { /* run put the message in the header */ })
     },
-    /** Deletes these custom columns and their values. Reloads even if one fails. */
+    /** Deletes these custom columns and their values. Reloads even if one fails; never throws. */
     deleteColumns: (columnKeys: string[]) => run('column', async () => {
       try {
         for (const columnKey of columnKeys) await deleteCustomColumn({ sheetId, columnKey })
       } finally {
         await reload()
       }
-    }),
+    }).catch(() => { /* run put the message in the header */ }),
     /** Another viewer changed this sheet. Reload unless that would drop something typed here. */
     remote: () => reload(true).catch(() => { /* the next event or a manual refresh catches up */ }),
     dispose() { alive = false; listeners.clear() },

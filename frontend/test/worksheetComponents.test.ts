@@ -1,11 +1,15 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { act, create } from 'react-test-renderer'
 import { afterAll, expect, test, vi } from 'vitest'
 import { WorksheetTabs } from '@/features/workbook/WorksheetTabs'
 import { WorksheetChooser } from '@/features/workbook/WorksheetChooser'
 import { defaultSprintChoice, sprintGroups } from '@/features/workbook/sprintChoices'
 import { WorkbookHeader } from '@/features/workbook/WorkbookHeader'
+import { listSprints } from '@/api/capacity'
 import type { SprintOption } from '../../shared/api'
+
+vi.mock('@/api/capacity', () => ({ listSprints: vi.fn() }))
 
 const restoreCssLoader = await vi.hoisted(async () => {
   const { createRequire } = await import('node:module')
@@ -71,4 +75,50 @@ test('the header shows a label between the title and the status', () => {
   const label = html.indexOf('Sprint 2')
   expect(title).toBeLessThan(label)
   expect(label).toBeLessThan(html.indexOf('All changes saved'))
+})
+
+// The chooser's cards, each clicked through the real Atlaskit Pressable.
+function clickCard(renderer: ReturnType<typeof create>, name: string) {
+  const card = renderer.root.findByProps({ 'aria-label': name })
+  act(() => card.props.onClick())
+}
+
+test('blank, Jira and sprint cards run their handlers; sprint opens the picker', () => {
+  const onCreateBlank = vi.fn()
+  const onCreateFromJira = vi.fn()
+  const onCreateSprint = vi.fn()
+  let renderer!: ReturnType<typeof create>
+  act(() => {
+    renderer = create(createElement(WorksheetChooser, { onCreateBlank, onCreateFromJira, onCreateSprint }))
+  })
+  clickCard(renderer, 'Blank Grid')
+  expect(onCreateBlank).toHaveBeenCalledOnce()
+  clickCard(renderer, 'From Jira')
+  expect(onCreateFromJira).toHaveBeenCalledOnce()
+  expect(onCreateSprint).not.toHaveBeenCalled()
+  vi.mocked(listSprints).mockReturnValue(new Promise(() => {}))
+  clickCard(renderer, 'Sprint Capacity Planning')
+  expect(renderer.root.findByType('h2').children.join('')).toBe('Choose a sprint')
+  act(() => renderer.unmount())
+})
+
+test('the CSV card opens the file picker when importing is available', () => {
+  const click = vi.fn()
+  let renderer!: ReturnType<typeof create>
+  act(() => {
+    renderer = create(createElement(WorksheetChooser, { onImportCsv: () => {} }), {
+      createNodeMock: element => (element.type === 'input' ? { click } : null),
+    })
+  })
+  clickCard(renderer, 'Import CSV')
+  expect(click).toHaveBeenCalledOnce()
+  act(() => renderer.unmount())
+})
+
+test('a card with no handler shows the not-yet-available screen', () => {
+  let renderer!: ReturnType<typeof create>
+  act(() => { renderer = create(createElement(WorksheetChooser, { onBack: () => {} })) })
+  clickCard(renderer, 'Import CSV')
+  expect(renderer.root.findByType('h2').children.join('')).toBe('Not yet available')
+  act(() => renderer.unmount())
 })

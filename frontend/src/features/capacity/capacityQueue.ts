@@ -75,7 +75,11 @@ export const createRowInputQueue = (
             if (live && !live.has(input.rowKey)) continue // the row is gone, drop the edit
             if (deadColumns.has(input.columnKey)) continue
             const key = keyOf(input)
-            if (!pending.has(key)) pending.set(key, merge(input, pending.get(key) ?? input)) // a newer edit wins
+            // a newer edit wins, but only for the parts it sets,
+            // e.g. a newer bold toggle keeps this failed value
+            const newer = pending.get(key)
+            if (newer) pending.set(key, merge(input, newer))
+            else pending.set(key, input)
           }
           if (pending.size === 0) { attempts = 0; return false } // nothing left to retry
           if (attempts < RETRY_DELAYS.length) {

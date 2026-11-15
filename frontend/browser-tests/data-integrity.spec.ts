@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import type { Route } from '@playwright/test'
-import { test, backend, cell, edit, openSheet, rawQuery, redo, undo } from './fixtures'
+import { test, backend, cell, chooseMetric, edit, openSheet, rawQuery, redo, undo } from './fixtures'
 
 test('each edit and paste is one undo action; JQL metadata survives undo, refresh and redo', async ({ page }) => {
   const api = await backend(page)
@@ -76,7 +76,9 @@ for (const mode of ['basic', 'raw']) test(`${mode} response cannot overwrite a n
   await openSheet(page)
   await cell(page).click()
   if (mode === 'basic') {
-    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await page.getByRole('button', { name: 'Insert Metric', exact: true }).click()
+    // Basic Insert needs a metric before it sends anything
+    await chooseMetric(page, 'Count of work items')
     await page.getByRole('button', { name: 'Insert', exact: true }).click()
   } else await rawQuery(page, 'status = Done')
   await expect.poll(() => Boolean(pending)).toBe(true)
@@ -166,4 +168,25 @@ test('a detached grid receives its original query result without changing the ac
   await expect(cell(page)).toHaveText('leave alone')
   await page.getByRole('button', { name: 'Sheet 1', exact: true }).click()
   await expect(cell(page)).toHaveText('23')
+})
+
+test('undo and redo of an input also update the formulas that use it', async ({ page }) => {
+  await backend(page)
+  await openSheet(page)
+  await edit(page, '5')
+  // a formula cell shows its result, so type it without edit()'s text check
+  await cell(page, 0, 1).dblclick()
+  await page.locator('textarea.handsontableInput:visible').fill('=A1*2')
+  await page.keyboard.press('Enter')
+  await expect(cell(page, 0, 1)).toHaveText('10')
+  await edit(page, '7')
+  await expect(cell(page, 0, 1)).toHaveText('14')
+
+  await cell(page).click()
+  await undo(page)
+  await expect(cell(page)).toHaveText('5')
+  await expect(cell(page, 0, 1)).toHaveText('10')
+  await redo(page)
+  await expect(cell(page)).toHaveText('7')
+  await expect(cell(page, 0, 1)).toHaveText('14')
 })

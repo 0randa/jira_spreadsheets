@@ -1,3 +1,4 @@
+import { columnLabel } from '@/features/grid/grid'
 import { cellKey } from '@/features/grid/types'
 import type { CellFormatting } from '@/features/grid/types'
 
@@ -6,14 +7,6 @@ export type ExportFormat = 'csv' | 'pdf'
 type Value = unknown
 
 const isBlank = (value: Value) => value === null || value === undefined || value === ''
-
-export const columnLabel = (colIdx: number): string => {
-  let label = ''
-  for (let n = colIdx + 1; n > 0; n = Math.floor((n - 1) / 26)) {
-    label = String.fromCharCode(65 + ((n - 1) % 26)) + label
-  }
-  return label
-}
 
 export const trimGrid = (data: readonly (readonly Value[])[]): string[][] => {
   let rows = 0

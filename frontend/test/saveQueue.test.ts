@@ -48,6 +48,17 @@ test('an old acknowledgement cannot report a newer queued edit as saved', async 
   expect(statuses.at(-1)?.unsaved).toBe(false)
 })
 
+test('an error names a cell past column Z with two letters', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+  const statuses: SaveStatus[] = []
+  queue.onChange(status => statuses.push(status))
+  queue.enqueue([manual(4, 27, 'keep')])
+  calls[0].resolve({ results: [] })
+  await settle()
+  expect(statuses.at(-1)?.error).toContain('No save acknowledgement for AB5')
+})
+
 test('a missing acknowledgement remains unsaved and retryable without a retry loop', async () => {
   const { save, calls } = fakeSave()
   const queue = createSaveQueue(save)
@@ -169,4 +180,20 @@ test('a cell the backend rejects keeps its error until it is fixed', async () =>
   calls[2].resolve(allOk(calls[2].inputs))
   await settle()
   expect(statuses.at(-1)).toEqual({ pending: false, saving: false, unsaved: false, retryable: false, error: null })
+})
+
+test('a response with no results list counts as a failed save, not a stuck one', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+  const statuses: SaveStatus[] = []
+  queue.onChange(status => statuses.push(status))
+
+  queue.enqueue([manual(0, 0, 'a')])
+  calls[0].resolve({} as SaveCellsResponse)
+  await settle()
+
+  const last = statuses.at(-1)
+  expect(last?.saving).toBe(false)
+  expect(last?.retryable).toBe(true)
+  expect(last?.error).not.toBeNull()
 })

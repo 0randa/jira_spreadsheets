@@ -23,10 +23,13 @@ export function SheetFilterControl({ table, snapshot }: Props) {
   // the JQL box starts from the sheet's saved Raw filter
   const [jql, setJql] = useState(snapshot.editorMode === 'raw' ? snapshot.jql : '')
   const [replacement, setReplacement] = useState<Replacement | null>(null)
+  // the error from a failed replace, shown inside the confirm modal
+  const [replaceError, setReplaceError] = useState('')
   const busy = Boolean(snapshot.busy)
 
   // ask first when the new filter would clear custom values; the backend checks again
   const submit = async (jql: string, editorMode: EditorMode, confirmed = false) => {
+    setReplaceError('')
     if (!confirmed && jql !== snapshot.jql && hasCustomValues(snapshot.rows)) {
       setReplacement({ jql, editorMode })
       return
@@ -45,7 +48,7 @@ export function SheetFilterControl({ table, snapshot }: Props) {
       <CellQueryDialog value={filter} onChange={setFilter} showMetric={false}
         jql={jql} onJqlChange={setJql}
         isApplying={snapshot.busy === 'filter'}
-        onApply={() => { void submit(buildFilterJql(filter), 'basic').catch(() => {}) }}
+        onApply={() => submit(buildFilterJql(filter), 'basic')}
         onRunJql={jql => submit(jql, 'raw')} />
 
       {replacement && (
@@ -53,12 +56,15 @@ export function SheetFilterControl({ table, snapshot }: Props) {
           <ModalHeader><ModalTitle appearance="warning">Replace the filter?</ModalTitle></ModalHeader>
           <ModalBody>
             <p>Changing the filter clears every value in the custom columns. The columns themselves stay.</p>
-            {snapshot.message && <p role="alert">{snapshot.message}</p>}
+            {replaceError && <p role="alert">{replaceError}</p>}
           </ModalBody>
           <ModalFooter>
             <Button appearance="subtle" isDisabled={busy} onClick={() => setReplacement(null)}>Cancel</Button>
             <Button appearance="warning" isDisabled={busy}
-              onClick={() => { void submit(replacement.jql, replacement.editorMode, true).catch(() => {}) }}>
+              onClick={() => {
+                void submit(replacement.jql, replacement.editorMode, true)
+                  .catch(error => setReplaceError(error instanceof Error ? error.message : String(error)))
+              }}>
               {busy ? 'Replacing…' : 'Clear values and replace'}
             </Button>
           </ModalFooter>

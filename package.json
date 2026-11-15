@@ -11,16 +11,19 @@
     "test": "npm run test:backend && npm run test:frontend",
     "test:backend": "vitest run test --exclude 'frontend/**'",
     "test:frontend": "vitest run frontend/test",
+    "test:coverage": "vitest run test frontend/test --exclude 'frontend/browser-tests/**' --coverage",
     "typecheck:backend": "tsc --noEmit -p tsconfig.json",
     "typecheck:frontend": "npm run typecheck --prefix frontend",
     "vitest": "vitest",
     "build": "npm run build:frontend",
     "lint": "npm run lint --prefix frontend",
     "validate": "npm run lint && npm run typecheck:backend && npm test && npm run build",
-    "validate:forge": "npm run validate && forge lint"
+    "validate:forge": "npm run validate && forge lint",
+    "validate:browser": "npm run validate && npm run test:browser --prefix frontend"
   },
   "devDependencies": {
     "@types/node": "^24.19.1",
+    "@vitest/coverage-v8": "^4.1.11",
     "eslint": "^8.56.0",
     "eslint-plugin-react-hooks": "^4.6.0",
     "tsx": "^4.23.15",

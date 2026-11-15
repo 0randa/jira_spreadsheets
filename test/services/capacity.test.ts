@@ -384,6 +384,37 @@ test("creating a capacity sheet fills its rows from Jira", async () => {
   expect(sheet.lastSyncedAt).not.toBeNull();
 });
 
+test("a new capacity sheet is named after its sprint", async () => {
+  const { repo, insertSheet } = creatable();
+  await addCapacitySheet(
+    "10000",
+    { sprintId: 42, sprintName: "MSD Sprint 3" },
+    repo,
+    async () => [],
+  );
+  expect(insertSheet.mock.calls[0][0].name).toBe("MSD Sprint 3");
+});
+
+test("the sprint name is skipped when another tab has it, any case", async () => {
+  const { repo, insertSheet } = creatable();
+  repo.listSheets = async () => [
+    { id: "x", projectId: "10000", name: "msd sprint 3", type: "blank", order: 0, config: {} },
+  ] as never;
+  await addCapacitySheet(
+    "10000",
+    { sprintId: 42, sprintName: "MSD Sprint 3" },
+    repo,
+    async () => [],
+  );
+  expect(insertSheet.mock.calls[0][0].name).toMatch(/^Sheet \d+$/);
+});
+
+test("a capacity sheet without a sprint name is called Sheet N", async () => {
+  const { repo, insertSheet } = creatable();
+  await addCapacitySheet("10000", { sprintId: 42 }, repo, async () => []);
+  expect(insertSheet.mock.calls[0][0].name).toMatch(/^Sheet \d+$/);
+});
+
 test("a failed Jira search or bad config creates no capacity sheet", async () => {
   const { repo, insertSheet } = creatable();
   await expect(

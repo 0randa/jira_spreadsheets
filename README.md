@@ -359,13 +359,50 @@ Use this full workflow when developing with host tools. Section 5 provides the D
   - do not copy another pair's unfinished files manually
   - integrate through committed branches and Merge Requests
 
-## Local browser regression tests
+## Testing
 
-Run existing frontend unit tests with `npm run test:frontend`. For real Handsontable and DOM interaction regressions, install Chromium once with `cd frontend && npx playwright install chromium`, then run `npm run test:browser --prefix frontend` from the repository root. The suite mounts actual frontend components in StrictMode and controls only external Forge responses; Jira authentication is not required.
+We test in three layers. The fast unit tests run on every merge request; the browser suite and a manual check in Jira cover what unit tests can't.
 
-The browser suite starts a separate local Vite harness on `127.0.0.1:5174`; keep that port free. Traces and results go to ignored `frontend/.cache/playwright/`. Browser tests are separate from existing validation and CI commands.
+| Layer | Tool | Where | What it covers | Command |
+|---|---|---|---|---|
+| Backend unit and integration | Vitest | `test/` (clients, consumers, repositories, resolvers, services, triggers) | Payload validation, project scoping, JQL building, SQL statements and bound parameters, Jira response parsing, retries, stale-write and concurrency rules, error handling | `npm run test:backend` |
+| Frontend unit and component | Vitest + `react-test-renderer` | `frontend/test/` | Pure logic (cell state, save queues, formulas, CSV import/export, capacity maths), workbook state and late-response guards, and component behaviour such as dialogs, tabs, toolbar and header | `npm run test:frontend` |
+| Browser regression | Playwright (Chromium) | `frontend/browser-tests/` | Real Handsontable editing, paste, undo/redo with formulas, focus and keyboard use, popups under StrictMode, rename/delete flows, late query results not overwriting newer edits | `npm run test:browser --prefix frontend` |
+| Manual | Jira (`andy-dev` etc.) | — | Real Jira data and permissions, Forge SQL, Realtime, light/dark themes, the deployed bundle | See [FRONTEND.md § 5](FRONTEND.md#5-verification) |
 
-Run Chromium on the host. The current Docker development image does not include browsers or their Linux system libraries, so synchronising npm dependencies alone does not make browser tests runnable inside it. Existing unit tests, lint, typecheck and build continue to run in Docker; no Docker configuration change is required.
+`npm test` runs both unit layers, and `npm run validate` adds lint, typecheck and build. Before opening a merge request, run `npm run validate:browser` on the host: it runs `npm run validate` and then the browser suite, so the suite doesn't go stale. CI runs only `npm run validate` (Section 7), because its `node:24-alpine` image has no Chromium or system libraries.
+
+### What's mocked, and why
+
+- **Backend.** `@forge/sql` and `@forge/api` are replaced with `vi.mock`, so tests check the SQL and the Jira requests we send and feed back both good and bad responses (Jira errors, malformed or missing fields) without a Jira site. Services are plain TypeScript and get small in-memory fake repositories (e.g. `test/services/sheet.test.ts`, `test/helpers/`), so business rules are tested without SQL at all.
+- **Frontend unit tests.** The thin Forge Bridge wrappers in `frontend/src/api/` are mocked, so state logic sees controlled, sometimes deliberately late or failing, responses. Some Atlaskit components are swapped for plain elements where `react-test-renderer` can't render them (e.g. portals).
+- **Browser suite.** Only the outside world is fake: `@forge/bridge` is aliased to `frontend/browser-tests/forge.ts`, and `fixtures.ts` answers each resolver call in Playwright. All React, Handsontable and HyperFormula code is real and runs in StrictMode.
+- **Not mocked anywhere locally:** real Jira, Forge SQL and Realtime. Those are checked manually in a development environment before merging.
+
+### Coverage
+
+`npm run test:coverage` runs both unit layers with V8 coverage of `src/`, `frontend/src/` and `shared/`. It prints a summary and writes an HTML report to `coverage/index.html` (ignored by Git). Files no test imports still count, so the numbers aren't inflated.
+
+At the time of writing, unit tests cover about **75% of lines** (72% of statements, 68% of branches):
+
+| Area | Lines |
+|---|---|
+| `src/services` (business logic) | 95% |
+| `src/repositories` | 90% |
+| `src/clients` | 86% |
+| `src/resolvers` | 80% |
+| `frontend/src/features/workbook` | 89% |
+| `frontend/src/features/jira-table`, `jira-query`, `toolbar`, `import-export` | 63–73% |
+| `frontend/src/features/grid`, `capacity` | 47–53% |
+| `frontend/src/api` (Bridge wrappers) | 25% |
+
+The low numbers are where code drives Handsontable or the Forge Bridge directly: the three grid components, the toolbar's popups and the one-line `api/` wrappers. Unit tests can't render Handsontable, so the logic in those files is pulled out into pure functions with their own tests (e.g. `capacityCells.ts`, `cellState.ts`, `autoSum.ts`). The browser suite covers the rest by driving the real grids, but Playwright runs don't count towards the coverage numbers.
+
+### Running the browser suite
+
+Install Chromium once with `cd frontend && npx playwright install chromium`, then run `npm run test:browser --prefix frontend` from the repository root. No Jira login is needed. The suite starts its own Vite harness on `127.0.0.1:5174`, so keep that port free, or set `PLAYWRIGHT_PORT` to use another (results then go to `frontend/.cache/playwright-<port>/`, so two suites can run side by side). Traces and results go to the ignored `frontend/.cache/playwright/` folder; open a failed test's trace with `npx playwright show-trace <path>`.
+
+Run Chromium on the host. The Docker development image doesn't include browsers or their Linux system libraries, so the browser suite can't run inside it. Unit tests, lint, typecheck and build do run in Docker.
 
 # 5. Docker Development Workflow
 
@@ -934,8 +971,9 @@ Production is separate from normal development.
 - implemented root validation scripts (run from repository root after installing dependencies)
   - `npm run validate` runs `npm run lint && npm run typecheck:backend && npm test && npm run build`
   - `npm run validate:forge` runs `npm run validate && forge lint`
+  - `npm run validate:browser` runs `npm run validate && npm run test:browser --prefix frontend` (host only; needs `npx playwright install chromium` once, takes about 45 seconds, and CI does not run it)
   - frontend build already checks frontend application, tooling, and test TypeScript
-  - both scripts stop on failure; neither installs dependencies, starts servers, deploys, or performs Git operations
+  - all scripts stop on failure; neither installs dependencies, starts servers, deploys, or performs Git operations
   - `validate` needs no Forge credentials; `validate:forge` additionally requires Forge CLI authentication and app access
 
 - Merge Request pipeline
@@ -964,7 +1002,7 @@ Production is separate from normal development.
 
 - local validation before push
   - current host workflow:
-    - `npm run validate:forge` (or `npm run validate` for code checks without Forge)
+    - `npm run validate:browser` (code checks plus the browser suite), and `npm run validate:forge` when Forge files changed (or `npm run validate` for code checks alone)
   - Docker workflow:
     - `docker compose exec dev npm run validate:forge`
 
