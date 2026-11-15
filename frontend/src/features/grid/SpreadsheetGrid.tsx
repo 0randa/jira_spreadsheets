@@ -134,20 +134,29 @@ const insertLabel = (side: InsertSide, count: number) => {
   return `Insert ${count} ${name}s ${side}`
 }
 
-// const hyperformulaInstance = HyperFormula.buildEmpty({
-//   // licenseKey: 'gpl-v3',
-//   licenseKey: 'internal-use-in-handsontable',
-// });
+/**
+ * Builds the formula engine for a blank grid, with HyperFormula's own undo turned off.
+ * this grid keeps one undo step per user action (cellHistory.ts), and every write,
+ * undo or not, already updates the engine. HyperFormula's own stack also counts refreshes
+ * and query results, so undoing it reverts the wrong cells and redo throws.
+ * the Formulas plugin always calls engine.undo()/redo() alongside the grid's,
+ * so they're swapped for ones that change nothing
+ *
+ * @returns the engine for the Formulas plugin
+ */
+const buildFormulaEngine = () => {
+  const engine = HyperFormula.buildEmpty({ licenseKey: 'internal-use-in-handsontable', undoLimit: 0 })
+  // [] tells the plugin no other cells changed
+  engine.undo = () => []
+  engine.redo = () => []
+  return engine
+}
 
 export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange, onChangeLines, isLocked = false }, ref) {
     const hotRef = useRef<HotTableRef>(null)
 
-    const hyperformulaInstance = useMemo(() => {
-      return HyperFormula.buildEmpty({
-        licenseKey: 'internal-use-in-handsontable',
-      });
-    }, []);
+    const hyperformulaInstance = useMemo(buildFormulaEngine, [])
 
     // undo functionality
     const undo = () => {

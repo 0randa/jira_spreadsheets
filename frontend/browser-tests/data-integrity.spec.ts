@@ -169,3 +169,24 @@ test('a detached grid receives its original query result without changing the ac
   await page.getByRole('button', { name: 'Sheet 1', exact: true }).click()
   await expect(cell(page)).toHaveText('23')
 })
+
+test('undo and redo of an input also update the formulas that use it', async ({ page }) => {
+  await backend(page)
+  await openSheet(page)
+  await edit(page, '5')
+  // a formula cell shows its result, so type it without edit()'s text check
+  await cell(page, 0, 1).dblclick()
+  await page.locator('textarea.handsontableInput:visible').fill('=A1*2')
+  await page.keyboard.press('Enter')
+  await expect(cell(page, 0, 1)).toHaveText('10')
+  await edit(page, '7')
+  await expect(cell(page, 0, 1)).toHaveText('14')
+
+  await cell(page).click()
+  await undo(page)
+  await expect(cell(page)).toHaveText('5')
+  await expect(cell(page, 0, 1)).toHaveText('10')
+  await redo(page)
+  await expect(cell(page)).toHaveText('7')
+  await expect(cell(page, 0, 1)).toHaveText('14')
+})
