@@ -76,7 +76,7 @@ for (const mode of ['basic', 'raw']) test(`${mode} response cannot overwrite a n
   await openSheet(page)
   await cell(page).click()
   if (mode === 'basic') {
-    await page.getByRole('button', { name: /^Insert Metric/ }).click()
+    await page.getByRole('button', { name: 'Insert Metric', exact: true }).click()
     // Basic Insert needs a metric before it sends anything
     await chooseMetric(page, 'Count of work items')
     await page.getByRole('button', { name: 'Insert', exact: true }).click()

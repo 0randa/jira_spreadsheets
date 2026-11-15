@@ -1,13 +1,33 @@
 import { expect, test as base } from '@playwright/test'
-import type { Page, Route } from '@playwright/test'
+import type { ConsoleMessage, Page, Route } from '@playwright/test'
 import type { Cell, CellInput, SaveCellsRequest, SheetSummary } from '../../shared/api'
+
+/**
+ * Checks whether a browser console message is an app problem that should fail the test.
+ * covers render loops, React's dev warnings and our ErrorBoundary catching a render error.
+ * "Failed to load resource" lines don't count: some tests fail requests on purpose
+ * @param message - the browser console message
+ * @returns true when the test should fail
+ */
+function isAppConsoleError(message: ConsoleMessage) {
+  const text = message.text()
+  if (text.includes('Maximum update depth exceeded')) return true
+  if (message.type() !== 'error') return false
+  // react-scrolllock (used by @atlaskit/modal-dialog, even its latest version)
+  // still sets defaultProps on LockToggle, so React 18.3 warns when a modal opens
+  const isScrollLockWarning = text.includes('defaultProps') && text.includes('LockToggle')
+  if (isScrollLockWarning) return false
+  // React prints every dev warning (keys, act, unknown DOM props...) as "Warning: ..."
+  if (text.startsWith('Warning:')) return true
+  return text.startsWith('Unable to render the spreadsheet')
+}
 
 export const test = base.extend({
   page: async ({ page }, runTest) => {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => {
-      if (message.text().includes('Maximum update depth exceeded')) errors.push(message.text())
+      if (isAppConsoleError(message)) errors.push(message.text())
     })
     await runTest(page)
     expect(errors, 'Unexpected browser errors').toEqual([])
@@ -121,7 +141,7 @@ export async function chooseMetric(page: Page, label: string) {
 }
 
 export async function rawQuery(page: Page, jql: string) {
-  await page.getByRole('button', { name: /^Insert Metric/ }).click()
+  await page.getByRole('button', { name: 'Insert Metric', exact: true }).click()
   await page.getByRole('tab', { name: 'JQL', exact: true }).click()
   await page.getByLabel('JQL query', { exact: true }).fill(jql)
   await chooseMetric(page, 'Count of work items')

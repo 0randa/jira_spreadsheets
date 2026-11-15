@@ -34,6 +34,9 @@ test('default Popup portal stays visible under StrictMode, scroll and resize; ke
   await expect(trigger).toBeFocused()
   await trigger.press('Enter')
   await expect(popup).toBeVisible()
+  // Atlaskit turns the focus trap on a frame after the popup shows, then focuses the popup.
+  // Wait for that, or Tab from Rename can leave before the trap is there to wrap it.
+  await expect(popup).toBeFocused()
   await popup.getByRole('button', { name: 'Rename', exact: true }).press('Tab')
   await expect(popup.getByRole('button', { name: 'Delete', exact: true })).toBeFocused()
   await page.getByRole('button', { name: 'Scroll worksheets left', exact: true }).click()

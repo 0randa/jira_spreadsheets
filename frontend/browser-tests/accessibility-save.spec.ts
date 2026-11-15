@@ -77,7 +77,7 @@ test('a rejected cell stays unsaved and requires correction instead of a mislead
 test('query popup supports focus entry, tab keyboard navigation, ARIA relationships and return focus', async ({ page }) => {
   await backend(page)
   await openSheet(page)
-  const trigger = page.getByRole('button', { name: /^Insert Metric/ })
+  const trigger = page.getByRole('button', { name: 'Insert Metric', exact: true })
   await trigger.click()
   const basic = page.getByRole('tab', { name: 'Basic', exact: true })
   const raw = page.getByRole('tab', { name: 'JQL', exact: true })
@@ -108,7 +108,8 @@ test('query popup supports focus entry, tab keyboard navigation, ARIA relationsh
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(trigger).toBeFocused()
   await trigger.click()
-  const outside = page.getByRole('button', { name: 'Refresh', exact: true })
+  // the formula bar is a plain field outside the popup; Refresh would disable itself and drop focus
+  const outside = page.getByRole('textbox', { name: 'Cell contents', exact: true })
   await outside.click()
   await expect(outside).toBeFocused()
   await expect(page.getByRole('dialog', { name: 'Insert Metric', exact: true })).toHaveCount(0)
