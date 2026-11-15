@@ -532,6 +532,7 @@ Target backend rules:
 - **Allocated Hours** = sum of Jira **Original Estimate** values for that assignee's matching issues.
 - Do not substitute Story Points or Time Spent for Allocated Hours.
 - Track whether any matching issue lacks Original Estimate. Missing estimates must not be silently interpreted as confidently known zero hours.
+- Each row also stores `issueCount` (the person's issues in the sprint) and `missingEstimateCount` (those with no or zero Original Estimate), so the frontend can say how many are missing. Rows stored before these existed lack them; the next refresh treats that as a change and rewrites the rows once.
 - **Available Hours** is user-entered, manual-only data stored separately from Jira-derived values. It starts blank rather than defaulting to 40.
 - Custom columns may persist supported manual/formula values, but generic cell-level JQL is outside the MVP.
 - Remaining Capacity and Utilisation are derived values; do not make them authoritative stored Jira values.

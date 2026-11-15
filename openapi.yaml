@@ -1062,6 +1062,14 @@ components:
               description: Sum of known estimates in hours; incomplete when hasMissingEstimates is true.
             hasMissingEstimates:
               type: boolean
+            issueCount:
+              type: integer
+              minimum: 1
+              description: The person's issues in the sprint. Missing on rows saved before it was stored.
+            missingEstimateCount:
+              type: integer
+              minimum: 0
+              description: How many of those have no Original Estimate. Missing on rows saved before it was stored.
         inputs:
           type: object
           additionalProperties:

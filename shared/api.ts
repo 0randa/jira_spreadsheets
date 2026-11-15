@@ -160,6 +160,10 @@ export type SprintCapacityRow = {
     name: string;
     allocatedHours: number;
     hasMissingEstimates: boolean;
+    // how many of their sprint issues there are, and how many have no estimate.
+    // rows saved before these were stored don't have them until the next refresh
+    issueCount?: number;
+    missingEstimateCount?: number;
   };
   inputs: Record<string, RowInputValue>;
   formats?: Record<string, RowInputFormat>;

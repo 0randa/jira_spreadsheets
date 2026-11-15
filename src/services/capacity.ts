@@ -148,7 +148,9 @@ const sameCapacity = (
 ): boolean =>
   a.name === b.name &&
   a.allocatedHours === b.allocatedHours &&
-  a.hasMissingEstimates === b.hasMissingEstimates;
+  a.hasMissingEstimates === b.hasMissingEstimates &&
+  a.issueCount === b.issueCount &&
+  a.missingEstimateCount === b.missingEstimateCount;
 
 /**
  * Swaps the stored Jira rows for freshly fetched ones.

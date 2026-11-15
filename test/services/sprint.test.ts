@@ -88,6 +88,9 @@ test("slice 3: aggregate by account, flag missing estimates, skip unassigned and
         name: "alice",
         allocatedHours: 3,
         hasMissingEstimates: true,
+        // the repeated issue 1 counts once
+        issueCount: 3,
+        missingEstimateCount: 1,
       },
     },
     {
@@ -96,6 +99,9 @@ test("slice 3: aggregate by account, flag missing estimates, skip unassigned and
         name: "bob",
         allocatedHours: 0,
         hasMissingEstimates: true,
+        // a zero estimate counts as missing
+        issueCount: 1,
+        missingEstimateCount: 1,
       },
     },
   ]);

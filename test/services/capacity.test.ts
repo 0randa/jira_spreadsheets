@@ -155,6 +155,8 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
         name: "alice",
         allocatedHours: 2,
         hasMissingEstimates: true,
+        issueCount: 2,
+        missingEstimateCount: 1,
       },
       inputs: { available_hours: 24 },
       formats: {},
@@ -165,6 +167,8 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
         name: "carol",
         allocatedHours: 1,
         hasMissingEstimates: false,
+        issueCount: 1,
+        missingEstimateCount: 0,
       },
       inputs: {},
       formats: {},
@@ -181,6 +185,23 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
   expect((await loadSheet("10000", repo, "s1", repo)).rows?.[1].inputs).toEqual(
     {},
   );
+});
+
+test("a row saved before issue counts were stored gets them on the next refresh", async () => {
+  const { repo, rows, sheet } = capacityFixture();
+  await populate(repo);
+  const search = async () => [issue("1", "alice", 3600), issue("2", "alice", null)];
+  await rebuildJiraRows("10000", "s1", repo, search);
+  // stand in for a row stored by the old code, with no counts
+  const stored = rows.get("assignee:alice")!;
+  const { issueCount, missingEstimateCount, ...oldValues } = stored.jiraValues as CapacityRow["jiraValues"];
+  expect([issueCount, missingEstimateCount]).toEqual([2, 1]);
+  stored.jiraValues = oldValues as CapacityRow["jiraValues"];
+  const changedAt = sheet.jiraChangedAt;
+
+  expect(await rebuildJiraRows("10000", "s1", repo, search)).toMatchObject({ changed: true });
+  expect(rows.get("assignee:alice")!.jiraValues).toMatchObject({ issueCount: 2, missingEstimateCount: 1 });
+  expect(sheet.jiraChangedAt).not.toBe(changedAt);
 });
 
 test("slice 6: failed search writes nothing; interrupted SQL retains pending change for retry", async () => {

@@ -94,6 +94,8 @@ test("slices 5/6: row and input writes are fenced by project, sheet type and lea
         name: "Alice",
         allocatedHours: 3,
         hasMissingEstimates: true,
+        issueCount: 2,
+        missingEstimateCount: 1,
       },
     },
   ]);
