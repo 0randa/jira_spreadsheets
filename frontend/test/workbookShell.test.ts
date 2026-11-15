@@ -304,6 +304,23 @@ test('a saved fill colour reaches the grid and a new one is saved', async () => 
   expect(fillColorInGrid()).toBe('#ABCDEF')
 })
 
+test('a fill colour that fails to save goes back to the saved one', async () => {
+  vi.mocked(getSheet).mockResolvedValue({ ...emptySheet, cells: [{
+    sheetId: 'saved-sheet', rowIdx: 0, colIdx: 0, kind: 'manual', value: 'hello',
+    isBold: false, isItalic: false, fontSize: null, fontColor: null, updatedAt: '', updatedBy: null,
+    isStrikethrough: false, fillColor: '#FFF59D', hAlign: null, fontFamily: null, borders: null,
+  }] })
+  vi.mocked(saveCells).mockRejectedValueOnce(new Error('Sheet busy'))
+  const root = await openWorkbook()
+
+  await act(async () => { button('Fill A1').props.onClick() })
+
+  const gridProps = root.findByProps({ 'data-testid': 'mock-grid' }).props
+  expect(gridProps.cellFormatting.get('0:0').fillColor).toBe('#FFF59D')
+  expect(root.findAllByProps({ role: 'alert' }).map(node => node.children.join(' ')).join(' '))
+    .toContain("Couldn't save formatting: Sheet busy")
+})
+
 test('a fill colour reaches every selected cell in one save', async () => {
   vi.mocked(getSheet).mockResolvedValue(emptySheet)
   const root = await openWorkbook()

@@ -169,8 +169,11 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
 
       const columns = () => capacity.getSnapshot().customColumns
 
+      // a failed add leaves the columns as they were, so only say why
       const insert = (index: number) => {
-        void capacity.insertColumn(nextColumnName(columns()), index)
+        void capacity.insertColumn(nextColumnName(columns()), index).then(message => {
+          if (message) capacity.setNotice(message)
+        })
       }
 
       return {
@@ -388,6 +391,24 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       [snapshot.customColumns],
     )
 
+    /**
+     * Renames a custom column, putting the old name back if the save fails.
+     * the header only goes back if it still shows this rename,
+     * so a newer edit isn't overwritten
+     *
+     * @param columnKey the column's id
+     * @param col its grid column
+     * @param oldName the saved name
+     * @param name the name typed into the header
+     */
+    const renameColumn = async (columnKey: string, col: number, oldName: string, name: string) => {
+      const message = await capacity.renameColumn(columnKey, name)
+      if (!message) return
+      capacity.setNotice(message)
+      const hot = hotRef.current?.hotInstance
+      if (hot && hot.getDataAtCell(0, col) === name) hot.setDataAtCell(0, col, oldName, DERIVED_SOURCE)
+    }
+
     const onChange = (
       changes: CellChange[] | null,
       source: ChangeSource,
@@ -430,7 +451,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
           }
 
           if (name !== column.name) {
-            void capacity.renameColumn(column.id, name)
+            void renameColumn(column.id, prop, column.name, name)
           }
 
           continue
@@ -577,18 +598,14 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
             }}
             onDelete={async () => {
               setDeleting(true)
-
-              try {
-                await capacity.deleteColumns(pendingDelete.ids)
-                return true
-              } catch (e) {
-                setDeleteError(
-                  e instanceof Error ? e.message : String(e),
-                )
+              // deleteColumns returns why it failed instead of throwing
+              const message = await capacity.deleteColumns(pendingDelete.ids)
+              setDeleting(false)
+              if (message) {
+                setDeleteError(message)
                 return false
-              } finally {
-                setDeleting(false)
               }
+              return true
             }}
           />
         )}

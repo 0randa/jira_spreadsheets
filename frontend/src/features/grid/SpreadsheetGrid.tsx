@@ -253,7 +253,8 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         }
         return ranges
       },
-    }), [])
+      // paste falls back to pasteInternal, which reads cells, so rebuild when cells changes
+    }), [cells])
 
     const pasteInternal = (row: number, col: number) => {
       const hot = hotRef.current?.hotInstance

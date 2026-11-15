@@ -184,13 +184,36 @@ export function WorkbookShell() {
       return { ...previous, [sheetId]: sheetOverrides }
     })
 
+    // success leaves any older error alone; only Dismiss clears it
     void saveCells(sheetId, changes.map(change => change.input)).then(response => {
       const failures = response.results.filter(result => !result.ok)
-      setFormatError(failures.length > 0
-        ? `Couldn't save formatting: ${failures.map(result => result.error).join('; ')}`
-        : '')
+      if (failures.length === 0) return
+      const failedKeys = new Set(failures.map(result => cellKey(result.rowIdx, result.colIdx)))
+      const failedChanges = changes.filter(change =>
+        failedKeys.has(cellKey(change.position.rowIdx, change.position.colIdx)))
+      dropFormatting(sheetId, failedChanges)
+      setFormatError(`Couldn't save formatting: ${failures.map(result => result.error).join('; ')}`)
     }).catch(error => {
+      dropFormatting(sheetId, changes)
       setFormatError(`Couldn't save formatting: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
+
+  /**
+   * Takes back formatting that didn't save, so those cells show their saved look again.
+   * a cell that's been formatted again since keeps its newer formatting
+   *
+   * @param sheetId the worksheet the changes were for
+   * @param failedChanges the changes that didn't save
+   */
+  const dropFormatting = (sheetId: string, failedChanges: FormatChange[]) => {
+    setFormatOverridesBySheet(previous => {
+      const sheetOverrides = new Map(previous[sheetId] ?? [])
+      for (const change of failedChanges) {
+        const key = cellKey(change.position.rowIdx, change.position.colIdx)
+        if (sheetOverrides.get(key) === change.next) sheetOverrides.delete(key)
+      }
+      return { ...previous, [sheetId]: sheetOverrides }
     })
   }
 
