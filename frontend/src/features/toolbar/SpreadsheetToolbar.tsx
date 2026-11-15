@@ -1,13 +1,12 @@
-// Atlaskit and React: toolbar controls, Sum popup state, and the injected query UI
+// Atlaskit and React: toolbar controls and the injected query UI
 import Button from '@atlaskit/button/default/button'
 import { Popup as CompositionalPopup } from '@atlaskit/popup/compositional/popup'
 import { PopupTrigger } from '@atlaskit/popup/compositional/popup-trigger'
 import { PopupContent } from '@atlaskit/popup/compositional/popup-content'
 import Select from '@atlaskit/select/default'
-import { token } from '@atlaskit/tokens'
 import Tooltip from '@atlaskit/tooltip'
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
 // Local styles: toolbar layout and button presentation
 import styles from './SpreadsheetToolbar.module.css'
@@ -17,100 +16,12 @@ import { SumIcon, TextColourIcon } from './ToolbarIcons'
 import { AUTO_SUM_FUNCTIONS } from './autoSum'
 import type { AutoSumFunction } from './autoSum'
 import { visibleGroupCount } from './toolbarOverflow'
+import { borderOptionGroups, fillColours, textColours, textSizes } from './toolbarOptions'
 import type { BorderLines, CellPosition, FontProperty, HAlign } from '../grid/types'
 import { BorderMenuIcon } from './BorderMenuIcon'
 import DropdownMenu from '@atlaskit/dropdown-menu/dropdown-menu';
 import DropdownItem from '@atlaskit/dropdown-menu/dropdown-menu-item';
 import DropdownItemGroup from '@atlaskit/dropdown-menu/dropdown-menu-item-group';
-
-/** The font size picker's options, in px. */
-const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36].map((size) => ({
-  label: String(size),
-  value: size,
-}))
-
-/**
- * The Borders menu, in its three groups.
- * each option lists the sides it draws and their line style;
- * on a range it draws only those edges of the range, like Excel.
- * sides it leaves out keep their current line,
- * and inside also draws the lines between the selected cells
- */
-const borderOptionGroups: { label: string; lines: BorderLines | null; inside?: boolean }[][] = [
-  [
-    { label: 'Bottom Border', lines: { bottom: 'thin' } },
-    { label: 'Top Border', lines: { top: 'thin' } },
-    { label: 'Left Border', lines: { left: 'thin' } },
-    { label: 'Right Border', lines: { right: 'thin' } },
-  ],
-  [
-    // null clears every side
-    { label: 'No Border', lines: null },
-    { label: 'All Borders', lines: { top: 'thin', right: 'thin', bottom: 'thin', left: 'thin' }, inside: true },
-    { label: 'Outside Borders', lines: { top: 'thin', right: 'thin', bottom: 'thin', left: 'thin' } },
-    { label: 'Thick Box Border', lines: { top: 'thick', right: 'thick', bottom: 'thick', left: 'thick' } },
-  ],
-  [
-    { label: 'Bottom Double Border', lines: { bottom: 'double' } },
-    { label: 'Thick Bottom Border', lines: { bottom: 'thick' } },
-    { label: 'Top and Bottom Border', lines: { top: 'thin', bottom: 'thin' } },
-    { label: 'Top and Thick Bottom Border', lines: { top: 'thin', bottom: 'thick' } },
-    { label: 'Top and Double Bottom Border', lines: { top: 'thin', bottom: 'double' } },
-  ],
-]
-
-/**
- * The text colour popup's swatches.
- * three rows of ten: bold, normal and subtle
- */
-const textColours = [
-  { label: 'Default', colour: token('color.text') },
-  { label: 'Blue bold', colour: token('color.text.accent.blue.bolder') },
-  { label: 'Teal bold', colour: token('color.text.accent.teal.bolder') },
-  { label: 'Green bold', colour: token('color.text.accent.green.bolder') },
-  { label: 'Lime bold', colour: token('color.text.accent.lime.bolder') },
-  { label: 'Yellow bold', colour: token('color.text.accent.yellow.bolder') },
-  { label: 'Orange bold', colour: token('color.text.accent.orange.bolder') },
-  { label: 'Red bold', colour: token('color.text.accent.red.bolder') },
-  { label: 'Magenta bold', colour: token('color.text.accent.magenta.bolder') },
-  { label: 'Purple bold', colour: token('color.text.accent.purple.bolder') },
-
-  { label: 'Gray', colour: token('color.text.accent.gray') },
-  { label: 'Blue', colour: token('color.text.accent.blue') },
-  { label: 'Teal', colour: token('color.text.accent.teal') },
-  { label: 'Green', colour: token('color.text.accent.green') },
-  { label: 'Lime', colour: token('color.text.accent.lime') },
-  { label: 'Yellow', colour: token('color.text.accent.yellow') },
-  { label: 'Orange', colour: token('color.text.accent.orange') },
-  { label: 'Red', colour: token('color.text.accent.red') },
-  { label: 'Magenta', colour: token('color.text.accent.magenta') },
-  { label: 'Purple', colour: token('color.text.accent.purple') },
-
-  { label: 'Gray subtle', colour: token('color.border.accent.gray.subtle') },
-  { label: 'Blue subtle', colour: token('color.border.accent.blue.subtle') },
-  { label: 'Teal subtle', colour: token('color.border.accent.teal.subtle') },
-  { label: 'Green subtle', colour: token('color.border.accent.green.subtle') },
-  { label: 'Lime subtle', colour: token('color.border.accent.lime.subtle') },
-  { label: 'Yellow subtle', colour: token('color.border.accent.yellow.subtle') },
-  { label: 'Orange subtle', colour: token('color.border.accent.orange.subtle') },
-  { label: 'Red subtle', colour: token('color.border.accent.red.subtle') },
-  { label: 'Magenta subtle', colour: token('color.border.accent.magenta.subtle') },
-  { label: 'Purple subtle', colour: token('color.border.accent.purple.subtle') },
-]
-
-/** The fill colour popup's swatches: light cell backgrounds. */
-const fillColours = [
-  { label: 'Gray', colour: token('color.background.accent.gray.subtler') },
-  { label: 'Blue', colour: token('color.background.accent.blue.subtler') },
-  { label: 'Teal', colour: token('color.background.accent.teal.subtler') },
-  { label: 'Green', colour: token('color.background.accent.green.subtler') },
-  { label: 'Lime', colour: token('color.background.accent.lime.subtler') },
-  { label: 'Yellow', colour: token('color.background.accent.yellow.subtler') },
-  { label: 'Orange', colour: token('color.background.accent.orange.subtler') },
-  { label: 'Red', colour: token('color.background.accent.red.subtler') },
-  { label: 'Magenta', colour: token('color.background.accent.magenta.subtler') },
-  { label: 'Purple', colour: token('color.background.accent.purple.subtler') },
-]
 
 /**
  * What the toolbar's owner gives it.
@@ -158,6 +69,63 @@ const resolvedSwatchColor = (button: HTMLButtonElement) => {
   return `#${channels.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
 }
 
+/** What a toolbar popup needs: its open state, its button, and its content. */
+type ToolbarPopupProps = {
+  isOpen: boolean
+  onToggle: () => void
+  onClose: () => void
+  icon: ComponentType<{ label: string }>
+  label: string
+  isDisabled?: boolean
+  placement?: 'bottom-start' | 'bottom-end'
+  // the dialog's accessible name, when it differs from the button's label
+  contentLabel?: string
+  children: ReactNode
+}
+
+/**
+ * An icon button that opens a popup under it.
+ * used by text colour, fill, borders and the ⋮ menu
+ *
+ * @param props see ToolbarPopupProps
+ * @returns the button, plus the popup while it's open
+ */
+function ToolbarPopup({
+  isOpen,
+  onToggle,
+  onClose,
+  icon,
+  label,
+  isDisabled = false,
+  placement = 'bottom-start',
+  contentLabel = label,
+  children,
+}: ToolbarPopupProps) {
+  return (
+    <CompositionalPopup isOpen={isOpen} role="dialog">
+      <PopupTrigger>
+        {triggerProps => (
+          <IconButton
+            {...triggerProps}
+            isSelected={isOpen}
+            onClick={onToggle}
+            appearance="subtle"
+            icon={icon}
+            label={label}
+            isTooltipDisabled={false}
+            isDisabled={isDisabled}
+          />
+        )}
+      </PopupTrigger>
+      {isOpen && (
+        <PopupContent onClose={onClose} placement={placement} label={contentLabel}>
+          {() => children}
+        </PopupContent>
+      )}
+    </CompositionalPopup>
+  )
+}
+
 /** The ⋮ button's width, plus the separator after it (1px line and 4px margins). */
 const moreButtonWidth = 32 + 9
 
@@ -191,8 +159,8 @@ export function SpreadsheetToolbar({
   const [fillOpen, setFillOpen] = useState(false)
   const [borderOpen, setBorderOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
-  // starts with every group shown, so each one gets measured once
-  const [visibleCount, setVisibleCount] = useState(6)
+  // null means every group is shown, so each one gets measured once
+  const [visibleCount, setVisibleCount] = useState<number | null>(null)
   const navbarRef = useRef<HTMLDivElement>(null)
   const queryRef = useRef<HTMLDivElement>(null)
   const groupRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -244,24 +212,14 @@ export function SpreadsheetToolbar({
    *
    * @param font the font name, e.g. Arial
    */
-  const setFont = (font: string) => {
-    const position = selectedCell.current
-    if (position) {
-      onToggleFormatting(position, 'fontFamily', font, null, null)
-    }
-  }
+  const setFont = (font: string) => toggleFormatting('fontFamily', font, null, null)
 
   /**
    * Sets the selected cell's font size.
    *
    * @param fontSize the size in px
    */
-  const setFontSize = (fontSize: number) => {
-    const position = selectedCell.current
-    if (position) {
-      onToggleFormatting(position, 'fontSize', null, fontSize, null)
-    }
-  }
+  const setFontSize = (fontSize: number) => toggleFormatting('fontSize', null, fontSize, null)
 
   /**
    * Sets the selected cell's text colour to the clicked swatch, then closes the popup.
@@ -317,6 +275,9 @@ export function SpreadsheetToolbar({
     if (position) onSetBorder(position, lines, inside)
     setBorderOpen(false)
   }
+
+  // sheets that can't save formatting, and capacity sheets, grey out the format controls
+  const formatDisabled = !canFormat || isCapacity
 
   // the align button shows the selected cell's alignment, left when it has none
   const currentAlign = selectedAlign(selectedCell.current)
@@ -389,7 +350,7 @@ export function SpreadsheetToolbar({
             value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
             spacing="compact"
             isSearchable={false}
-            isDisabled={!canFormat || isCapacity}
+            isDisabled={formatDisabled}
             menuPortalTarget={document.body}
             styles={{ menuPortal: base => ({ ...base, zIndex: 9999 }) }}
             onChange={option => {
@@ -410,7 +371,7 @@ export function SpreadsheetToolbar({
         icon={BoldIcon}
         label="Bold"
         isTooltipDisabled={false}
-        isDisabled={!canFormat || isCapacity}
+        isDisabled={formatDisabled}
         onClick={() => toggleFormatting('isBold', null, null, null)}
       />
       <IconButton
@@ -418,7 +379,7 @@ export function SpreadsheetToolbar({
         icon={ItalicsIcon}
         label="Italics"
         isTooltipDisabled={false}
-        isDisabled={!canFormat || isCapacity}
+        isDisabled={formatDisabled}
         onClick={() => toggleFormatting('isItalic', null, null, null)}
       />
       <IconButton
@@ -426,52 +387,35 @@ export function SpreadsheetToolbar({
         icon={StrikethroughIcon}
         label="Strikethrough"
         isTooltipDisabled={false}
-        isDisabled={!canFormat || isCapacity}
+        isDisabled={formatDisabled}
         onClick={() => toggleFormatting('isStrikethrough', null, null, null)}
       />
 
       {/* Text colour */}
-      <CompositionalPopup isOpen={colourOpen} role="dialog">
-        <PopupTrigger>
-          {triggerProps => (
-            <IconButton
-              {...triggerProps}
-              isSelected={colourOpen}
-              onClick={() => setColourOpen(open => !open)}
-              appearance="subtle"
-              icon={TextColourIcon}
-              label="Text Colour"
-              isTooltipDisabled={false}
-              isDisabled={!canFormat || isCapacity}
-            />
-          )}
-        </PopupTrigger>
-        {colourOpen && (
-          <PopupContent
-            onClose={() => setColourOpen(false)}
-            placement="bottom-start"
-            label="Text colour"
-          >
-            {() =>
-              <div style={{ padding: token('space.200') }}>
-                <b>Text colour</b>
-                  <div className={styles.swatchGrid} role="group" aria-label="Text colour">
-                    {textColours.map(text => (
-                      <button
-                        key={text.label}
-                        className={styles.swatch}
-                        style={{ backgroundColor: text.colour }}
-                        aria-label={text.label}
-                        aria-pressed="false"
-                        onClick={setFontColor}
-                      ></button>
-                    ))}
-                  </div>
-              </div>
-            }
-          </PopupContent>
-        )}
-      </CompositionalPopup>
+      <ToolbarPopup
+        isOpen={colourOpen}
+        onToggle={() => setColourOpen(open => !open)}
+        onClose={() => setColourOpen(false)}
+        icon={TextColourIcon}
+        label="Text Colour"
+        contentLabel="Text colour"
+        isDisabled={formatDisabled}
+      >
+        <div className={styles.popupBody}>
+          <b>Text colour</b>
+          <div className={styles.swatchGrid} role="group" aria-label="Text colour">
+            {textColours.map(text => (
+              <button
+                key={text.label}
+                className={styles.swatch}
+                style={{ backgroundColor: text.colour }}
+                aria-label={text.label}
+                onClick={setFontColor}
+              ></button>
+            ))}
+          </div>
+        </div>
+      </ToolbarPopup>
     </>
   )
 
@@ -479,98 +423,64 @@ export function SpreadsheetToolbar({
   const colourControls = (
     <>
       {/* Fill colour */}
-      <CompositionalPopup isOpen={fillOpen} role="dialog">
-        <PopupTrigger>
-          {triggerProps => (
-            <IconButton
-              {...triggerProps}
-              isSelected={fillOpen}
-              onClick={() => setFillOpen(open => !open)}
-              appearance="subtle"
-              icon={FillColourIcon}
-              label="Fill colour"
-              isTooltipDisabled={false}
-              isDisabled={!canFormat || isCapacity}
-            />
-          )}
-        </PopupTrigger>
-        {fillOpen && (
-          <PopupContent
-            onClose={() => setFillOpen(false)}
-            placement="bottom-start"
-            label="Fill colour"
-          >
-            {() =>
-              <div style={{ padding: token('space.200') }}>
-                {/* like Excel: No fill first, then the colour rows */}
-                <button type="button" className={styles.noFillRow} onClick={clearFillColor}>
-                  <span className={styles.noFillMark} aria-hidden="true" />
-                  No fill
-                </button>
-                <div className={`${styles.swatchGrid} ${styles.fillGrid}`} role="group" aria-label="Fill colour">
-                  {fillColours.map(fill => (
-                    <button
-                      key={fill.label}
-                      className={styles.swatch}
-                      style={{ backgroundColor: fill.colour }}
-                      aria-label={fill.label}
-                      onClick={setFillColor}
-                    ></button>
-                  ))}
-                </div>
-              </div>
-            }
-          </PopupContent>
-        )}
-      </CompositionalPopup>
+      <ToolbarPopup
+        isOpen={fillOpen}
+        onToggle={() => setFillOpen(open => !open)}
+        onClose={() => setFillOpen(false)}
+        icon={FillColourIcon}
+        label="Fill colour"
+        isDisabled={formatDisabled}
+      >
+        <div className={styles.popupBody}>
+          {/* like Excel: No fill first, then the colour rows */}
+          <button type="button" className={styles.noFillRow} onClick={clearFillColor}>
+            <span className={styles.noFillMark} aria-hidden="true" />
+            No fill
+          </button>
+          <div className={`${styles.swatchGrid} ${styles.fillGrid}`} role="group" aria-label="Fill colour">
+            {fillColours.map(fill => (
+              <button
+                key={fill.label}
+                className={styles.swatch}
+                style={{ backgroundColor: fill.colour }}
+                aria-label={fill.label}
+                onClick={setFillColor}
+              ></button>
+            ))}
+          </div>
+        </div>
+      </ToolbarPopup>
 
       {/* Borders: icon-only buttons, one row per group, names on hover */}
-      <CompositionalPopup isOpen={borderOpen} role="dialog">
-        <PopupTrigger>
-          {triggerProps => (
-            <IconButton
-              {...triggerProps}
-              isSelected={borderOpen}
-              onClick={() => setBorderOpen(open => !open)}
-              appearance="subtle"
-              icon={BorderIcon}
-              label="Borders"
-              isTooltipDisabled={false}
-              isDisabled={!canFormat || isCapacity}
-            />
-          )}
-        </PopupTrigger>
-        {borderOpen && (
-          <PopupContent
-            onClose={() => setBorderOpen(false)}
-            placement="bottom-start"
-            label="Borders"
-          >
-            {() =>
-              <div className={styles.borderGrid} role="group" aria-label="Borders">
-                {borderOptionGroups.map((group, groupIndex) => (
-                  <div key={groupIndex} className={styles.borderRow}>
-                    {group.map(option => (
-                      <Tooltip key={option.label} content={option.label}>
-                        {tooltipProps => (
-                          <button
-                            {...tooltipProps}
-                            className={styles.borderOption}
-                            aria-label={option.label}
-                            onClick={() => setBorder(option.lines, option.inside ?? false)}
-                          >
-                            <BorderMenuIcon lines={option.lines} />
-                          </button>
-                        )}
-                      </Tooltip>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            }
-          </PopupContent>
-        )}
-      </CompositionalPopup>
+      <ToolbarPopup
+        isOpen={borderOpen}
+        onToggle={() => setBorderOpen(open => !open)}
+        onClose={() => setBorderOpen(false)}
+        icon={BorderIcon}
+        label="Borders"
+        isDisabled={formatDisabled}
+      >
+        <div className={styles.borderGrid} role="group" aria-label="Borders">
+          {borderOptionGroups.map((group, groupIndex) => (
+            <div key={groupIndex} className={styles.borderRow}>
+              {group.map(option => (
+                <Tooltip key={option.label} content={option.label}>
+                  {tooltipProps => (
+                    <button
+                      {...tooltipProps}
+                      className={styles.borderOption}
+                      aria-label={option.label}
+                      onClick={() => setBorder(option.lines, option.inside ?? false)}
+                    >
+                      <BorderMenuIcon lines={option.lines} />
+                    </button>
+                  )}
+                </Tooltip>
+              ))}
+            </div>
+          ))}
+        </div>
+      </ToolbarPopup>
     </>
   )
 
@@ -578,7 +488,7 @@ export function SpreadsheetToolbar({
   const alignControls = (
     <>
       {/* Text align */}
-      {canFormat && !isCapacity ? <DropdownMenu<HTMLButtonElement>
+      {!formatDisabled ? <DropdownMenu<HTMLButtonElement>
         trigger={({ triggerRef, ...triggerProps }) => (
           <IconButton
             {...triggerProps}
@@ -612,7 +522,7 @@ export function SpreadsheetToolbar({
             icon={SumIcon}
             label="Sum"
             isTooltipDisabled={false}
-            isDisabled={!canFormat || isCapacity}
+            isDisabled={formatDisabled}
           />
         )}
       >
@@ -634,8 +544,14 @@ export function SpreadsheetToolbar({
     { key: 'align', content: alignControls },
     { key: 'sum', content: sumControl },
   ]
-  const shownGroups = foldingGroups.slice(0, visibleCount)
-  const foldedGroups = foldingGroups.slice(visibleCount)
+  const shownCount = visibleCount ?? foldingGroups.length
+  const shownGroups = foldingGroups.slice(0, shownCount)
+  const foldedGroups = foldingGroups.slice(shownCount)
+  const hasFoldedGroups = foldedGroups.length > 0
+
+  // close ⋮ when its button hides, so it doesn't reopen by itself later.
+  // setting state during render is React's way to adjust state when a value changes
+  if (!hasFoldedGroups && moreOpen) setMoreOpen(false)
 
   // each group carries the separator after it, so its measured width includes it
   return (
@@ -648,41 +564,25 @@ export function SpreadsheetToolbar({
       ))}
 
       {/* More tools: the groups that don't fit */}
-      {foldedGroups.length > 0 && (
+      {hasFoldedGroups && (
         <>
-          <CompositionalPopup isOpen={moreOpen} role="dialog">
-            <PopupTrigger>
-              {triggerProps => (
-                <IconButton
-                  {...triggerProps}
-                  isSelected={moreOpen}
-                  onClick={() => setMoreOpen(open => !open)}
-                  appearance="subtle"
-                  icon={MoreIcon}
-                  label="More tools"
-                  isTooltipDisabled={false}
-                />
-              )}
-            </PopupTrigger>
-            {moreOpen && (
-              <PopupContent
-                onClose={() => setMoreOpen(false)}
-                placement="bottom-end"
-                label="More tools"
-              >
-                {() =>
-                  <div className={styles.moreMenu}>
-                    {foldedGroups.map(group => (
-                      <div key={group.key} className={styles.group}>
-                        {group.content}
-                        <span className={styles.separator} aria-hidden />
-                      </div>
-                    ))}
-                  </div>
-                }
-              </PopupContent>
-            )}
-          </CompositionalPopup>
+          <ToolbarPopup
+            isOpen={moreOpen}
+            onToggle={() => setMoreOpen(open => !open)}
+            onClose={() => setMoreOpen(false)}
+            icon={MoreIcon}
+            label="More tools"
+            placement="bottom-end"
+          >
+            <div className={styles.moreMenu}>
+              {foldedGroups.map(group => (
+                <div key={group.key} className={styles.group}>
+                  {group.content}
+                  <span className={styles.separator} aria-hidden />
+                </div>
+              ))}
+            </div>
+          </ToolbarPopup>
           <span className={styles.separator} aria-hidden />
         </>
       )}
