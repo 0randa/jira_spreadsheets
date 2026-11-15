@@ -507,7 +507,7 @@ export function SpreadsheetToolbar({
                   <span className={styles.noFillMark} aria-hidden="true" />
                   No fill
                 </button>
-                <div className={styles.swatchGrid} role="group" aria-label="Fill colour">
+                <div className={`${styles.swatchGrid} ${styles.fillGrid}`} role="group" aria-label="Fill colour">
                   {fillColours.map(fill => (
                     <button
                       key={fill.label}
