@@ -11,6 +11,7 @@ import { lastUpdatedLabel } from './updateNotice'
 import type { SheetVisit } from './updateNotice'
 import styles from './WorkbookShell.module.css'
 
+/** Props for the workbook header. */
 type Props = {
   // shown beside the title, e.g. a capacity sheet's sprint
   label?: ReactNode
@@ -26,6 +27,13 @@ type Props = {
   visit?: SheetVisit | null
 }
 
+/**
+ * The download button with its CSV / PDF popup.
+ *
+ * @param onExport - called with the chosen format
+ * @param isDisabled - greys out the button
+ * @returns the export button and popup
+ */
 function ExportMenu({ onExport, isDisabled }: { onExport: (format: ExportFormat) => void; isDisabled: boolean }) {
   const [isOpen, setIsOpen] = useState(false)
   const titleId = useId()
@@ -54,6 +62,12 @@ function ExportMenu({ onExport, isDisabled }: { onExport: (format: ExportFormat)
   )
 }
 
+/**
+ * The top bar: title, label, status, refresh button and export menu.
+ *
+ * @param props - see Props
+ * @returns the header element
+ */
 export function WorkbookHeader({
   label,
   status,

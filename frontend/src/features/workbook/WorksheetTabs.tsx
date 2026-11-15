@@ -1,5 +1,5 @@
 import type { RenameFailure } from './workbookState'
-import type { Ref } from 'react'
+import type { KeyboardEvent, Ref } from 'react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import Button from '@atlaskit/button/default/button'
 import IconButton from '@atlaskit/button/icon/button'
@@ -11,8 +11,10 @@ import { WorksheetRenameConflictDialog } from './WorksheetRenameConflictDialog'
 import { AddIcon, ChevronLeftIcon, ChevronRightIcon } from './icons'
 import styles from './WorksheetTabs.module.css'
 
+/** A worksheet as the tab strip sees it. */
 type Worksheet = { id: string; name: string }
 
+/** Props for the tab strip. */
 type Props = {
   sheet: Worksheet | null
   isChoosing: boolean
@@ -26,6 +28,15 @@ type Props = {
   onDeleteSheet?: (id: string) => void
 }
 
+/**
+ * The "..." menu on a tab, with Delete and Rename.
+ *
+ * @param sheet - the worksheet the menu belongs to
+ * @param onRename - called when Rename is picked
+ * @param onDelete - called when Delete is picked
+ * @param isDisabled - greys out the menu button
+ * @returns the menu button and its popup
+ */
 function WorksheetActions({ sheet, onRename, onDelete, isDisabled }: {
   isDisabled: boolean
   sheet: Worksheet
@@ -62,6 +73,12 @@ function WorksheetActions({ sheet, onRename, onDelete, isDisabled }: {
   )
 }
 
+/**
+ * The worksheet tab strip with scroll arrows, add button and inline rename.
+ *
+ * @param props - see Props
+ * @returns the nav bar of tabs
+ */
 export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButtonRef,
   worksheets, onSelectSheet, onCommitRename, onDeleteSheet, isDisabled = false }: Props) {
   const tabs = worksheets ?? (sheet ? [sheet] : [])
@@ -95,14 +112,23 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
     }
   }, [editing?.id])
 
+  /**
+   * Closes the rename field.
+   *
+   * @param returnFocus - focus the tab again afterwards
+   */
+  const closeEditor = (returnFocus: boolean) => {
+    restoreTabFocus.current = returnFocus && editing ? { id: editing.id, nameButton: false } : null
+    setEditing(null)
+  }
+
   const finishRename = async (returnFocus = false) => {
     if (!editing || editing.error?.kind === 'conflict' || !onCommitRename || renameFinished.current) return
     // Enter and its following blur represent one submission.
     renameFinished.current = true
     const name = editing.name.trim()
     if (!name || (!editing.error && name === tabs.find(tab => tab.id === editing.id)?.name)) {
-      restoreTabFocus.current = returnFocus ? { id: editing.id, nameButton: false } : null
-      setEditing(null)
+      closeEditor(returnFocus)
       return
     }
     setRenamePending(true)
@@ -113,8 +139,7 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
         renameFinished.current = false
         return
       }
-      restoreTabFocus.current = returnFocus ? { id: editing.id, nameButton: false } : null
-      setEditing(null)
+      closeEditor(returnFocus)
     } catch {
       setEditing({ ...editing, error: { kind: 'error', message: 'Rename failed. Press Enter to retry.' } })
       renameFinished.current = false
@@ -137,8 +162,13 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
     if (!strip || !tab) return
     const viewport = strip.getBoundingClientRect()
     const bounds = tab.getBoundingClientRect()
-    const left = bounds.left < viewport.left ? bounds.left - viewport.left
-      : bounds.right > viewport.right ? Math.min(bounds.right - viewport.right, bounds.left - viewport.left) : 0
+    let left = 0
+    if (bounds.left < viewport.left) {
+      left = bounds.left - viewport.left
+    } else if (bounds.right > viewport.right) {
+      // never scroll past the tab's own left edge
+      left = Math.min(bounds.right - viewport.right, bounds.left - viewport.left)
+    }
     // Only move this strip; scrollIntoView can also move Jira's outer page.
     if (left) strip.scrollBy({ left, behavior: 'auto' })
     updateScroll()
@@ -162,6 +192,25 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
     if (!isChoosing) revealTab(activeTabRef.current)
     updateScroll()
   }, [sheet?.id, sheet?.name, tabs.length, isChoosing, revealTab, updateScroll])
+
+  /**
+   * Handles keys in the rename field: Enter saves, Escape cancels.
+   *
+   * @param event - the keydown event from the rename field
+   */
+  const handleRenameKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    event.stopPropagation()
+    if (event.nativeEvent.isComposing || renamePending || !editing) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void finishRename(true)
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      renameFinished.current = true
+      restoreTabFocus.current = { id: editing.id, nameButton: true }
+      setEditing(null)
+    }
+  }
 
   const scrollTabs = (direction: number) => {
     const strip = stripRef.current
@@ -194,19 +243,7 @@ export function WorksheetTabs({ sheet, isChoosing, onOpenSheet, onAdd, sheetButt
                     aria-describedby={editing.error ? 'worksheet-rename-error' : undefined}
                     onChange={event => setEditing({ ...editing, name: event.currentTarget.value, error: null })}
                     onBlur={() => { void finishRename() }}
-                    onKeyDown={event => {
-                      event.stopPropagation()
-                      if (event.nativeEvent.isComposing || renamePending) return
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        void finishRename(true)
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault()
-                        renameFinished.current = true
-                        restoreTabFocus.current = { id: editing.id, nameButton: true }
-                        setEditing(null)
-                      }
-                    }} />
+                    onKeyDown={handleRenameKey} />
                 </div>
               ) : <Button
                 ref={tab.id === sheet?.id ? sheetButtonRef : undefined}

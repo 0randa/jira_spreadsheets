@@ -9,7 +9,7 @@ import { defaultSprintChoice, sprintGroups } from './sprintChoices'
 import type { SprintChoice } from './sprintChoices'
 import styles from './WorksheetChooser.module.css'
 
-// Keep the copy and preview colours together for easy UI refinement.
+/** The four new-sheet cards: copy and preview colour live together here. */
 const worksheetOptions = [
   { id: 'blank', name: 'Blank Grid', description: 'Start with an empty spreadsheet.', colour: 'neutral' },
   { id: 'jira', name: 'From Jira', description: 'Create a table from work items in this project.', colour: 'blue' },
@@ -17,6 +17,7 @@ const worksheetOptions = [
   { id: 'csv', name: 'Import CSV', description: 'Start from an existing CSV file.', colour: 'green' },
 ] as const
 
+/** Look of one card button. */
 const cardStyles = xcss({
   display: 'flex',
   flexDirection: 'column',
@@ -32,6 +33,7 @@ const cardStyles = xcss({
   borderRadius: 'radius.large',
   ':active': { backgroundColor: 'elevation.surface.pressed' },
 })
+/** Props for the new-sheet chooser. A card with no handler shows the "not yet available" screen. */
 type Props = {
   onBack?: () => void
   onCreateBlank?: () => void
@@ -42,6 +44,13 @@ type Props = {
   creationBlocked?: boolean
 }
 
+/**
+ * The screen for starting a new worksheet.
+ * Shows the type cards, or the sprint picker after the sprint card.
+ *
+ * @param props - see Props
+ * @returns the chooser section
+ */
 export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCreateFromJira, onImportCsv, isPending = false, creationBlocked = false }: Props) {
   const fileRef = useRef<HTMLInputElement>(null)
   const creators: Partial<Record<string, () => void>> = { blank: onCreateBlank, jira: onCreateFromJira }
@@ -81,6 +90,44 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
   }
   const showCards = !unavailable && !pickingSprint
 
+  // pick the heading and description for the current screen
+  let heading = 'Start your spreadsheet'
+  let description = 'Pick a template, import a CSV file, or start from scratch.'
+  if (unavailable) {
+    heading = 'Not yet available'
+    description = `${unavailable} creation is not yet available. Your existing worksheet is unchanged.`
+  } else if (pickingSprint) {
+    heading = 'Choose a sprint'
+    description = 'The sprint is locked to this sheet. To plan another sprint, create another sheet.'
+  }
+
+  /**
+   * Runs the action for one card.
+   *
+   * @param option - the card that was clicked
+   */
+  const handleCardClick = (option: (typeof worksheetOptions)[number]) => {
+    // the CSV card opens the file picker; onImportCsv runs once a file is chosen
+    if (option.id === 'csv' && onImportCsv) {
+      fileRef.current?.click()
+      return
+    }
+    if (option.id === 'sprint' && onCreateSprint) {
+      // reset here, not in the loading effect, so opening the picker renders once
+      setChoice(null)
+      setSprints(null)
+      setSprintError('')
+      setPickingSprint(true)
+      return
+    }
+    const create = creators[option.id]
+    if (create) {
+      create()
+      return
+    }
+    setUnavailable(option.name)
+  }
+
   return (
     <section
       className={styles.chooser}
@@ -103,14 +150,10 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
       </div>}
       <div className={styles.content}>
         <h2 id="worksheet-chooser-heading" ref={headingRef} tabIndex={-1} className={styles.heading}>
-          {unavailable ? 'Not yet available' : pickingSprint ? 'Choose a sprint' : 'Start your spreadsheet'}
+          {heading}
         </h2>
         <p className={styles.description}>
-          {unavailable
-            ? `${unavailable} creation is not yet available. Your existing worksheet is unchanged.`
-            : pickingSprint
-              ? 'The sprint is locked to this sheet. To plan another sprint, create another sheet.'
-              : 'Pick a template, import a CSV file, or start from scratch.'}
+          {description}
         </p>
         {pickingSprint && (
           <div className={styles.sprintPicker}>
@@ -154,21 +197,7 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
                 data-card-colour={option.colour}
                 aria-label={option.name}
                 aria-describedby={`worksheet-description-${option.id}`}
-                onClick={() => {
-                  // the CSV card opens the file picker; onImportCsv runs once a file is chosen
-                  if (option.id === 'csv' && onImportCsv) { fileRef.current?.click(); return }
-                  if (option.id === 'sprint' && onCreateSprint) {
-                    // reset here, not in the loading effect, so opening the picker renders once
-                    setChoice(null)
-                    setSprints(null)
-                    setSprintError('')
-                    setPickingSprint(true)
-                  } else {
-                    const create = creators[option.id]
-                    if (create) create()
-                    else setUnavailable(option.name)
-                  }
-                }}
+                onClick={() => handleCardClick(option)}
               >
                 <span className={`${styles.preview} ${styles[option.colour]}`} aria-hidden="true">
                   {Array.from({ length: 9 }, (_, index) => <span key={index} />)}
