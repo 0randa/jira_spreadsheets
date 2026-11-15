@@ -15,6 +15,7 @@ import '@/features/grid/registerHandsontable'
 import { JIRA_COLUMNS, changesToRenames, changesToRowInputs } from './table'
 import type { TableSnapshot, TableState } from './tableState'
 
+/** What the table needs from its owner: table state, a snapshot, and the remembered cell. */
 type Props = {
   table: TableState
   snapshot: TableSnapshot
@@ -23,11 +24,40 @@ type Props = {
   onSelection: (position: CellPosition) => void
 }
 
+/** How many leading columns are read-only Jira fields. */
 const JIRA_COUNT = JIRA_COLUMNS.length
 
+/**
+ * Undoes or redoes the last user action, if there is one.
+ *
+ * @param instance the Handsontable instance, if it's mounted
+ * @param action 'undo' or 'redo'
+ */
+const runHistory = (instance: Handsontable | null | undefined, action: 'undo' | 'redo') => {
+  const plugin = instance?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
+  if (action === 'undo' ? plugin?.isUndoAvailable() : plugin?.isRedoAvailable()) plugin?.[action]()
+}
+
+/**
+ * Finds the selected columns, left to right. Jira columns come first and never move.
+ *
+ * @param instance the Handsontable instance, if it's mounted
+ * @returns the first and last selected column, or null with nothing selected
+ */
+const selectedColumnsOf = (instance: Handsontable | null | undefined) => {
+  const range = instance?.getSelectedRangeLast()
+  if (!range || range.from.col === null || range.to.col === null) return null
+  return { first: Math.min(range.from.col, range.to.col), last: Math.max(range.from.col, range.to.col) }
+}
+
+/**
+ * The From Jira table. Lettered like a normal sheet; row 1 names the columns.
+ * Jira columns are read-only, custom columns take values and formulas
+ */
 export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
   function JiraTableGrid({ table, snapshot, selectedCell, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
+    /** The mounted Handsontable instance, if any. */
     const hot = () => hotRef.current?.hotInstance
     const engine = useMemo(() => HyperFormula.buildEmpty({ licenseKey: 'internal-use-in-handsontable' }), [])
 
@@ -38,17 +68,6 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     useEffect(() => selectOnOpen(hot(), selectedCell), [])
 
-    const history = (action: 'undo' | 'redo') => {
-      const plugin = hot()?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
-      if (action === 'undo' ? plugin?.isUndoAvailable() : plugin?.isRedoAvailable()) plugin?.[action]()
-    }
-
-    // the selected columns, left to right. Jira columns come first and never move
-    const selectedColumns = () => {
-      const range = hot()?.getSelectedRangeLast()
-      if (!range || range.from.col === null || range.to.col === null) return null
-      return { first: Math.min(range.from.col, range.to.col), last: Math.max(range.from.col, range.to.col) }
-    }
     // right-click like Excel/Sheets: insert as many columns as are selected, delete every selected one
     // memoised so Handsontable doesn't rebuild its menu on every render
     const contextMenu = useMemo(() => ({
@@ -58,17 +77,17 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         separator: { name: '---------' },
         insert_left: {
           name: 'Insert column left',
-          disabled: () => (selectedColumns()?.first ?? 0) < JIRA_COUNT,
+          disabled: () => (selectedColumnsOf(hot())?.first ?? 0) < JIRA_COUNT,
           callback: () => {
-            const columns = selectedColumns()
+            const columns = selectedColumnsOf(hot())
             if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.first - JIRA_COUNT)
           },
         },
         insert_right: {
           name: 'Insert column right',
-          disabled: () => (selectedColumns()?.last ?? 0) < JIRA_COUNT - 1,
+          disabled: () => (selectedColumnsOf(hot())?.last ?? 0) < JIRA_COUNT - 1,
           callback: () => {
-            const columns = selectedColumns()
+            const columns = selectedColumnsOf(hot())
             if (columns) void table.insertColumns(columns.last - columns.first + 1, columns.last - JIRA_COUNT + 1)
           },
         },
@@ -76,11 +95,11 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         rename_column: {
           name: 'Rename column',
           disabled: () => {
-            const columns = selectedColumns()
+            const columns = selectedColumnsOf(hot())
             return !columns || columns.first !== columns.last || columns.first < JIRA_COUNT
           },
           callback: () => {
-            const columns = selectedColumns()
+            const columns = selectedColumnsOf(hot())
             if (!columns) return
             hot()?.selectCell(0, columns.first)
             hot()?.getActiveEditor()?.beginEditing()
@@ -88,9 +107,9 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         },
         delete_columns: {
           name: 'Delete column',
-          disabled: () => (selectedColumns()?.first ?? 0) < JIRA_COUNT,
+          disabled: () => (selectedColumnsOf(hot())?.first ?? 0) < JIRA_COUNT,
           callback: () => {
-            const columns = selectedColumns()
+            const columns = selectedColumnsOf(hot())
             if (!columns) return
             const ids = snapshot.customColumns.slice(columns.first - JIRA_COUNT, columns.last - JIRA_COUNT + 1).map(column => column.id)
             void table.deleteColumns(ids)
@@ -103,8 +122,8 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
       isReady: () => Boolean(hot()),
       commitEdit: () => hot()?.getActiveEditor()?.finishEditing(),
       getData: () => hot()?.getData() ?? [],
-      undo: () => history('undo'),
-      redo: () => history('redo'),
+      undo: () => runHistory(hot(), 'undo'),
+      redo: () => runHistory(hot(), 'redo'),
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const instance = hot()
         if (!instance) throw new Error('Table is not ready.')

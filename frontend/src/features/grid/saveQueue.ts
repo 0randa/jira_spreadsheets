@@ -3,6 +3,7 @@ import { positionToReference } from './grid'
 import { cellKey } from './types'
 import type { CellInput, SaveCellsResponse } from './types'
 
+/** What the save indicator needs to know about the queue right now. */
 export type SaveStatus = {
   pending: boolean
   saving: boolean
@@ -10,9 +11,12 @@ export type SaveStatus = {
   retryable: boolean
   error: string | null
 }
+/** The parts of the queue other code may use: wait, retry and listen. */
 export type SaveHandle = Pick<SaveQueue, 'whenSaved' | 'retry' | 'onChange'>
+/** The status when nothing is waiting and nothing has failed. */
 export const SAVED_STATUS: SaveStatus = { pending: false, saving: false, unsaved: false, retryable: false, error: null }
 
+/** Queues cell edits and saves them in order. */
 export type SaveQueue = {
   enqueue: (inputs: CellInput[]) => void
   whenSaved: () => Promise<void>
@@ -20,6 +24,7 @@ export type SaveQueue = {
   onChange: (listener: (status: SaveStatus) => void) => () => void
 }
 
+/** Turns whatever was thrown into text for the user. */
 const toMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err)
 
@@ -38,6 +43,7 @@ export const createSaveQueue = (
   const listeners = new Set<(status: SaveStatus) => void>()
   let inFlight = false
 
+  /** Tells every listener the queue's current status. */
   const notify = () => {
     const error = [...failed.values()].at(-1) ?? null
     const status: SaveStatus = {
@@ -50,7 +56,35 @@ export const createSaveQueue = (
     for (const listener of listeners) listener(status)
   }
 
-  const flush = () => {
+  /**
+   * Notes which cells of a finished batch saved, and which didn't.
+   *
+   * @param batch the cells that were sent
+   * @param results what the backend said about each cell
+   * @returns whether every sent cell got an answer, so the next batch can go
+   */
+  const recordResults = (batch: CellInput[], results: SaveCellsResponse['results']) => {
+    let allAcknowledged = true
+    for (const input of batch) {
+      const key = cellKey(input.rowIdx, input.colIdx)
+      const result = results.find(item => item.rowIdx === input.rowIdx && item.colIdx === input.colIdx)
+      if (!result) {
+        allAcknowledged = false
+        if (!pending.has(key)) pending.set(key, input)
+        failed.set(key, `No save acknowledgement for ${positionToReference(input)}.`)
+      } else if (result.ok) {
+        failed.delete(key)
+      } else {
+        // the backend said no to this value, resending won't help
+        const name = positionToReference(result)
+        failed.set(key, `${name}: ${result.error}`)
+      }
+    }
+    return allAcknowledged
+  }
+
+  /** Sends the pending cells as one save, then sends the next batch if this one went through. */
+  const flush = async () => {
     if (inFlight || pending.size === 0) return
 
     const batch = [...pending.values()]
@@ -58,44 +92,24 @@ export const createSaveQueue = (
     inFlight = true
     notify()
 
-    save(batch)
-      .then(
-        ({ results }) => {
-          for (const input of batch) {
-            const key = cellKey(input.rowIdx, input.colIdx)
-            const result = results.find(item => item.rowIdx === input.rowIdx && item.colIdx === input.colIdx)
-            if (!result) {
-              if (!pending.has(key)) pending.set(key, input)
-              failed.set(key, `No save acknowledgement for ${positionToReference(input)}.`)
-              continue
-            }
-            if (result.ok) {
-              failed.delete(key)
-            } else {
-              // the backend said no to this value, resending won't help
-              const name = positionToReference(result)
-              failed.set(key, `${name}: ${result.error}`)
-            }
-          }
-          return batch.every(input => results.some(result => result.rowIdx === input.rowIdx && result.colIdx === input.colIdx))
-        },
-        (err: unknown) => {
-          // put the batch back, unless the cell was edited again meanwhile
-          const message = toMessage(err)
-          for (const input of batch) {
-            const key = cellKey(input.rowIdx, input.colIdx)
-            if (!pending.has(key)) pending.set(key, input)
-            failed.set(key, message)
-          }
-          return false
-        },
-      )
-      .then((ok) => {
-        inFlight = false
-        notify()
-        // after a failure wait for the next edit or retry, don't hammer it
-        if (ok) flush()
-      })
+    let ok = false
+    try {
+      const { results } = await save(batch)
+      ok = recordResults(batch, results)
+    } catch (err) {
+      // put the batch back, unless the cell was edited again meanwhile
+      const message = toMessage(err)
+      for (const input of batch) {
+        const key = cellKey(input.rowIdx, input.colIdx)
+        if (!pending.has(key)) pending.set(key, input)
+        failed.set(key, message)
+      }
+    } finally {
+      inFlight = false
+      notify()
+    }
+    // after a failure wait for the next edit or retry, don't hammer it
+    if (ok) void flush()
   }
 
   return {
@@ -103,7 +117,7 @@ export const createSaveQueue = (
       for (const input of inputs) {
         pending.set(cellKey(input.rowIdx, input.colIdx), input)
       }
-      if (inputs.length > 0) flush()
+      if (inputs.length > 0) void flush()
     },
     whenSaved: () => new Promise<void>((resolve, reject) => {
       const check = () => {
@@ -114,7 +128,7 @@ export const createSaveQueue = (
       listeners.add(check)
       check()
     }),
-    retry: flush,
+    retry: () => void flush(),
     onChange: (listener) => {
       listeners.add(listener)
       return () => {

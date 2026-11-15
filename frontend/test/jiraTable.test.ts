@@ -94,3 +94,17 @@ test('the formula bar shows a custom cell\'s formula and can\'t edit Jira column
   // a remembered cell below the last issue shows nothing
   expect(formulaBarCell(data, { rowIdx: 9, colIdx: 6 }).text).toBe('')
 })
+
+test('an edit that clears a custom cell saves null, and an unchanged edit saves nothing', () => {
+  const rows = [issue('7')]
+  expect(changesToRowInputs([[1, 6, 'old', '']], 'edit', rows, [notes])).toEqual([
+    { rowKey: 'issue:7', columnKey: 'custom:n', value: null },
+  ])
+  expect(changesToRowInputs([[1, 6, 'same', 'same']], 'edit', rows, [notes])).toEqual([])
+  expect(changesToRowInputs(null, 'edit', rows, [notes])).toEqual([])
+})
+
+test('a rename needs the name row: an edit to an issue row never renames', () => {
+  expect(changesToRenames([[1, 6, 'Notes', 'Comments']], 'edit', [notes])).toEqual([])
+  expect(changesToRenames(null, 'edit', [notes])).toEqual([])
+})

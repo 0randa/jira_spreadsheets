@@ -181,3 +181,19 @@ test('a cell the backend rejects keeps its error until it is fixed', async () =>
   await settle()
   expect(statuses.at(-1)).toEqual({ pending: false, saving: false, unsaved: false, retryable: false, error: null })
 })
+
+test('a response with no results list counts as a failed save, not a stuck one', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+  const statuses: SaveStatus[] = []
+  queue.onChange(status => statuses.push(status))
+
+  queue.enqueue([manual(0, 0, 'a')])
+  calls[0].resolve({} as SaveCellsResponse)
+  await settle()
+
+  const last = statuses.at(-1)
+  expect(last?.saving).toBe(false)
+  expect(last?.retryable).toBe(true)
+  expect(last?.error).not.toBeNull()
+})

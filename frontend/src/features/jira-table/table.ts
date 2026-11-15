@@ -5,9 +5,10 @@ import type { CustomColumn, FromJiraRow, RowInput } from '../../../../shared/api
 import { USER_SOURCES, cellReferenceToPosition, columnLabel } from '@/features/grid/grid'
 import type { CellPosition } from '@/features/grid/types'
 
+/** The read-only Jira values on one row. */
 type JiraValues = FromJiraRow['jiraValues']
 
-// the read-only Jira fields, in the order they show
+/** The read-only Jira fields, in the order they show. */
 export const JIRA_COLUMNS: { field: keyof JiraValues; title: string }[] = [
   { field: 'key', title: 'Key' },
   { field: 'summary', title: 'Summary' },
@@ -17,21 +18,34 @@ export const JIRA_COLUMNS: { field: keyof JiraValues; title: string }[] = [
   { field: 'priority', title: 'Priority' },
 ]
 
-// row 0 shows the column names; issues start on row 1 (A2 in a formula)
+/** Row 0 shows the column names; issues start on row 1 (A2 in a formula). */
 const NAME_ROW_KEY = 'header'
 
-// same A1 pattern as src/services/formulaRefs.ts: a "quoted string", or a ref with an optional :B2 end
+/** Same A1 pattern as src/services/formulaRefs.ts: a "quoted string", or a ref with an optional :B2 end. */
 const REFERENCE =
   /"(?:[^"]|"")*"|(?<![A-Za-z0-9_.!$])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?(?![A-Za-z0-9_(])/g
-// a saved ref, {{column key@row key}}, with an optional :{{…}} end
+/** A saved ref, {{column key@row key}}, with an optional :{{…}} end. */
 const SAVED_REF =
   /"(?:[^"]|"")*"|\{\{(\$?)([^@}]+)@(\$?)([^}]+)\}\}(?::\{\{(\$?)([^@}]+)@(\$?)([^}]+)\}\})?/g
 
+/**
+ * The names row: the Jira column titles, then each custom column's name.
+ *
+ * @param customColumns the table's custom columns, left to right
+ * @returns the column names
+ */
 export const columnHeaders = (customColumns: CustomColumn[]) =>
   [...JIRA_COLUMNS.map(column => column.title), ...customColumns.map(column => column.name)]
 
 /** Where each column and row sits right now, by its stable key. */
 type Layout = { columnKeys: string[]; rowKeys: string[]; columnAt: Map<string, number>; rowAt: Map<string, number> }
+/**
+ * Works out where every column and row sits right now.
+ *
+ * @param rows the issue rows, in display order
+ * @param customColumns the table's custom columns, left to right
+ * @returns the keys in order, plus a key to index lookup for each axis
+ */
 const layoutOf = (rows: FromJiraRow[], customColumns: CustomColumn[]): Layout => {
   const columnKeys = [...JIRA_COLUMNS.map(({ field }) => `jira:${field}`), ...customColumns.map(column => column.id)]
   const rowKeys = [NAME_ROW_KEY, ...rows.map(row => row.rowKey)]
@@ -75,6 +89,7 @@ const toShownFormula = (saved: string, layout: Layout) => {
   })
 }
 
+/** Whether a saved or typed value is a formula. */
 const isFormula = (value: unknown): value is string => typeof value === 'string' && value.startsWith('=')
 
 /** Row 0 names the columns; then one row per issue: the Jira fields, then each custom value. */
@@ -118,11 +133,15 @@ export const changesToRenames = (
   customColumns: CustomColumn[],
 ) => {
   if (!changes || !USER_SOURCES.has(source)) return []
-  return changes.flatMap(([rowIdx, prop, oldValue, newValue]) => {
-    const column = rowIdx === 0 && typeof prop === 'number' ? customColumnAt(customColumns, prop) : null
-    return column && String(oldValue ?? '') !== String(newValue ?? '')
-      ? [{ columnKey: column.id, name: String(newValue ?? '') }] : []
-  })
+  const renames: { columnKey: string; name: string }[] = []
+  for (const [rowIdx, prop, oldValue, newValue] of changes) {
+    // only edits to the name row can rename a column
+    if (rowIdx !== 0 || typeof prop !== 'number') continue
+    const column = customColumnAt(customColumns, prop)
+    if (!column || String(oldValue ?? '') === String(newValue ?? '')) continue
+    renames.push({ columnKey: column.id, name: String(newValue ?? '') })
+  }
+  return renames
 }
 
 /** The custom column a display column holds, or null for a Jira column. */
@@ -147,8 +166,13 @@ export const changesToRowInputs = (
     const column = typeof prop === 'number' ? customColumnAt(customColumns, prop) : null
     if (!row || !column || String(oldValue ?? '') === String(newValue ?? '')) continue
     const text = String(newValue ?? '')
-    inputs.push({ rowKey: row.rowKey, columnKey: column.id,
-      value: text === '' ? null : isFormula(text) ? toSavedFormula(text, layout) : text })
+    let value: string | null = text
+    if (text === '') {
+      value = null
+    } else if (isFormula(text)) {
+      value = toSavedFormula(text, layout)
+    }
+    inputs.push({ rowKey: row.rowKey, columnKey: column.id, value })
   }
   return inputs
 }

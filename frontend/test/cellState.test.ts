@@ -179,3 +179,31 @@ test('cells loaded with a saved result keep it in their input', () => {
   const state = createCellState([['53']], new Map([['0:0', query]]), queue, new Map([['0:0', 53]]))
   expect(state.snapshot(position)?.input).toEqual({ ...position, kind: 'jql', value: query, result: 53 })
 })
+
+test('prepareRefresh and refresh skip a Jira cell that is being typed in or has a query running', async () => {
+  const queue = createSaveQueue(async inputs => ok(inputs))
+  const jqlCells = new Map([['0:0', query], ['0:1', query], ['0:2', query]])
+  const state = createCellState([['1', '2', '3']], jqlCells, queue)
+  let editing: { rowIdx: number; colIdx: number } | null = { rowIdx: 0, colIdx: 0 }
+  const write = vi.fn()
+  state.attach({ write, record: vi.fn(), isEditing: p => p.rowIdx === editing?.rowIdx && p.colIdx === editing?.colIdx })
+  state.beginQuery({ rowIdx: 0, colIdx: 1 })
+
+  const tickets = await state.prepareRefresh()
+  expect([...tickets.keys()]).toEqual(['0:2'])
+
+  state.refresh({ rowIdx: 0, colIdx: 0, revision: 0 }, '9', 9)
+  state.refresh({ rowIdx: 0, colIdx: 1, revision: 1 }, '9', 9)
+  expect(write).not.toHaveBeenCalled()
+
+  // once the typing stops, the same cell refreshes again
+  editing = null
+  state.refresh({ rowIdx: 0, colIdx: 0, revision: 0 }, '9', 9)
+  expect(state.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('9')
+})
+
+test('prepareRefresh gives no tickets once cell state is disposed', async () => {
+  const { state } = setup()
+  state.dispose()
+  expect((await state.prepareRefresh()).size).toBe(0)
+})

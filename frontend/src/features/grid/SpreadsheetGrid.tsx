@@ -26,9 +26,9 @@ import './registerHandsontable'
 import Handsontable from 'handsontable'
 
 // Hyperformula:
-import { HyperFormula } from 'hyperformula';
-// import 'handsontable/dist/handsontable.full.min.css';
+import { HyperFormula } from 'hyperformula'
 
+/** A copied or cut range, as Handsontable reports it. */
 type CopyRange = { startRow: number; startCol: number; endRow: number; endCol: number }
 
 // Real cell state for the last copy/cut, so JQL cells survive a paste.
@@ -36,13 +36,27 @@ type CopyRange = { startRow: number; startCol: number; endRow: number; endCol: n
 // so this also lets you paste across worksheets.
 let internalClip: { values: string[][]; cells: CellSnapshot[][] } | null = null
 
+/** Whether two grids of values are the same, cell for cell. */
 const sameValues = (a: unknown[][], b: unknown[][]) => JSON.stringify(a) === JSON.stringify(b)
 
+/**
+ * Finds the top-left corner of some ranges.
+ *
+ * @param ranges the copied or cut ranges, in any drag direction
+ * @returns the smallest row and column across them
+ */
 const topLeft = (ranges: CopyRange[]) => ({
   row: Math.min(...ranges.map(r => Math.min(r.startRow, r.endRow))),
   col: Math.min(...ranges.map(r => Math.min(r.startCol, r.endCol))),
 })
 
+/**
+ * Copies a cell snapshot to a new position.
+ *
+ * @param snapshot the cell to copy
+ * @param position where the copy goes
+ * @returns the copy, with its own query object if it's a Jira cell
+ */
 const moveTo = ({ input, display }: CellSnapshot, { rowIdx, colIdx }: CellPosition): CellSnapshot => ({
   input: (input.kind === 'jql'
     ? { ...input, rowIdx, colIdx, value: { ...input.value } }
@@ -50,8 +64,7 @@ const moveTo = ({ input, display }: CellSnapshot, { rowIdx, colIdx }: CellPositi
   display,
 })
 
-
-// one inset shadow along a cell side, `width` pixels in from the edge
+/** One inset shadow along a cell side, `width` pixels in from the edge. */
 const insetLine = (side: keyof CellBorders, width: number, colour: string) => {
   if (side === 'top') return `inset 0 ${width}px 0 ${colour}`
   if (side === 'bottom') return `inset 0 -${width}px 0 ${colour}`
@@ -59,9 +72,11 @@ const insetLine = (side: keyof CellBorders, width: number, colour: string) => {
   return `inset -${width}px 0 0 ${colour}`
 }
 
-// The shadows that draw one border side.
-// earlier shadows paint over later ones, so a double line is
-// a line at 1px, a gap in the cell's background at 2px, and a line at 3px
+/**
+ * The shadows that draw one border side.
+ * earlier shadows paint over later ones, so a double line is
+ * a line at 1px, a gap in the cell's background at 2px, and a line at 3px
+ */
 const sideShadows = (side: keyof CellBorders, line: BorderSide, gapColour: string) => {
   if (line.style === 'double') {
     return [
@@ -76,7 +91,67 @@ const sideShadows = (side: keyof CellBorders, line: BorderSide, gapColour: strin
   return [insetLine(side, 1, line.color)]
 }
 
+/**
+ * Styles a cell's td from its formatting. Borders are drawn as inset shadows:
+ * a real CSS border would make the cell a pixel bigger and push it out of
+ * line with the row and column headers.
+ *
+ * @param td the cell element Handsontable is rendering
+ * @param formatting the cell's formatting, if it has any
+ */
+const applyStyle = (td: HTMLTableCellElement, formatting: CellFormatting | undefined) => {
+  td.style.fontWeight = formatting?.isBold ? 'bold' : ''
+  td.style.fontStyle = formatting?.isItalic ? 'italic' : ''
+  td.style.textDecoration = formatting?.isStrikethrough ? 'line-through' : ''
+  td.style.fontFamily = formatting?.fontFamily ?? ''
+  td.style.fontSize = formatting?.fontSize ? `${formatting.fontSize}px` : ''
+  td.style.color = formatting?.fontColor ?? ''
+  td.style.backgroundColor = formatting?.fillColor ?? ''
+  td.style.textAlign = formatting?.hAlign ?? ''
 
+  const borders = formatting?.borders
+  // the gap in a double line should look like the cell behind it
+  const gapColour = formatting?.fillColor ?? 'var(--ds-surface, #FFFFFF)'
+  const shadows: string[] = []
+  if (borders?.top) shadows.push(...sideShadows('top', borders.top, gapColour))
+  if (borders?.right) shadows.push(...sideShadows('right', borders.right, gapColour))
+  if (borders?.bottom) shadows.push(...sideShadows('bottom', borders.bottom, gapColour))
+  if (borders?.left) shadows.push(...sideShadows('left', borders.left, gapColour))
+  td.style.boxShadow = shadows.join(', ')
+}
+
+/**
+ * Pastes the last in-app copy at a cell, keeping Jira cells as Jira cells.
+ * cells past the edge of the grid are dropped
+ *
+ * @param hot the Handsontable instance, if it's mounted
+ * @param cells the sheet's cell state, if there is one
+ * @param row the paste's first row
+ * @param col the paste's first column
+ * @returns whether anything was pasted (false with no grid or nothing copied)
+ */
+const pasteInternal = (hot: HotInstance | null | undefined, cells: CellState | null | undefined, row: number, col: number) => {
+  if (!cells || !hot || !internalClip) return false
+  const next: CellSnapshot[] = []
+  let lastRow = row
+  let lastCol = col
+  for (let i = 0; i < internalClip.cells.length; i++) {
+    const line = internalClip.cells[i]
+    for (let j = 0; j < line.length; j++) {
+      const rowIdx = row + i
+      const colIdx = col + j
+      if (rowIdx >= ROW_COUNT || colIdx >= COL_COUNT) continue
+      lastRow = Math.max(lastRow, rowIdx)
+      lastCol = Math.max(lastCol, colIdx)
+      next.push(moveTo(line[j], { rowIdx, colIdx }))
+    }
+  }
+  cells.apply(next)
+  hot.selectCell(row, col, lastRow, lastCol)
+  return true
+}
+
+/** What the grid needs from its owner: cell state, formatting, and callbacks. */
 type Props = {
   cells?: CellState | null
   cellFormatting: ReadonlyMap<string, CellFormatting>
@@ -152,13 +227,17 @@ const buildFormulaEngine = () => {
   return engine
 }
 
+/**
+ * The Blank Grid and Import CSV grid.
+ * shows cell state's text, and sends edits, selections and menu actions to its owner
+ */
 export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange, onChangeLines, isLocked = false }, ref) {
     const hotRef = useRef<HotTableRef>(null)
 
     const hyperformulaInstance = useMemo(buildFormulaEngine, [])
 
-    // undo functionality
+    /** Undoes the last user action, if there is one. */
     const undo = () => {
       const hot = hotRef.current?.hotInstance
       if (!hot) return
@@ -166,7 +245,7 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       if (plugin.isUndoAvailable()) plugin.undo()
     }
 
-    // redo functionality
+    /** Redoes the last undone action, if there is one. */
     const redo = () => {
       const hot = hotRef.current?.hotInstance
       if (!hot) return
@@ -192,29 +271,6 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         record: action => recordCellAction(hot, cells, action),
       })
     }, [cells])
-
-    const applyStyle = (td: HTMLTableCellElement, formatting: CellFormatting | undefined) => {
-      td.style.fontWeight = formatting?.isBold ? 'bold' : ''
-      td.style.fontStyle = formatting?.isItalic ? 'italic' : ''
-      td.style.textDecoration = formatting?.isStrikethrough ? 'line-through' : ''
-      td.style.fontFamily = formatting?.fontFamily ?? ''
-      td.style.fontSize = formatting?.fontSize ? `${formatting.fontSize}px` : ''
-      td.style.color = formatting?.fontColor ?? ''
-      td.style.backgroundColor = formatting?.fillColor ?? ''
-      td.style.textAlign = formatting?.hAlign ?? ''
-
-      // borders are drawn as inset shadows: a real CSS border would make the
-      // cell a pixel bigger and push it out of line with the row and column headers
-      const borders = formatting?.borders
-      // the gap in a double line should look like the cell behind it
-      const gapColour = formatting?.fillColor ?? 'var(--ds-surface, #FFFFFF)'
-      const shadows: string[] = []
-      if (borders?.top) shadows.push(...sideShadows('top', borders.top, gapColour))
-      if (borders?.right) shadows.push(...sideShadows('right', borders.right, gapColour))
-      if (borders?.bottom) shadows.push(...sideShadows('bottom', borders.bottom, gapColour))
-      if (borders?.left) shadows.push(...sideShadows('left', borders.left, gapColour))
-      td.style.boxShadow = shadows.join(', ')
-    }
 
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hotRef.current?.hotInstance),
@@ -242,7 +298,7 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         }
         const start = hot.getSelectedRangeLast()?.getTopStartCorner()
         if (start?.row != null && start?.col != null) {
-          pasteInternal(start.row, start.col)
+          pasteInternal(hot, cells, start.row, start.col)
         }
       },
       getSelectedRanges: () => {
@@ -262,25 +318,6 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       },
       // paste falls back to pasteInternal, which reads cells, so rebuild when cells changes
     }), [cells])
-
-    const pasteInternal = (row: number, col: number) => {
-      const hot = hotRef.current?.hotInstance
-      if (!cells || !hot || !internalClip) return false
-      const next: CellSnapshot[] = []
-      let lastRow = row
-      let lastCol = col
-      internalClip.cells.forEach((line, i) => line.forEach((snap, j) => {
-        const rowIdx = row + i
-        const colIdx = col + j
-        if (rowIdx >= ROW_COUNT || colIdx >= COL_COUNT) return
-        lastRow = Math.max(lastRow, rowIdx)
-        lastCol = Math.max(lastCol, colIdx)
-        next.push(moveTo(snap, { rowIdx, colIdx }))
-      }))
-      cells.apply(next)
-      hot.selectCell(row, col, lastRow, lastCol)
-      return true
-    }
 
     useEffect(() => {
       hotRef.current?.hotInstance?.render()
@@ -426,6 +463,12 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onChangeLines, isLocked])
 
+    /**
+     * Keeps the real cells of a copy or cut, so Jira cells survive a paste.
+     *
+     * @param values the copied text
+     * @param ranges the copied ranges
+     */
     const remember = (values: unknown[][], ranges: CopyRange[]) => {
       if (!cells || !ranges.length) { internalClip = null; return }
       const { row, col } = topLeft(ranges)
@@ -452,16 +495,6 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         height="100%"
         colWidths="120px"
         licenseKey="non-commercial-and-evaluation"
-        // cells={() => {
-        //   return {
-        //     renderer: (instance: HotInstance, td: HTMLTableCellElement, row: number, col: number, prop: string | number, value: unknown, cellProperties: CellProperties) => {
-        //       Handsontable.renderers.TextRenderer(
-        //         instance, td, row, col, prop, value, cellProperties,
-        //       )
-        //       applyStyle(td)
-        //     }
-        //   }
-        // }}
         cells={(row, col) => {
           const formatting = cellFormatting.get(cellKey(row, col))
           const className = [
@@ -471,9 +504,9 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
 
           return {
             className,
-            renderer: (instance: HotInstance, td: HTMLTableCellElement, row: number, col: number, prop: string | number, value: unknown, cellProperties: CellProperties) => {
+            renderer: (instance: HotInstance, td: HTMLTableCellElement, cellRow: number, cellCol: number, prop: string | number, value: unknown, cellProperties: CellProperties) => {
               Handsontable.renderers.TextRenderer(
-                instance, td, row, col, prop, value, cellProperties,
+                instance, td, cellRow, cellCol, prop, value, cellProperties,
               )
               applyStyle(td, formatting)
             },
@@ -494,9 +527,9 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         beforePaste={(pasted, ranges) => {
           if (!internalClip || !ranges.length || !sameValues(internalClip.values, pasted)) return
           const { row, col } = topLeft(ranges)
-          if (pasteInternal(row, col)) return false
+          if (pasteInternal(hotRef.current?.hotInstance, cells, row, col)) return false
         }}
-        formulas={{engine: hyperformulaInstance}}
+        formulas={{ engine: hyperformulaInstance }}
         readOnly={isLocked}
         contextMenu={contextMenu}
       />

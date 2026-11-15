@@ -3,9 +3,13 @@ import { cellKey } from './types'
 import type { Cell, CellInput, CellPosition, JqlValue } from './types'
 import type { SaveQueue } from './saveQueue'
 
+/** One cell's saved input plus the text the grid shows for it. */
 export type CellSnapshot = { input: CellInput; display: string }
+/** One undoable user action: the cells before and after it. */
 export type CellAction = { before: CellSnapshot[]; after: CellSnapshot[] }
+/** A cell's revision when a query or refresh started, so late results can be dropped. */
 export type CellTicket = CellPosition & { revision: number }
+/** What the mounted grid gives cell state, so cell state never touches Handsontable. */
 type GridAdapter = {
   write: (cells: CellSnapshot[], source: 'cell-state' | 'refresh') => void
   record: (action: CellAction) => void
@@ -13,14 +17,28 @@ type GridAdapter = {
   isEditing?: (position: CellPosition) => boolean
 }
 
-// result is left out, never null, when there is no saved answer yet
-const toSnapshot = (rowIdx: number, colIdx: number, display: string, query?: JqlValue, result?: number): CellSnapshot => ({
-  display,
-  input: query
-    ? { rowIdx, colIdx, kind: 'jql', value: { ...query }, ...(result === undefined ? {} : { result }) }
-    : display ? { rowIdx, colIdx, kind: 'manual', value: display }
-      : { rowIdx, colIdx, kind: 'empty', value: null },
-})
+/**
+ * Builds a cell's snapshot from what we know about it.
+ * result is left out, never null, when there is no saved answer yet
+ *
+ * @param rowIdx the cell's row, 0-based
+ * @param colIdx the cell's column, 0-based
+ * @param display the text the grid shows
+ * @param query the cell's JQL, if it's a Jira cell
+ * @param result the saved count for that JQL, if there is one
+ * @returns the snapshot: jql if there's a query, else manual if there's text, else empty
+ */
+const toSnapshot = (rowIdx: number, colIdx: number, display: string, query?: JqlValue, result?: number): CellSnapshot => {
+  if (query) {
+    const input: CellInput = { rowIdx, colIdx, kind: 'jql', value: { ...query } }
+    if (result !== undefined) input.result = result
+    return { display, input }
+  }
+  if (display) {
+    return { display, input: { rowIdx, colIdx, kind: 'manual', value: display } }
+  }
+  return { display, input: { rowIdx, colIdx, kind: 'empty', value: null } }
+}
 
 /** Every grid cell as the server has it now. JQL cells show their saved result. */
 export const cellsToSnapshots = (saved: Cell[]): CellSnapshot[] => {
@@ -31,10 +49,19 @@ export const cellsToSnapshots = (saved: Cell[]): CellSnapshot[] => {
   }))
 }
 
+/** Whether two snapshots hold the same text and the same input. */
 const sameCell = (a: CellSnapshot, b: CellSnapshot) =>
   a.display === b.display && JSON.stringify(a.input) === JSON.stringify(b.input)
 
-/** One owner for semantic cell values. Handsontable's array is only the display. */
+/**
+ * One owner for semantic cell values. Handsontable's array is only the display.
+ *
+ * @param data the grid's text, row by row
+ * @param jql each Jira cell's query, by cell key
+ * @param queue where changed cells get saved
+ * @param results each Jira cell's saved count, by cell key
+ * @returns the cell state: edits, query tickets, refreshes and remote updates
+ */
 export function createCellState(data: string[][], jql: Map<string, JqlValue>, queue: SaveQueue, results = new Map<string, number>()) {
   const cells = new Map<string, CellSnapshot>()
   const revisions = new Map<string, number>()
@@ -48,18 +75,29 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       cells.set(key, toSnapshot(rowIdx, colIdx, data[rowIdx][colIdx], jql.get(key), results.get(key)))
     }
   }
+  /** The map key for a cell position. */
   const keyOf = (position: CellPosition) => cellKey(position.rowIdx, position.colIdx)
+  /** Whether a query is running on the cell or the user is typing in it. */
+  const isBusy = (position: CellPosition) =>
+    queries.has(keyOf(position)) || Boolean(adapter?.isEditing?.(position))
+  /** Whether a ticket is still the latest for its cell (and cell state is alive). */
   const current = (ticket: CellTicket) => alive && (revisions.get(keyOf(ticket)) ?? 0) === ticket.revision
+  /** Bumps the cell's revision so older tickets stop counting, and drops its running query. */
   const invalidate = (position: CellPosition) => {
     const key = keyOf(position)
     revisions.set(key, (revisions.get(key) ?? 0) + 1)
     queries.delete(key)
   }
+  /** The cell's current snapshot, or undefined outside the grid. */
   const snapshot = (position: CellPosition) => cells.get(keyOf(position))
+  /** Shows cells in the grid, or straight in the data array when no grid is mounted. */
   const write = (next: CellSnapshot[], source: 'cell-state' | 'refresh') => {
     if (adapter) adapter.write(next, source)
-    else for (const { input, display } of next) data[input.rowIdx][input.colIdx] = display
+    else {
+      for (const { input, display } of next) data[input.rowIdx][input.colIdx] = display
+    }
   }
+  /** Saves a user-level change: updates state, shows it, records undo and queues the save. Throws if a cell is outside the worksheet. */
   const apply = (next: CellSnapshot[], record = true) => {
     if (!alive || suspended || !next.length) return
     const before = next.map(({ input }) => snapshot(input)).filter((cell): cell is CellSnapshot => Boolean(cell))
@@ -96,8 +134,9 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
     async prepareRefresh() {
       await queue.whenSaved()
       const tickets = new Map<string, CellTicket>()
-      if (alive) for (const [key, { input }] of cells) {
-        if (input.kind === 'jql' && !queries.has(key) && !adapter?.isEditing?.(input)) {
+      if (!alive) return tickets
+      for (const [key, { input }] of cells) {
+        if (input.kind === 'jql' && !isBusy(input)) {
           tickets.set(key, { rowIdx: input.rowIdx, colIdx: input.colIdx, revision: revisions.get(key) ?? 0 })
         }
       }
@@ -106,7 +145,7 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
     /** Shows a refreshed answer. A count also becomes the saved result a later paste or undo re-saves. */
     refresh(ticket: CellTicket, display: string, count: number | null = null) {
       const previous = snapshot(ticket)
-      if (!current(ticket) || previous?.input.kind !== 'jql' || queries.has(keyOf(ticket)) || adapter?.isEditing?.(ticket)) return
+      if (!current(ticket) || previous?.input.kind !== 'jql' || isBusy(ticket)) return
       invalidate(ticket)
       const input = count === null ? previous.input : { ...previous.input, result: count }
       const next = { input, display }
@@ -124,8 +163,8 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       const changed = next.filter(cell => {
         const key = keyOf(cell.input)
         const previous = cells.get(key)
-        return previous && (revisions.get(key) ?? 0) === (seen.get(key) ?? 0) && !queries.has(key) &&
-          !adapter?.isEditing?.(cell.input) && !sameCell(previous, cell)
+        return previous && (revisions.get(key) ?? 0) === (seen.get(key) ?? 0) && !isBusy(cell.input) &&
+          !sameCell(previous, cell)
       })
       for (const cell of changed) {
         invalidate(cell.input)
@@ -137,4 +176,5 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
   }
 }
 
+/** The cell state object that createCellState returns. */
 export type CellState = ReturnType<typeof createCellState>

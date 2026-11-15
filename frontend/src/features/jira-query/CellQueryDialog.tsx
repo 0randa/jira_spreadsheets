@@ -16,10 +16,11 @@ import { JqlError } from './JqlError'
 // Local styles: filter trigger, popup, and footer
 import styles from './QueryBuilder.module.css'
 
-import FilterButton from '@atlaskit/button/filter-button';
+import FilterButton from '@atlaskit/button/filter-button'
 import Tooltip from '@atlaskit/tooltip'
 import { AddIcon, FilterIconExp } from '../workbook/icons'
 
+/** The filter and JQL state the dialog shows, and what it calls on Insert. */
 type Props = FilterProps & RunJqlProps & {
   jql: string
   onJqlChange: (jql: string) => void
@@ -30,6 +31,10 @@ type Props = FilterProps & RunJqlProps & {
   showMetric?: boolean
 }
 
+/**
+ * The Filter / Insert Metric button and its popup, with Basic and JQL tabs.
+ * Insert runs the active tab's query and shows any error inside the popup
+ */
 export const CellQueryDialog = ({
   value,
   onChange,
@@ -53,11 +58,13 @@ export const CellQueryDialog = ({
   const popupRef = useRef<HTMLDivElement>(null)
   const [panelLeft, setPanelLeft] = useState(0)
   const dialogId = useId()
+  /** Closes the popup and puts focus back on the button. */
   const close = () => {
     setIsOpen(false)
     setTriedSave(false)
     triggerRef.current?.focus({ preventScroll: true })
   }
+  /** Runs the active tab's query. A Basic or JQL failure shows under its tab. */
   const save = async () => {
     if (showMetric && !value.metric) { setTriedSave(true); return }
     if (tab === 'basic') {
@@ -83,6 +90,7 @@ export const CellQueryDialog = ({
     }
   }
   const count = countActiveFields(value)
+  /** Passes a Basic filter change up, keeping the JQL tab in step and clearing old errors. */
   const changeFilter = (next: typeof value) => {
     const nextJql = buildFilterJql(next)
     if (nextJql !== buildFilterJql(value)) {
@@ -180,6 +188,8 @@ export const CellQueryDialog = ({
       {showMetric ? <Tooltip content={metricHelp}>{triggerButton}</Tooltip> : triggerButton}
 
       {isOpen && (
+        // left is a measured pixel offset, so there's no spacing token for it
+        // eslint-disable-next-line @atlaskit/design-system/ensure-design-token-usage
         <div id={dialogId} ref={popupRef} className={styles.filterPopup} style={{ left: panelLeft }} role='dialog' aria-label={buttonLabel}>
           <QueryBuilder value={value} onChange={changeFilter} tab={tab} onTabChange={setTab}
             metricError={metricError} showMetric={showMetric} jql={jql} error={jqlError} isRunning={isRunningJql}
