@@ -1,6 +1,12 @@
 // What each Sprint Capacity cell shows, worked out from the capacity data.
 // No Handsontable import here, so tests can load it directly.
-import type { CustomColumn, GetSheetResponse, SprintCapacityRow } from '../../../../shared/api'
+import type {
+  CustomColumn,
+  GetSheetResponse,
+  RowInput,
+  RowInputFormat,
+  SprintCapacityRow,
+} from '../../../../shared/api'
 import type { CellPosition } from '@/features/grid/types'
 
 /** The input key Available (hrs) is saved under. */
@@ -8,6 +14,24 @@ export const AVAILABLE = 'available_hours'
 
 /** How many built-in columns come before the custom ones. */
 export const FIXED = 5
+
+/** Grid column of Assignee. */
+export const ASSIGNEE_COL = 0
+
+/** Grid column of Available (hrs), the only built-in column people type in. */
+export const AVAILABLE_COL = 1
+
+/** Grid column of Allocated (hrs). */
+export const ALLOCATED_COL = 2
+
+/** Grid column of Remaining (hrs). */
+export const REMAINING_COL = 3
+
+/** Grid column of Utilisation. */
+export const UTILISATION_COL = 4
+
+/** A cell the grid fills in itself: [grid row, grid column, text]. */
+export type CellUpdate = [number, number, string]
 
 /** The built-in column names, in the order they show. */
 export const BUILT_IN = [
@@ -104,11 +128,14 @@ export const rowValues = (
   const raw = row.inputs[AVAILABLE]
   const available = typeof raw === 'number' ? raw : null
 
-  const allocated = !hasMissingEstimates
-    ? hours(allocatedHours)
-    : allocatedHours === 0
-      ? '⚠ No estimate'
-      : `${hours(allocatedHours)} ⚠`
+  let allocated: string
+  if (!hasMissingEstimates) {
+    allocated = hours(allocatedHours)
+  } else if (allocatedHours === 0) {
+    allocated = '⚠ No estimate'
+  } else {
+    allocated = `${hours(allocatedHours)} ⚠`
+  }
 
   return [
     name,
@@ -143,7 +170,7 @@ export const formulaBarCell = (
     const row = rows[rowIdx - 1]
     if (row) {
       values = rowValues(row, customColumns)
-      if (colIdx === 1) isReadOnly = false
+      if (colIdx === AVAILABLE_COL) isReadOnly = false
     } else {
       // a remembered cell below the last person has nothing to edit
       isReadOnly = true
@@ -167,4 +194,142 @@ export const sprintLabel = (config: GetSheetResponse['config']) => {
   if (!config || !('sprintId' in config)) return ''
   if (config.sprintName) return config.sprintName
   return `Sprint ID ${config.sprintId}`
+}
+
+/**
+ * The saved key behind a grid column, for the columns people can type in.
+ * only Available (hrs) and custom columns are editable, so only they have one
+ *
+ * @param customColumns the custom columns, in order
+ * @param colIdx the grid column
+ * @returns the input key, or null for Jira-only columns
+ */
+export const columnKeyAt = (customColumns: CustomColumn[], colIdx: number) => {
+  if (colIdx === AVAILABLE_COL) return AVAILABLE
+  if (colIdx < FIXED) return null
+  return customColumns[colIdx - FIXED]?.id ?? null
+}
+
+/**
+ * The saved formatting of a cell.
+ * grid row 0 names the columns, so it never has any
+ *
+ * @param rows the people, grid row 1 onwards
+ * @param customColumns the custom columns, in order
+ * @param rowIdx the grid row
+ * @param colIdx the grid column
+ * @returns the cell's format, or undefined when it has none
+ */
+export const formatAt = (
+  rows: SprintCapacityRow[],
+  customColumns: CustomColumn[],
+  rowIdx: number,
+  colIdx: number,
+): RowInputFormat | undefined => {
+  if (rowIdx < 1) return undefined
+
+  const key = columnKeyAt(customColumns, colIdx)
+  if (!key) return undefined
+
+  return rows[rowIdx - 1]?.formats?.[key]
+}
+
+/**
+ * Whether a value is allowed in Available (hrs).
+ * blank is fine (it clears the cell), otherwise it must be a number 0 or more
+ *
+ * @param value what was typed or pasted
+ * @returns true when it can be saved
+ */
+export const isValidAvailableHours = (value: unknown) => {
+  if (value === null || value === '') return true
+  const number = Number(value)
+  return Number.isFinite(number) && number >= 0
+}
+
+/**
+ * What saving a typed Available (hrs) value means for the row.
+ * the Remaining and Utilisation cells change with it, so they come back too
+ *
+ * @param row the person's capacity row
+ * @param rowIdx the person's grid row
+ * @param typed the new cell value
+ * @returns the input to save and the cells to fill in, or null when it isn't a number
+ */
+export const availableHoursInput = (
+  row: SprintCapacityRow,
+  rowIdx: number,
+  typed: unknown,
+): { input: RowInput; updates: CellUpdate[] } | null => {
+  let value: number | null = null
+  if (typed !== null && typed !== '') value = Number(typed)
+
+  if (value !== null && !Number.isFinite(value)) return null
+
+  const [remaining, utilisation] = derived(row.jiraValues, value)
+
+  return {
+    input: { rowKey: row.rowKey, columnKey: AVAILABLE, value },
+    updates: [
+      [rowIdx, REMAINING_COL, remaining],
+      [rowIdx, UTILISATION_COL, utilisation],
+    ],
+  }
+}
+
+/**
+ * What a name typed into a custom column's header turns into.
+ * blank names and names already used (any case) put the old name back.
+ * spaces round the name are trimmed off
+ *
+ * @param customColumns the custom columns, in order
+ * @param column the column being renamed
+ * @param typed the new header value
+ * @returns the text the header should show instead (null if it's fine as typed),
+ * and the name to save (null when nothing changes)
+ */
+export const headerRename = (
+  customColumns: CustomColumn[],
+  column: CustomColumn,
+  typed: unknown,
+): { shownName: string | null; newName: string | null } => {
+  const name = String(typed ?? '').trim()
+
+  // names other columns already have, ignoring case
+  const takenNames = new Set<string>()
+  for (const builtInName of BUILT_IN) takenNames.add(builtInName.toLowerCase())
+  for (const other of customColumns) {
+    if (other.id !== column.id) takenNames.add(other.name.toLowerCase())
+  }
+
+  if (!name || takenNames.has(name.toLowerCase())) {
+    return { shownName: column.name, newName: null }
+  }
+
+  let shownName: string | null = null
+  if (name !== String(typed)) shownName = name
+
+  let newName: string | null = null
+  if (name !== column.name) newName = name
+
+  return { shownName, newName }
+}
+
+/**
+ * The input to save when someone types in a custom column.
+ * blank clears the saved value
+ *
+ * @param row the person's capacity row
+ * @param column the custom column
+ * @param typed the new cell value
+ * @returns the input to save
+ */
+export const customColumnInput = (
+  row: SprintCapacityRow,
+  column: CustomColumn,
+  typed: unknown,
+): RowInput => {
+  let value: string | null = null
+  if (typed !== null && typed !== '') value = String(typed)
+  return { rowKey: row.rowKey, columnKey: column.id, value }
 }
