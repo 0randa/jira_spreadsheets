@@ -91,6 +91,9 @@ export async function backend(page: Page, initial: CellInput[] = []) {
       return controls.save(route)
     }
     if (name === 'getFilterOptions') return route.fulfill({ json: { options: [] } })
+    // a token that never expires during a test, so the app doesn't ask again
+    if (name === 'getRealtimeToken') return route.fulfill({ json: { channel: 'test', token: 'test', expiresAt: 4102444800 } })
+    if (name === 'markSheetSeen') return route.fulfill({ json: { ok: true } })
     throw new Error(`Unexpected resolver: ${name}`)
   })
   return controls
@@ -109,12 +112,19 @@ export async function edit(page: Page, value: string, row = 0, col = 0) {
   await expect(cell(page, row, col)).toHaveText(value)
 }
 
+// the Metric select's input is a 1px stand-in Playwright can't click,
+// so open it from the keyboard the way a keyboard user would
+export async function chooseMetric(page: Page, label: string) {
+  await page.getByRole('combobox', { name: 'Metric' }).focus()
+  await page.keyboard.press('ArrowDown')
+  await page.getByRole('option', { name: label, exact: true }).click()
+}
+
 export async function rawQuery(page: Page, jql: string) {
-  await page.getByRole('button', { name: 'Filter', exact: true }).click()
+  await page.getByRole('button', { name: /^Insert Metric/ }).click()
   await page.getByRole('tab', { name: 'JQL', exact: true }).click()
   await page.getByLabel('JQL query', { exact: true }).fill(jql)
-  await page.getByLabel('Metric', { exact: false }).click()
-  await page.getByText('Count of work items', { exact: true }).click()
+  await chooseMetric(page, 'Count of work items')
   await page.getByRole('button', { name: 'Insert', exact: true }).click()
 }
 

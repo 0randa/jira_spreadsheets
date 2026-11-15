@@ -145,6 +145,7 @@ export const CellQueryDialog = ({
 
   const triggerButton = (
     <FilterButton
+      ref={triggerRef}
       iconBefore={buttonIcon}
       trailingMetric={count}
       isSelected={isOpen}

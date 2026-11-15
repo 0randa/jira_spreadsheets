@@ -7,3 +7,5 @@ export async function invoke<T>(name: string, payload?: unknown): Promise<T> {
   return response.json() as Promise<T>
 }
 export const view = { theme: { enable: async () => {} } }
+// realtime events are tested in the unit tests; here the channel just stays quiet
+export const realtime = { subscribeGlobal: async () => ({ unsubscribe: () => {} }) }

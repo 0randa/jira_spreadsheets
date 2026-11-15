@@ -77,7 +77,7 @@ test('a rejected cell stays unsaved and requires correction instead of a mislead
 test('query popup supports focus entry, tab keyboard navigation, ARIA relationships and return focus', async ({ page }) => {
   await backend(page)
   await openSheet(page)
-  const trigger = page.getByRole('button', { name: 'Filter', exact: true })
+  const trigger = page.getByRole('button', { name: /^Insert Metric/ })
   await trigger.click()
   const basic = page.getByRole('tab', { name: 'Basic', exact: true })
   const raw = page.getByRole('tab', { name: 'JQL', exact: true })
@@ -102,16 +102,16 @@ test('query popup supports focus entry, tab keyboard navigation, ARIA relationsh
   await expect(page.getByLabel('JQL query', { exact: true })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused()
-  await expect(page.getByRole('dialog', { name: 'Filter', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Insert Metric', exact: true })).toHaveCount(0)
   await trigger.press('Enter')
   await expect(basic).toBeFocused()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(trigger).toBeFocused()
   await trigger.click()
-  const outside = page.getByRole('button', { name: 'Export', exact: true })
+  const outside = page.getByRole('button', { name: 'Refresh', exact: true })
   await outside.click()
   await expect(outside).toBeFocused()
-  await expect(page.getByRole('dialog', { name: 'Filter', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Insert Metric', exact: true })).toHaveCount(0)
 })
 
 test('rename restores the targeted worksheet focus on Enter/Escape but not blur', async ({ page }) => {
@@ -136,12 +136,12 @@ test('rename restores the targeted worksheet focus on Enter/Escape but not blur'
   await page.getByRole('button', { name: 'Actions for Planning', exact: true }).click()
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   await page.getByRole('textbox', { name: 'Rename Planning', exact: true }).fill('Renamed')
-  // Persisted rename disables tab navigation while pending. Blur to an enabled
-  // outside control must keep focus there rather than restoring the edited tab.
-  const other = page.getByRole('button', { name: 'Export', exact: true })
-  await other.click()
-  await expect(other).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Renamed', exact: true })).toBeVisible()
-  await expect(other).toBeFocused()
+  // Blurring to an outside control saves the rename but must not pull focus
+  // back to the edited tab. The header is disabled while the rename saves,
+  // so focus can't stay on the clicked button itself.
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const renamed = page.getByRole('button', { name: 'Renamed', exact: true })
+  await expect(renamed).toBeVisible()
+  await expect(renamed).not.toBeFocused()
   await expect(page.getByRole('button', { name: 'Sheet 2', exact: true })).toHaveAttribute('aria-current', 'page')
 })

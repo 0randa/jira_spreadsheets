@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import type { Route } from '@playwright/test'
-import { test, backend, cell, edit, openSheet, rawQuery, redo, undo } from './fixtures'
+import { test, backend, cell, chooseMetric, edit, openSheet, rawQuery, redo, undo } from './fixtures'
 
 test('each edit and paste is one undo action; JQL metadata survives undo, refresh and redo', async ({ page }) => {
   const api = await backend(page)
@@ -76,7 +76,9 @@ for (const mode of ['basic', 'raw']) test(`${mode} response cannot overwrite a n
   await openSheet(page)
   await cell(page).click()
   if (mode === 'basic') {
-    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await page.getByRole('button', { name: /^Insert Metric/ }).click()
+    // Basic Insert needs a metric before it sends anything
+    await chooseMetric(page, 'Count of work items')
     await page.getByRole('button', { name: 'Insert', exact: true }).click()
   } else await rawQuery(page, 'status = Done')
   await expect.poll(() => Boolean(pending)).toBe(true)
