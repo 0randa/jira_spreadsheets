@@ -23,7 +23,10 @@ vi.mock('@atlaskit/button/default/button', () => ({
     children: ReactNode
     isDisabled?: boolean
     onClick?: () => void
-  }>(({ children, isDisabled, onClick }, ref) => createElement('button', { ref, disabled: isDisabled, onClick }, children)),
+    'aria-label'?: string
+  }>(({ children, isDisabled, onClick, 'aria-label': ariaLabel }, ref) => createElement(
+    'button', { ref, disabled: isDisabled, onClick, 'aria-label': ariaLabel }, children,
+  )),
 }))
 vi.mock('@/features/jira-query/BasicFilter', () => ({ BasicFilter: () => null }))
 vi.mock('@/features/jira-query/MetricSelect', () => ({ MetricSelect: () => null }))
@@ -67,6 +70,20 @@ const countFilter: FilterState = { ...EMPTY_FILTER, metric: 'count' }
 const doneFilter: FilterState = {
   ...countFilter, selected: { status: [{ label: 'Done', value: 'Done' }] },
 }
+
+test('the trigger button names its active criteria count in words', () => {
+  const triggerName = (value: FilterState) => {
+    const { root } = openDialog(value)
+    return root.findAllByType('button')[0].props['aria-label']
+  }
+  expect(triggerName(EMPTY_FILTER)).toBe('Insert Metric')
+  expect(triggerName(doneFilter)).toBe('Insert Metric, 1 filter active')
+  const twoFilters: FilterState = {
+    ...doneFilter,
+    selected: { ...doneFilter.selected, assignee: [{ label: 'Sam', value: 'sam' }] },
+  }
+  expect(triggerName(twoFilters)).toBe('Insert Metric, 2 filters active')
+})
 
 test('Basic Insert submits with or without additional criteria', () => {
   const { buttons, onApply, onRunJql, props } = openDialog(countFilter)

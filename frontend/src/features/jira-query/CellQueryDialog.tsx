@@ -151,9 +151,18 @@ export const CellQueryDialog = ({
     buttonIcon = AddIcon
   }
 
+  // the count badge is visible text, so spell it out for screen readers
+  let triggerName = buttonLabel
+  if (count === 1) {
+    triggerName = `${buttonLabel}, 1 filter active`
+  } else if (count > 1) {
+    triggerName = `${buttonLabel}, ${count} filters active`
+  }
+
   const triggerButton = (
     <FilterButton
       ref={triggerRef}
+      aria-label={triggerName}
       iconBefore={buttonIcon}
       trailingMetric={count}
       isSelected={isOpen}
