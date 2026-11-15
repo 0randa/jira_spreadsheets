@@ -68,12 +68,14 @@
   - Keep the Spreadsheets heading and logo in the shared header.
   - Show Refresh and Export on the right when a worksheet exists.
   - Separate these from editing controls; identify unfinished actions.
+  - Next to the heading, name the open sheet's type in a pill with its icon (Blank Grid, From Jira, Sprint Capacity Planning, Import CSV). Sprint Capacity sheets also show their sprint (section 2.4.2). A divider splits these from the save status.
 - Frontend:
-  - Status: ✅ Implemented.
+  - Status: ✅ Implemented. Light theme checked in the mocked-bridge browser harness; dark theme not yet checked in Jira.
     - Shared header layout and worksheet-based visibility exist.
   - How:
     - [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx) receives worksheet availability from WorkbookShell.
     - Show actions only when hasWorksheet is true.
+    - WorkbookShell fills the header's `label` slot with the type pill (from the active tab's `type`) and, on capacity sheets, the sprint lozenge.
   - Justification:
     - The shell knows whether a worksheet exists, so it controls header action visibility.
     - One shared header avoids duplicating layout across worksheet types.
@@ -565,7 +567,7 @@
   - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
     - The chooser's Sprint Capacity card opens a sprint picker grouped Active, Future, Closed, starting on the active sprint. Sprints that already have a sheet are disabled and marked "(already has a sheet)".
     - The sheet shows one row per assignee with Available (hrs), Allocated, Remaining (hrs), Utilisation and custom columns. A missing estimate shows ⚠ with a hint. Custom columns are inserted and deleted from the grid's right-click menu, and renamed by editing their header cell.
-    - The header shows the sheet's sprint name in a purple lozenge next to the title, split from the save status by a divider. Sheets made before the name was stored show `Sprint ID <id>`.
+    - The header shows the sheet's sprint name in a purple lozenge after the sheet-type pill. Sheets made before the name was stored show `Sprint ID <id>`.
   - How: `features/capacity/` holds the grid, row state and save queue. The picker sends `sprintName` with `createSheet`; `sprintLabel` (`capacityCells.ts`) picks the lozenge text from the sheet's config, and `WorkbookHeader` shows it in its `label` slot.
   - Justification: The tab name can be changed by anyone, so the sprint is shown from the sheet's own config.
 

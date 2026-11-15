@@ -68,7 +68,8 @@ vi.mock('@atlaskit/primitives', () => ({
 // vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
 // vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
 vi.mock('@/features/workbook/icons', () => Object.fromEntries(
-  ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
+  ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon',
+    'GridIcon', 'WorkItemIcon', 'SprintIcon', 'UploadIcon'].map(name => [name, () => null]),
 ))
 vi.mock('@atlaskit/icon/core/status-error', () => ({ default: () => null }))
 vi.mock('@atlaskit/icon/core/undo', () => ({ default: () => null }))

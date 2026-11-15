@@ -27,7 +27,8 @@ vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 // vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
 // vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
 vi.mock('@/features/workbook/icons', () => Object.fromEntries(
-  ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon'].map(name => [name, () => null]),
+  ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon',
+    'GridIcon', 'WorkItemIcon', 'SprintIcon', 'UploadIcon'].map(name => [name, () => null]),
 ))
 // the sprint picker's Select loads compiled CSS that Node can't import
 vi.mock('@atlaskit/select', () => ({ default: () => null }))
@@ -189,6 +190,14 @@ test('chooser cards and Back preserve the existing named sheet and mounted grid'
   expect(grid.unmounted).not.toHaveBeenCalled()
   expect(getSheet).toHaveBeenCalledOnce()
   expect(saveCells).not.toHaveBeenCalled()
+})
+
+test('the header names the open sheet\'s type, with no sprint on a blank sheet', async () => {
+  const root = await openWorkbook()
+  const header = root.findByType('header')
+  const pills = header.findAll(node => node.type === 'span' && node.children.includes('Blank Grid'))
+  expect(pills).toHaveLength(1)
+  expect(header.findAll(node => node.props['aria-label']?.startsWith?.('Sprint:'))).toHaveLength(0)
 })
 
 test('an in-flight edit can fail under the chooser and retry on the same sheet', async () => {
