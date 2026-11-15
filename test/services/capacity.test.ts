@@ -155,6 +155,8 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
         name: "alice",
         allocatedHours: 2,
         hasMissingEstimates: true,
+        issueCount: 2,
+        missingEstimateCount: 1,
       },
       inputs: { available_hours: 24 },
       formats: {},
@@ -165,6 +167,8 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
         name: "carol",
         allocatedHours: 1,
         hasMissingEstimates: false,
+        issueCount: 1,
+        missingEstimateCount: 0,
       },
       inputs: {},
       formats: {},
@@ -181,6 +185,23 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
   expect((await loadSheet("10000", repo, "s1", repo)).rows?.[1].inputs).toEqual(
     {},
   );
+});
+
+test("a row saved before issue counts were stored gets them on the next refresh", async () => {
+  const { repo, rows, sheet } = capacityFixture();
+  await populate(repo);
+  const search = async () => [issue("1", "alice", 3600), issue("2", "alice", null)];
+  await rebuildJiraRows("10000", "s1", repo, search);
+  // stand in for a row stored by the old code, with no counts
+  const stored = rows.get("assignee:alice")!;
+  const { issueCount, missingEstimateCount, ...oldValues } = stored.jiraValues as CapacityRow["jiraValues"];
+  expect([issueCount, missingEstimateCount]).toEqual([2, 1]);
+  stored.jiraValues = oldValues as CapacityRow["jiraValues"];
+  const changedAt = sheet.jiraChangedAt;
+
+  expect(await rebuildJiraRows("10000", "s1", repo, search)).toMatchObject({ changed: true });
+  expect(rows.get("assignee:alice")!.jiraValues).toMatchObject({ issueCount: 2, missingEstimateCount: 1 });
+  expect(sheet.jiraChangedAt).not.toBe(changedAt);
 });
 
 test("slice 6: failed search writes nothing; interrupted SQL retains pending change for retry", async () => {
@@ -344,6 +365,8 @@ const creatable = () => {
     return true;
   });
   fixture.repo.insertSheet = insertSheet;
+  // the project has no sheets until this create
+  fixture.repo.listSheets = async () => [];
   return { ...fixture, insertSheet };
 };
 
@@ -374,6 +397,34 @@ test("a failed Jira search or bad config creates no capacity sheet", async () =>
   ).rejects.toThrow("Sprint ID");
   expect(search).not.toHaveBeenCalled();
   expect(insertSheet).not.toHaveBeenCalled();
+});
+
+test("creating keeps the sprint name the picker sent", async () => {
+  const { repo, sheet } = creatable();
+  await addCapacitySheet(
+    "10000",
+    { sprintId: 42, sprintName: "  MSD Sprint 2 " },
+    repo,
+    async () => [],
+  );
+  expect(sheet.config).toEqual({ sprintId: 42, sprintName: "MSD Sprint 2" });
+});
+
+test("a sprint that already has a capacity sheet gets no second one", async () => {
+  const { repo, sheet, insertSheet } = creatable();
+  repo.listSheets = async () => [
+    { ...sheet, id: "other", name: "Sheet 9", config: { sprintId: 42 } },
+  ];
+  const search = vi.fn(async () => []);
+  await expect(
+    addCapacitySheet("10000", { sprintId: 42 }, repo, search),
+  ).rejects.toThrow("already has a Sprint Capacity sheet");
+  expect(search).not.toHaveBeenCalled();
+  expect(insertSheet).not.toHaveBeenCalled();
+
+  // another sprint is still fine
+  await addCapacitySheet("10000", { sprintId: 43 }, repo, search);
+  expect(insertSheet).toHaveBeenCalledOnce();
 });
 
 test("SQL failing after create keeps the sheet and Refresh fills it", async () => {

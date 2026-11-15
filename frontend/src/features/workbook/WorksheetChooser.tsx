@@ -5,6 +5,8 @@ import { ArrowLeftIcon } from './icons'
 import { Pressable, xcss } from '@atlaskit/primitives'
 import { listSprints } from '@/api/capacity'
 import type { SprintOption } from '../../../../shared/api'
+import { defaultSprintChoice, sprintGroups } from './sprintChoices'
+import type { SprintChoice } from './sprintChoices'
 import styles from './WorksheetChooser.module.css'
 
 // Keep the copy and preview colours together for easy UI refinement.
@@ -30,21 +32,10 @@ const cardStyles = xcss({
   borderRadius: 'radius.large',
   ':active': { backgroundColor: 'elevation.surface.pressed' },
 })
-type SprintChoice = { label: string; value: number }
-
-const sprintGroups = (sprints: SprintOption[]) =>
-  (['active', 'future', 'closed'] as const)
-    .map(state => ({
-      label: state[0].toUpperCase() + state.slice(1),
-      options: sprints.filter(sprint => sprint.state === state)
-        .map(sprint => ({ label: sprint.name, value: sprint.id })),
-    }))
-    .filter(group => group.options.length > 0)
-
 type Props = {
   onBack?: () => void
   onCreateBlank?: () => void
-  onCreateSprint?: (sprintId: number) => void
+  onCreateSprint?: (sprintId: number, sprintName: string) => void
   onCreateFromJira?: () => void
   onImportCsv?: (file: File) => void
   isPending?: boolean
@@ -60,6 +51,7 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const [pickingSprint, setPickingSprint] = useState(false)
   const [sprints, setSprints] = useState<SprintOption[] | null>(null)
+  const [usedSprintIds, setUsedSprintIds] = useState<number[]>([])
   const [sprintError, setSprintError] = useState('')
   const [choice, setChoice] = useState<SprintChoice | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -73,8 +65,8 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
       response => {
         if (cancelled) return
         setSprints(response.sprints)
-        const active = response.sprints.find(sprint => sprint.state === 'active')
-        if (active) setChoice({ label: active.name, value: active.id })
+        setUsedSprintIds(response.usedSprintIds)
+        setChoice(defaultSprintChoice(response.sprints, response.usedSprintIds))
       },
       (error: unknown) => { if (!cancelled) setSprintError(error instanceof Error ? error.message : 'Could not load sprints.') },
     )
@@ -137,7 +129,7 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
                 <Select
                   inputId="sprint-select"
                   placeholder="Select a sprint"
-                  options={sprintGroups(sprints)}
+                  options={sprintGroups(sprints, usedSprintIds)}
                   value={choice}
                   isDisabled={isPending}
                   menuPortalTarget={document.body}
@@ -147,7 +139,7 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
               </>
             )}
             <Button appearance="primary" shouldFitContainer isDisabled={!choice || isPending}
-              onClick={() => { if (choice) onCreateSprint?.(choice.value) }}>
+              onClick={() => { if (choice) onCreateSprint?.(choice.value, choice.name) }}>
               Create sheet
             </Button>
           </div>

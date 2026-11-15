@@ -18,7 +18,7 @@ import type { CellPosition, FontProperty } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
 import { selectOnOpen } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
-import { AVAILABLE, BUILT_IN, FIXED, derived, rowValues } from './capacityCells'
+import { AVAILABLE, BUILT_IN, FIXED, derived, missingEstimateHint, rowValues } from './capacityCells'
 
 import { WorksheetActionsDialog } from '@/features/workbook/WorksheetActionsDialog'
 import { nextColumnName } from '@/features/jira-table/table'
@@ -486,9 +486,6 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       }
     }
 
-    const MISSING_HINT =
-      'Some issues in this sprint have no Original Estimate, so this total may be understated.'
-
     return (
       <div className={styles.root}>
         <div className={styles.table}>
@@ -533,13 +530,12 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
                 }
 
                 if (col === 2) {
-                  const missing =
-                    row > 0 &&
-                    capacity.getSnapshot().rows[row - 1]
-                      ?.jiraValues.hasMissingEstimates
+                  // per person, so it says whose issues and how many
+                  const person = row > 0 ? capacity.getSnapshot().rows[row - 1] : undefined
+                  const hint = person ? missingEstimateHint(person.jiraValues) : ''
 
-                  if (missing) {
-                    td.title = MISSING_HINT
+                  if (hint) {
+                    td.title = hint
                   } else {
                     td.removeAttribute('title')
                   }

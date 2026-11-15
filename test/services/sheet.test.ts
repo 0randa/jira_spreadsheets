@@ -1269,6 +1269,7 @@ test.each([
   ["blank", undefined, undefined],
   ["import_csv", undefined, undefined],
   ["sprint_capacity", { sprintId: 42, ignored: true }, { sprintId: 42 }],
+  ["sprint_capacity", { sprintId: 42, sprintName: "Sprint 2" }, { sprintId: 42, sprintName: "Sprint 2" }],
   ["from_jira", undefined, { jql: "", editorMode: "basic" }],
 ])("%s sheets retain normalized configuration when loaded", async (type, config, expected) => {
   const { repo } = fakeRepo();
@@ -1291,6 +1292,10 @@ test.each([
   ["sprint_capacity", { sprintId: "42" }], ["sprint_capacity", { sprintId: 0 }],
   ["sprint_capacity", { sprintId: -1 }], ["sprint_capacity", { sprintId: 1.5 }],
   ["sprint_capacity", { sprintId: Number.MAX_SAFE_INTEGER + 1 }],
+  ["sprint_capacity", { sprintId: 42, sprintName: "" }],
+  ["sprint_capacity", { sprintId: 42, sprintName: "   " }],
+  ["sprint_capacity", { sprintId: 42, sprintName: 2 }],
+  ["sprint_capacity", { sprintId: 42, sprintName: "x".repeat(256) }],
   ["from_jira", {}], ["from_jira", { jql: "status = Open" }],
 ])("invalid %s configuration is rejected before number allocation", async (type, config) => {
   const { repo, counters, calls } = fakeRepo();

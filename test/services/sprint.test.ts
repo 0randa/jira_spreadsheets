@@ -2,9 +2,12 @@ import { expect, test, vi } from "vitest";
 import {
   aggregateCapacityByAssignee,
   fetchSprintCapacityRows,
+  findUsedSprintIds,
   listProjectSprints,
   type CapacityIssue,
 } from "../../src/services/sprint";
+import type { SheetRow } from "../../src/services/sheet";
+import type { SheetType } from "../../shared/api";
 
 export const issue = (
   id: string,
@@ -56,6 +59,19 @@ test("slice 1: collect boards and deduplicate sprint IDs, not names", async () =
   expect(await listProjectSprints("10000", tools)).toEqual([]);
 });
 
+test("used sprints come from capacity sheets only, each once", () => {
+  const sheet = (id: string, type: SheetType, config?: SheetRow["config"]): SheetRow =>
+    ({ id, projectId: "10000", name: id, type, order: 0, config });
+  expect(findUsedSprintIds([
+    sheet("a", "sprint_capacity", { sprintId: 42, sprintName: "Sprint 2" }),
+    sheet("b", "sprint_capacity", { sprintId: 42 }),
+    sheet("c", "sprint_capacity", { sprintId: 43 }),
+    sheet("d", "blank"),
+    sheet("e", "from_jira", { jql: "", editorMode: "basic" }),
+  ])).toEqual([42, 43]);
+  expect(findUsedSprintIds([])).toEqual([]);
+});
+
 test("slice 3: aggregate by account, flag missing estimates, skip unassigned and deduplicate issues", () => {
   const rows = aggregateCapacityByAssignee([
     issue("1", "alice", 3600),
@@ -72,6 +88,9 @@ test("slice 3: aggregate by account, flag missing estimates, skip unassigned and
         name: "alice",
         allocatedHours: 3,
         hasMissingEstimates: true,
+        // the repeated issue 1 counts once
+        issueCount: 3,
+        missingEstimateCount: 1,
       },
     },
     {
@@ -80,6 +99,9 @@ test("slice 3: aggregate by account, flag missing estimates, skip unassigned and
         name: "bob",
         allocatedHours: 0,
         hasMissingEstimates: true,
+        // a zero estimate counts as missing
+        issueCount: 1,
+        missingEstimateCount: 1,
       },
     },
   ]);

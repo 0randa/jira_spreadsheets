@@ -19,6 +19,10 @@ import AlignTextCenterIcon from '@atlaskit/icon/core/align-text-center';
 import AlignTextRightIcon from '@atlaskit/icon/core/align-text-right';
 import BorderIconModule from '@atlaskit/icon/core/border';
 import ShowMoreVerticalIcon from '@atlaskit/icon/core/show-more-vertical';
+import GridIconModule from '@atlaskit/icon/core/grid'
+import WorkItemIconModule from '@atlaskit/icon/core/work-item'
+import SprintIconModule from '@atlaskit/icon/core/sprint'
+import UploadIconModule from '@atlaskit/icon/core/upload'
 
 // These Atlaskit entry points ship as CommonJS. Vite 8 exposes their module
 // object to ESM callers, while the Node test runner unwraps the default export.
@@ -49,3 +53,8 @@ export const AlignCenterIcon = iconComponent(AlignTextCenterIcon)
 export const AlignRightIcon = iconComponent(AlignTextRightIcon)
 export const BorderIcon = iconComponent(BorderIconModule)
 export const MoreIcon = iconComponent(ShowMoreVerticalIcon)
+// one per sheet type, for the type pill in the header
+export const GridIcon = iconComponent(GridIconModule)
+export const WorkItemIcon = iconComponent(WorkItemIconModule)
+export const SprintIcon = iconComponent(SprintIconModule)
+export const UploadIcon = iconComponent(UploadIconModule)

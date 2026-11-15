@@ -125,6 +125,8 @@ export type SheetType = "blank" | "from_jira" | "sprint_capacity" | "import_csv"
 
 export type SprintCapacityConfig = {
   sprintId: number;
+  // shown on the sheet; sheets made before it was stored don't have it
+  sprintName?: string;
   customColumns?: CustomColumn[];
 };
 
@@ -158,6 +160,10 @@ export type SprintCapacityRow = {
     name: string;
     allocatedHours: number;
     hasMissingEstimates: boolean;
+    // how many of their sprint issues there are, and how many have no estimate.
+    // rows saved before these were stored don't have them until the next refresh
+    issueCount?: number;
+    missingEstimateCount?: number;
   };
   inputs: Record<string, RowInputValue>;
   formats?: Record<string, RowInputFormat>;
@@ -463,4 +469,6 @@ export type SprintOption = {
 
 export type ListSprintsResponse = {
   sprints: SprintOption[];
+  // sprints that already have a Sprint Capacity sheet in this project
+  usedSprintIds: number[];
 };

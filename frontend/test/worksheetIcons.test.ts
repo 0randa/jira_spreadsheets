@@ -28,6 +28,10 @@ test('Vite browser bundles export renderable worksheet icons, not CommonJS modul
   expect(typeof icons.ArrowLeftIcon).toBe('function')
   expect(typeof icons.DownloadIcon).toBe('function')
   expect(typeof icons.RefreshIcon).toBe('function')
+  // the header's sheet-type pill
+  for (const name of ['GridIcon', 'WorkItemIcon', 'SprintIcon', 'UploadIcon']) {
+    expect(typeof icons[name]).toBe('function')
+  }
   expect(typeof icons.ChevronLeftIcon).toBe('function')
   expect(typeof icons.ChevronRightIcon).toBe('function')
   expect(typeof icons.CrossIcon).toBe('function')

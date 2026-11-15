@@ -1,6 +1,7 @@
 import type { SprintOption } from "../../shared/api";
 import type { JiraBoard } from "../clients/jira";
 import { buildProjectScopedJql } from "./query";
+import type { SheetRow } from "./sheet";
 
 export type CapacityIssue = {
   id: string;
@@ -17,6 +18,9 @@ export type CapacityRow = {
     name: string;
     allocatedHours: number;
     hasMissingEstimates: boolean;
+    // so the frontend can say "2 of Cassie's 5 issues have no estimate"
+    issueCount: number;
+    missingEstimateCount: number;
   };
 };
 
@@ -48,12 +52,29 @@ export const listProjectSprints = async (
 };
 
 /**
+ * Finds the sprints that already have a Sprint Capacity sheet.
+ * a project gets one capacity sheet per sprint
+ *
+ * @param sheets every sheet in the project
+ * @returns the sprint ids in use, each once
+ */
+export const findUsedSprintIds = (sheets: SheetRow[]): number[] => {
+  const usedIds = new Set<number>();
+  for (const sheet of sheets) {
+    if (sheet.type === "sprint_capacity" && sheet.config && "sprintId" in sheet.config) {
+      usedIds.add(sheet.config.sprintId);
+    }
+  }
+  return [...usedIds];
+};
+
+/**
  * Turns sprint issues into one row per assignee.
  * a missing estimate flags the row instead of counting as zero
  * rows are sorted by account so refreshes keep the same order
  *
  * @param issues the sprint's issues, duplicates allowed
- * @returns the rows, allocated time in hours
+ * @returns the rows, allocated time in hours, with each person's issue counts
  */
 export const aggregateCapacityByAssignee = (
   issues: CapacityIssue[],
@@ -74,10 +95,14 @@ export const aggregateCapacityByAssignee = (
         name: issue.assignee.name,
         allocatedHours: 0,
         hasMissingEstimates: false,
+        issueCount: 0,
+        missingEstimateCount: 0,
       },
     };
+    row.jiraValues.issueCount += 1;
     if (issue.originalEstimateSeconds === null || issue.originalEstimateSeconds === 0) {
       row.jiraValues.hasMissingEstimates = true;
+      row.jiraValues.missingEstimateCount += 1;
     } else {
       row.jiraValues.allocatedHours += issue.originalEstimateSeconds;
     }

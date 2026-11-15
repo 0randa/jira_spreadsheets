@@ -19,18 +19,20 @@ import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
 import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
 import { useTable } from '@/features/jira-table/tableState'
 import { formulaBarCell } from '@/features/jira-table/table'
-import { formulaBarCell as capacityFormulaBarCell } from '@/features/capacity/capacityCells'
+import { formulaBarCell as capacityFormulaBarCell, sprintLabel } from '@/features/capacity/capacityCells'
 import { SheetStatus } from './SheetStatus'
 import { WorksheetChooser } from './WorksheetChooser'
 import { WorksheetActionsDialog } from './WorksheetActionsDialog'
 import { WorksheetTabs } from './WorksheetTabs'
 import { WorkbookHeader } from './WorkbookHeader'
+import { GridIcon, SprintIcon, UploadIcon, WorkItemIcon } from './icons'
 import { useWorkbook } from './useWorkbook'
 import { cellsInRanges, isInRange, rangeBorders } from './rangeFormatting'
 import type { LineChange } from './workbookState'
 import styles from './WorkbookShell.module.css'
 import { CapacityGrid, type CapacityGridHandle } from '@/features/capacity/capacityGrid'
 import { saveCells } from '@/api/cells'
+import type { SheetType } from '../../../../shared/api'
 
 /**
  * Offsets to each neighbouring cell, and its side that touches this cell.
@@ -52,6 +54,14 @@ const touchingSides = [
  * @property input just the changed field, sent to saveCells
  */
 type FormatChange = { position: CellPosition; next: CellFormatting; input: CellInput }
+
+/** The header pill for each sheet type: its name, as on the chooser cards, and icon. */
+const sheetTypePills: Record<SheetType, { name: string; Icon: typeof GridIcon }> = {
+  blank: { name: 'Blank Grid', Icon: GridIcon },
+  from_jira: { name: 'From Jira', Icon: WorkItemIcon },
+  sprint_capacity: { name: 'Sprint Capacity Planning', Icon: SprintIcon },
+  import_csv: { name: 'Import CSV', Icon: UploadIcon },
+}
 
 /** Subscribe stand-in for sheets with no capacity store; it never fires. */
 const noSubscribe = () => () => {}
@@ -551,9 +561,27 @@ export function WorkbookShell() {
     sheet.enqueue(changesToInputs([change], 'edit'))
   }
 
+  // next to the title: what kind of sheet this is, and for capacity sheets their sprint
+  let sprintText = ''
+  if (sheet.load.state === 'capacity-ready') sprintText = sprintLabel(sheet.load.template.config)
+  const typePill = activeSheet ? sheetTypePills[activeSheet.type] : null
+
   return (
     <>
       <WorkbookHeader
+        label={typePill && (
+          <div className={styles.sheetBadges}>
+            <span className={styles.typePill}>
+              <typePill.Icon label="" />
+              {typePill.name}
+            </span>
+            {sprintText && (
+              <span className={styles.sprintLozenge} title={sprintText} aria-label={`Sprint: ${sprintText}`}>
+                {sprintText}
+              </span>
+            )}
+          </div>
+        )}
         hasWorksheet={workspace.sheets.length > 0}
         isRefreshing={table ? tableSnapshot?.busy === 'refresh' : sync.isRefreshing}
         onRefresh={table

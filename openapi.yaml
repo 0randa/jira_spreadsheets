@@ -83,12 +83,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [sprints]
+                required: [sprints, usedSprintIds]
                 properties:
                   sprints:
                     type: array
                     items:
                       $ref: '#/components/schemas/SprintOption'
+                  usedSprintIds:
+                    type: array
+                    description: Sprints that already have a Sprint Capacity sheet in this project
+                    items:
+                      type: integer
+                      minimum: 1
         default:
           $ref: '#/components/responses/Failed'
 
@@ -1056,6 +1062,14 @@ components:
               description: Sum of known estimates in hours; incomplete when hasMissingEstimates is true.
             hasMissingEstimates:
               type: boolean
+            issueCount:
+              type: integer
+              minimum: 1
+              description: The person's issues in the sprint. Missing on rows saved before it was stored.
+            missingEstimateCount:
+              type: integer
+              minimum: 0
+              description: How many of those have no Original Estimate. Missing on rows saved before it was stored.
         inputs:
           type: object
           additionalProperties:
@@ -1453,6 +1467,11 @@ components:
           type: integer
           minimum: 1
           maximum: 9007199254740991
+        sprintName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Display name shown on the sheet. Missing on sheets made before it was stored.
 
     FromJiraConfig:
       type: object

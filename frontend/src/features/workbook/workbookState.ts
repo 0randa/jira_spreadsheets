@@ -494,7 +494,7 @@ export function createWorkbookState() {
 
   /**
    * Refetches a loaded sheet after a Realtime event and shows other viewers' changes.
-   * cells edited here since the refetch began are left alone
+   * cells and capacity inputs edited here since the refetch began are left alone
    *
    * @param id the sheet the event was about
    */
@@ -512,6 +512,20 @@ export function createWorkbookState() {
           await session.table.remote()
           continue
         }
+
+        if (session?.capacity && !state.deletionErrors[id]) {
+          const capacity = session.capacity
+          // our own edits land first, so the refetch includes them
+          await capacity.queue.whenSaved()
+          const response = await getSheet(id)
+          if (!alive || sessions.get(id) !== session) break
+
+          // keeps unsaved inputs, and does nothing if the rows didn't change
+          capacity.applyServer(response)
+          updateSyncTimes(session, response)
+          continue
+        }
+
         if (!session?.cells || state.deletionErrors[id]) break
 
         const cells = session.cells
@@ -607,9 +621,9 @@ export function createWorkbookState() {
     /** Makes and opens a Blank Grid sheet. */
     createBlank: () => create(() => createSheet({ type: 'blank' })),
 
-    /** Makes and opens a Sprint Capacity sheet for a sprint. */
-    createSprint: (sprintId: number) =>
-      create(() => createSheet({ type: 'sprint_capacity', config: { sprintId } })),
+    /** Makes and opens a Sprint Capacity sheet for a sprint, keeping its name to show on the sheet. */
+    createSprint: (sprintId: number, sprintName: string) =>
+      create(() => createSheet({ type: 'sprint_capacity', config: { sprintId, sprintName } })),
 
     /**
      * Makes and opens a From Jira sheet.

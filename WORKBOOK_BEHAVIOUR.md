@@ -68,12 +68,14 @@
   - Keep the Spreadsheets heading and logo in the shared header.
   - Show Refresh and Export on the right when a worksheet exists.
   - Separate these from editing controls; identify unfinished actions.
+  - Next to the heading, name the open sheet's type in a pill with its icon (Blank Grid, From Jira, Sprint Capacity Planning, Import CSV). Sprint Capacity sheets also show their sprint (section 2.4.2). A divider splits these from the save status.
 - Frontend:
-  - Status: ✅ Implemented.
+  - Status: ✅ Implemented. Light theme checked in the mocked-bridge browser harness; dark theme not yet checked in Jira.
     - Shared header layout and worksheet-based visibility exist.
   - How:
     - [WorkbookHeader.tsx](frontend/src/features/workbook/WorkbookHeader.tsx) receives worksheet availability from WorkbookShell.
     - Show actions only when hasWorksheet is true.
+    - WorkbookShell fills the header's `label` slot with the type pill (from the active tab's `type`) and, on capacity sheets, the sprint lozenge.
   - Justification:
     - The shell knows whether a worksheet exists, so it controls header action visibility.
     - One shared header avoids duplicating layout across worksheet types.
@@ -178,12 +180,13 @@
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira sessions reload their rows. Formatting, column widths, tab changes and Sprint Capacity sheets still need a reload.
-    - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid update; From Jira and Sprint Capacity live updates don't move it.
+    - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira and Sprint Capacity sessions reload their rows. Formatting, column widths and tab changes still need a reload.
+    - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid or Sprint Capacity update; From Jira live updates don't move it.
     - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
   - How:
     - `workbookState` gets a subscribe-only token (`getRealtimeToken`) and subscribes to the project's channel; it renews before the token expires.
     - An event names a sheet. If that session is loaded, wait for its own saves, refetch it with `getSheet`, and write only cells nobody has touched locally since.
+    - A Sprint Capacity session waits for its row-input saves, refetches, and replaces its rows; inputs still waiting to save stay on top. Rows for assignees no longer in the sprint drop their queued edits.
     - Remote writes are not saved again and are not added to undo.
     - A session's first `getSheet` keeps `lastSeenAt`, `jiraChangedAt` and `lastSyncedAt` as `session.visit`, then calls `markSheetSeen` once the sheet is shown. Later loads keep the first times, because they would return the visit just recorded. `refreshSheet` returns the sheet's `lastSyncedAt` and `jiraChangedAt` after the run, and each sheet type's refresh controller hands them to `workbookState`.
   - Justification:
@@ -535,21 +538,22 @@
   - Available Hours and custom columns must not expose cell-level Jira Query in the MVP.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - No planning toolbar; the chooser shows a placeholder.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
+    - Capacity sheets use the shared toolbar with no Jira Query or Metric control. Refresh Jira data re-reads the sheet's sprint.
+  - How: `WorkbookShell` passes no `queryControl` when the session has a capacity store; refresh goes through `createCapacityRefreshController` (`capacity/capacitySync.ts`).
+  - Justification: The sprint fixes the sheet's Jira data, so there is no query for the user to write.
 
 - Backend:
-  - Status: ❌ Not implemented.
-    - No sprint-specific toolbar or data-update workflow.
-  - How: Sprint listing, row refresh, Available Hours and custom-column resolvers now exist; the toolbar still needs frontend wiring.
-  - Justification: Backend calls are ready, but the toolbar is not a backend-rendered surface.
+  - Status: ✅ Implemented.
+  - How: Sprint listing, row refresh, Available Hours and custom-column resolvers back the toolbar.
+  - Justification: The toolbar is not a backend-rendered surface.
 
 #### 2.4.2 Sprint Capacity Planning worksheet
 
 - Behaviour:
   - Select one sprint when creating the worksheet; the sprint is fixed afterward.
+  - A project has at most one Sprint Capacity worksheet per sprint.
+  - The worksheet shows which sprint it plans.
   - Show one row per assignee with at least one issue in that sprint **and current project**.
   - **Allocated Hours** comes from the sum of Jira **Original Estimate** hours, not Story Points or Time Spent.
   - Surface missing estimates instead of treating them as confirmed zero-hour work.
@@ -560,15 +564,18 @@
   - Hide generic Jira Query and Metric controls.
 
 - Frontend:
-  - Status: ❌ Not implemented.
-    - The card shows Not yet available with Back; no planning worksheet is created.
-  - How:
-  - Justification:
+  - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
+    - The chooser's Sprint Capacity card opens a sprint picker grouped Active, Future, Closed, starting on the active sprint. Sprints that already have a sheet are disabled and marked "(already has a sheet)".
+    - The sheet shows one row per assignee with Available (hrs), Allocated, Remaining (hrs), Utilisation and custom columns. A missing estimate shows ⚠; hovering it names the person and says how many of their issues have no Original Estimate and what the hours count, e.g. "2 of Cassie's 5 issues in this sprint have no Original Estimate, so 4 hrs only counts the other 3." Rows saved before the counts were stored say "Some of Cassie's issues…" until the next refresh. Custom columns are inserted and deleted from the grid's right-click menu, and renamed by editing their header cell.
+    - The header shows the sheet's sprint name in a purple lozenge after the sheet-type pill. Sheets made before the name was stored show `Sprint ID <id>`.
+  - How: `features/capacity/` holds the grid, row state and save queue. The picker sends `sprintName` with `createSheet`; `sprintLabel` (`capacityCells.ts`) picks the lozenge text from the sheet's config, and `WorkbookHeader` shows it in its `label` slot.
+  - Justification: The tab name can be changed by anyone, so the sprint is shown from the sheet's own config.
 
 - Backend:
   - Status: ❌ Partly implemented.
     - Creation/config, paginated sprint selection and issue retrieval, allocation aggregation, row persistence/loading, manual inputs, refresh reconciliation and manual custom columns are implemented and covered by local tests.
-    - Custom formulas remain pending D5. Unattended sync remains feature #6. Hosted Jira/SQL verification is outstanding.
+    - Custom formulas remain pending D5. Unattended sync is covered in section 1.4. Hosted Jira/SQL verification is outstanding.
+    - The sprint's name is stored with the sheet when the frontend sends it. A second sheet for the same sprint is refused, and `listSprints` returns the sprints that already have one. Sheets made before the name was stored have no name; a sprint renamed in Jira keeps its old name on the sheet.
   - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing createSheet/getSheet/refreshSheet calls dispatch to the template path. `createSheet` fetches the sprint from Jira before inserting the sheet, so a Jira error creates no sheet; if storing the rows fails afterwards, the empty sheet stays and Refresh fills it. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Frontend integration and derived capacity calculations remain frontend work; this branch changes the backend only.
   - Justification: Manual custom values are supported while formula semantics remain unresolved; incomplete estimates are flagged and never presented as confirmed zero-work capacity.
 
