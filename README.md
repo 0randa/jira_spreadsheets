@@ -361,7 +361,7 @@ Use this full workflow when developing with host tools. Section 5 provides the D
 
 ## Local browser regression tests
 
-Run existing frontend unit tests with `npm run test:frontend`. For real Handsontable and DOM interaction regressions, install Chromium once with `cd frontend && npx playwright install chromium`, then run `npm run test:browser --prefix frontend` from the repository root. The suite mounts actual frontend components in StrictMode and controls only external Forge responses; Jira authentication is not required.
+Run existing frontend unit tests with `npm run test:frontend`. `npm run test:coverage` runs the backend and frontend unit tests with V8 coverage of `src/`, `frontend/src/` and `shared/`; it prints a summary and writes an HTML report to `coverage/index.html`. For real Handsontable and DOM interaction regressions, install Chromium once with `cd frontend && npx playwright install chromium`, then run `npm run test:browser --prefix frontend` from the repository root. The suite mounts actual frontend components in StrictMode and controls only external Forge responses; Jira authentication is not required.
 
 The browser suite starts a separate local Vite harness on `127.0.0.1:5174`; keep that port free. Traces and results go to ignored `frontend/.cache/playwright/`. Browser tests are separate from existing validation and CI commands.
 

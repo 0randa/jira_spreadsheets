@@ -10,7 +10,10 @@ export default defineConfig({
   },
   test: {
     coverage: {
-      provider: 'v8'
+      provider: 'v8',
+      // only our own source counts, not the tests or their helpers
+      include: ['src/**/*.ts', 'frontend/src/**/*.{ts,tsx}', 'shared/**/*.ts'],
+      reporter: ['text-summary', 'text', 'html'],
     },
   },
 })
