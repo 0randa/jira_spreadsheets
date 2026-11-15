@@ -664,12 +664,15 @@ export const parseColumnWidths = (
  * Adds a new empty tab at the end, named "Sheet N".
  * N comes from the project's counter, so it's never reused after a delete
  * if someone already renamed a tab to "Sheet N", it moves on to the next N
+ * a preferred name (e.g. the sprint name) wins over "Sheet N" when it's
+ * valid and no other tab has it, ignoring case
  *
  * @param projectId the project from forge's context
  * @param type what kind of sheet, from the payload
  * @param repo where sheets are stored
  * @returns { sheet } the new tab
  * @param config untrusted settings for this sheet type
+ * @param preferredName optional tab name, falls back to "Sheet N" if empty, too long or taken
  * @throws if type/config is invalid or contention exhausts the bounded retries
  */
 export const addSheet = async (
@@ -677,6 +680,7 @@ export const addSheet = async (
   type: unknown,
   repo: SheetRepo,
   config: unknown = undefined,
+  preferredName?: string,
 ): Promise<CreateSheetResponse> => {
   if (
     type !== "blank" &&
@@ -708,10 +712,20 @@ export const addSheet = async (
     const last = existing[existing.length - 1];
     const order = last ? last.order + 1 : 0;
 
+    // use the preferred name unless it's blank, too long or already taken
+    let name = `Sheet ${number}`;
+    const wanted = preferredName ? preferredName.trim() : "";
+    if (wanted && [...wanted].length <= 255) {
+      const isTaken = existing.some(
+        (tab) => tab.name.toLowerCase() === wanted.toLowerCase(),
+      );
+      if (!isTaken) name = wanted;
+    }
+
     const sheet: SheetRow = {
       id: crypto.randomUUID(),
       projectId,
-      name: `Sheet ${number}`,
+      name,
       type,
       order,
       config: validatedConfig,

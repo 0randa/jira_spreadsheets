@@ -268,7 +268,13 @@ export const addCapacitySheet = async (
     parsed.sprintId,
     searchIssues,
   );
-  const created = await addSheet(projectId, "sprint_capacity", repo, config);
+  const created = await addSheet(
+    projectId,
+    "sprint_capacity",
+    repo,
+    config,
+    parsed.sprintName,
+  );
   const sheetId = created.sheet.id;
   await mutateTemplate(projectId, sheetId, repo, (_sheet, _config, lease) =>
     writeJiraRows(sheetId, rows, lease, repo, sameCapacity),
