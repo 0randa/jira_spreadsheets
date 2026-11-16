@@ -211,6 +211,7 @@ Important Forge SQL / MySQL-compatible behaviours:
 - `font_color VARCHAR(9)` can store values such as `#RRGGBB` or `#RRGGBBAA`; validate supported values before writing. `fill_color` follows the same rule.
 - `v3_009`–`v3_012` add `is_strikethrough`, `fill_color`, `h_align` (`left`/`center`/`right`, NULL = grid default) and `font_family` (up to 64 letters, digits, spaces and `-`) to `cells`. A cleared cell keeps its row while any of the nine format columns is set.
 - `v3_013` adds `borders VARCHAR(256)` to `cells`: JSON text of the sides that have a border, `{ top?, right?, bottom?, left? }`, each `{ color: "#RRGGBB", style }`, saved in that side order. NULL means no borders. A save always replaces the whole set.
+- `jira_row_inputs` holds the same nine format parts as `cells` (`v3_016`–`v3_017` add strikethrough and font family, `v3_018`–`v3_020` add `fill_color`, `h_align` and `borders`), validated by the same `parseCellFormat`. A row input with no value and no format part set is deleted.
 - `created_at` / `updated_at` are database-managed row timestamps. They are not equivalent to Jira change timestamps.
 
 ### 3.5 Migrations

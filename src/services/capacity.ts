@@ -286,14 +286,8 @@ const parseRowFormat = (input: unknown): RowInputFormat => {
   if (!isObject(input)) throw new Error("Format must be an object.");
   const parsed = parseCellFormat(input);
   if (!parsed.ok) throw new Error(parsed.error);
-  const { isBold, isItalic, isStrikethrough, fontFamily, fontSize } = parsed.format;
-  const format: RowInputFormat = {};
-  if (isBold !== undefined) format.isBold = isBold;
-  if (isItalic !== undefined) format.isItalic = isItalic;
-  if (isStrikethrough !== undefined) format.isStrikethrough = isStrikethrough;
-  if (fontFamily !== undefined) format.fontFamily = fontFamily;
-  if (fontSize !== undefined) format.fontSize = fontSize;
-  return format;
+  // a row input takes every part a grid cell does, and only the sent ones are set
+  return parsed.format;
 };
 
 // two inputs for the same cell in one save: later parts win, earlier ones stay

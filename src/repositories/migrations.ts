@@ -222,6 +222,20 @@ migrationRunner
   .enqueue(
     "v3_017_row_inputs_font_family",
     "ALTER TABLE jira_row_inputs ADD COLUMN font_family VARCHAR(64) NULL",
+  )
+  // the rest of the toolbar's styles for custom and Available Hours cells,
+  // same column types as the cells table
+  .enqueue(
+    "v3_018_row_inputs_fill_color",
+    "ALTER TABLE jira_row_inputs ADD COLUMN fill_color VARCHAR(9) NULL",
+  )
+  .enqueue(
+    "v3_019_row_inputs_h_align",
+    "ALTER TABLE jira_row_inputs ADD COLUMN h_align VARCHAR(8) NULL",
+  )
+  .enqueue(
+    "v3_020_row_inputs_borders",
+    "ALTER TABLE jira_row_inputs ADD COLUMN borders VARCHAR(256) NULL",
   );
 
 let migrated: Promise<string[]> | null = null;
