@@ -2,10 +2,12 @@ import { useCallback, useMemo, useState } from 'react'
 import type { RefObject } from 'react'
 import { saveCells } from '@/api/cells'
 import type { CapacityGridHandle } from '@/features/capacity/capacityGrid'
+import { rowFormatToFormatting } from '@/features/grid/grid'
+import type { TableGridHandle } from '@/features/jira-table/JiraTableGrid'
 import { cellKey } from '@/features/grid/types'
 import type {
   BorderLines, CellBorders, CellFormatting, CellInput, CellPosition, CellRange, FontProperty, HAlign,
-  SpreadsheetGridHandle,
+  RowFormatHandle, RowInputFormat, SpreadsheetGridHandle,
 } from '@/features/grid/types'
 import { cellsInRanges, isInRange, rangeBorders } from './rangeFormatting'
 import type { WorksheetSession } from './workbookState'
@@ -33,14 +35,34 @@ export type FormatChange = { position: CellPosition; next: CellFormatting; input
 
 /**
  * Whether the toolbar can format the open sheet's cells here.
- * From Jira can't save formatting yet, capacity sheets format in their own grid,
- * and a sheet that hasn't loaded has no cells to format
+ * From Jira and capacity sheets format in their own grid,
+ * and a cell sheet that hasn't loaded has no cells to format
  *
  * @param session the open worksheet
  * @returns true if its cells take toolbar formatting
  */
 export const canFormatCells = (session: WorksheetSession) =>
-  !session.table && !session.capacity && session.load.state === 'ready'
+  Boolean(session.table || session.capacity) || session.load.state === 'ready'
+
+/**
+ * The format parts a toolbar change sets, as a From Jira or capacity sheet saves them.
+ *
+ * @param input the change as it would go to saveCells
+ * @returns just its format parts
+ */
+export const formatPartsOf = (input: CellInput): RowInputFormat => {
+  const format: RowInputFormat = {}
+  if (input.isBold !== undefined) format.isBold = input.isBold
+  if (input.isItalic !== undefined) format.isItalic = input.isItalic
+  if (input.isStrikethrough !== undefined) format.isStrikethrough = input.isStrikethrough
+  if (input.fontFamily !== undefined) format.fontFamily = input.fontFamily
+  if (input.fontSize !== undefined) format.fontSize = input.fontSize
+  if (input.fontColor !== undefined) format.fontColor = input.fontColor
+  if (input.fillColor !== undefined) format.fillColor = input.fillColor
+  if (input.hAlign !== undefined) format.hAlign = input.hAlign
+  if (input.borders !== undefined) format.borders = input.borders
+  return format
+}
 
 /**
  * The neighbour changes No Border needs.
@@ -90,12 +112,14 @@ export const clearNeighbourBorders = (
  * @param session the open worksheet, or null
  * @param gridRef the cell grid, for its selected blocks
  * @param capacityRef the capacity grid, which formats its own cells
+ * @param tableRef the From Jira table, which formats its own cells
  * @returns the shown formatting, the toolbar handlers and the format error
  */
 export function useCellFormatting(
   session: WorksheetSession | null,
   gridRef: RefObject<SpreadsheetGridHandle>,
   capacityRef: RefObject<CapacityGridHandle>,
+  tableRef: RefObject<TableGridHandle>,
 ) {
   const [formatError, setFormatError] = useState('')
   const [formatOverridesBySheet, setFormatOverridesBySheet] = useState<
@@ -103,6 +127,17 @@ export function useCellFormatting(
   >({})
   const load = session?.load ?? null
   const sessionId = session?.id ?? ''
+
+  /**
+   * The grid that keeps its own formatting, on From Jira and capacity sheets.
+   *
+   * @returns that grid, or null on cell sheets
+   */
+  const rowGrid = (): RowFormatHandle | null => {
+    if (session?.capacity) return capacityRef.current
+    if (session?.table) return tableRef.current
+    return null
+  }
 
   /**
    * Every formatted cell's formatting, keyed by cellKey.
@@ -142,6 +177,9 @@ export function useCellFormatting(
    * @returns its full formatting
    */
   const currentFormatting = (position: CellPosition): CellFormatting => {
+    const grid = rowGrid()
+    if (grid) return rowFormatToFormatting(grid.getFormat(position))
+
     const shown = cellFormatting.get(cellKey(position.rowIdx, position.colIdx))
     if (shown) return shown
 
@@ -169,6 +207,14 @@ export function useCellFormatting(
    * @param changes one entry per cell to change
    */
   const saveFormatting = (sheetId: string, changes: FormatChange[]) => {
+    // From Jira and capacity grids show, save and retry their own changes
+    const grid = rowGrid()
+    if (grid) {
+      const kept = grid.formatCells(changes.map(change => ({ position: change.position, format: formatPartsOf(change.input) })))
+      if (kept === 0) setFormatError("Jira columns can't be formatted.")
+      return
+    }
+
     setFormatOverridesBySheet(previous => {
       const sheetOverrides = new Map(previous[sheetId] ?? [])
       for (const change of changes) {
@@ -228,7 +274,8 @@ export function useCellFormatting(
    * @returns the selected blocks
    */
   const selectedRanges = (position: CellPosition): CellRange[] => {
-    const ranges = gridRef.current?.getSelectedRanges() ?? []
+    const grid = rowGrid() ?? gridRef.current
+    const ranges = grid?.getSelectedRanges() ?? []
     if (ranges.length > 0) return ranges
     return [{ firstRow: position.rowIdx, lastRow: position.rowIdx, firstCol: position.colIdx, lastCol: position.colIdx }]
   }
@@ -246,16 +293,7 @@ export function useCellFormatting(
    * @param fontColor the new colour, only for fontColor
    */
   const toggleFormatting = (position: CellPosition, property: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
-    // From Jira can't save formatting yet; its format controls are greyed out
-    if (!session || session.table) return
-
-    // capacity sheets keep their formatting in the capacity grid, one cell at a time
-    if (session.capacity) {
-      capacityRef.current?.toggleFormat(position, property, font, fontSize, fontColor)
-      return
-    }
-
-    if (!canFormatCells(session)) return
+    if (!session || !canFormatCells(session)) return
 
     // decided once from the active cell, so every cell ends up the same
     const isOn = property === 'isBold' || property === 'isItalic' || property === 'isStrikethrough'

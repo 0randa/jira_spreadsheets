@@ -5,7 +5,7 @@ import { getSheet } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 import { SAVED_STATUS } from '@/features/grid/saveQueue'
 import type { SaveStatus } from '@/features/grid/saveQueue'
-import { nextColumnName, rowsToData, uniqueColumnName } from './table'
+import { mergeRowInputs, nextColumnName, rowsToData, uniqueColumnName } from './table'
 
 export type TableSnapshot = {
   rows: FromJiraRow[]
@@ -56,6 +56,11 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
 
   // custom values save one batch at a time; edits made meanwhile merge into the next batch
   const pending = new Map<string, RowInput>()
+  /** Adds an input to the next batch, on top of anything waiting for the same cell. */
+  const queue = (input: RowInput) => {
+    const older = pending.get(inputKey(input))
+    pending.set(inputKey(input), older ? mergeRowInputs(older, input) : input)
+  }
   let failed = ''
   let inFlight = false
   const saveStatus = (): SaveStatus => ({
@@ -74,8 +79,11 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     saveRowInputs({ sheetId, inputs: batch }).then(
       () => { failed = '' },
       (error: unknown) => {
-        // put the batch back, unless the value was edited again meanwhile
-        for (const input of batch) if (!pending.has(inputKey(input))) pending.set(inputKey(input), input)
+        // put the batch back under anything newer for the same cell
+        for (const input of batch) {
+          const newer = pending.get(inputKey(input))
+          pending.set(inputKey(input), newer ? mergeRowInputs(input, newer) : input)
+        }
         failed = toMessage(error)
       },
     ).finally(() => {
@@ -133,8 +141,24 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
       for (const input of inputs) {
         const row = rows.get(input.rowKey)
         if (row) row.inputs = { ...row.inputs, [input.columnKey]: input.value ?? null }
-        pending.set(inputKey(input), input)
+        queue(input)
       }
+      flush()
+    },
+    /** Shows the toolbar's format changes on their cells straight away and saves them. */
+    format(inputs: RowInput[]) {
+      if (!alive || inputs.length === 0) return
+      revision++
+      // new row objects, so the grid repaints; the shown values don't change
+      const rows = state.rows.map(row => {
+        const mine = inputs.filter(input => input.rowKey === row.rowKey)
+        if (mine.length === 0) return row
+        const formats = { ...row.formats }
+        for (const input of mine) formats[input.columnKey] = { ...formats[input.columnKey], ...input.format }
+        return { ...row, formats }
+      })
+      for (const input of inputs) queue(input)
+      update({ rows })
       flush()
     },
     whenSaved,

@@ -4,7 +4,9 @@ import type { CellChange, ChangeSource } from 'handsontable'
 
 // Local grid definitions: cell types, dimensions, and coordinate keys
 import { COL_COUNT, ROW_COUNT, cellKey } from './types'
-import type { Cell, CellInput, CellPosition, JqlValue } from './types'
+import type {
+  BorderSide, Cell, CellBorders, CellFormatting, CellInput, CellPosition, CellRange, JqlValue, RowInputFormat,
+} from './types'
 
 export type LoadedGrid = {
   data: string[][]
@@ -141,3 +143,100 @@ export const selectOnOpen = (hot: Pick<Handsontable, 'selectCell'> | null | unde
   if (!hot || !position) return
   hot.selectCell(position.rowIdx, position.colIdx, position.rowIdx, position.colIdx, true, false)
 }
+
+/** One inset shadow along a cell side, `width` pixels in from the edge. */
+const insetLine = (side: keyof CellBorders, width: number, colour: string) => {
+  if (side === 'top') return `inset 0 ${width}px 0 ${colour}`
+  if (side === 'bottom') return `inset 0 -${width}px 0 ${colour}`
+  if (side === 'left') return `inset ${width}px 0 0 ${colour}`
+  return `inset -${width}px 0 0 ${colour}`
+}
+
+/**
+ * The shadows that draw one border side.
+ * earlier shadows paint over later ones, so a double line is
+ * a line at 1px, a gap in the cell's background at 2px, and a line at 3px
+ */
+const sideShadows = (side: keyof CellBorders, line: BorderSide, gapColour: string) => {
+  if (line.style === 'double') {
+    return [
+      insetLine(side, 1, line.color),
+      insetLine(side, 2, gapColour),
+      insetLine(side, 3, line.color),
+    ]
+  }
+  if (line.style === 'thick') return [insetLine(side, 3, line.color)]
+  if (line.style === 'medium') return [insetLine(side, 2, line.color)]
+  // thin, dashed and dotted are all drawn as one solid pixel
+  return [insetLine(side, 1, line.color)]
+}
+
+/**
+ * Styles a cell's td from its formatting. Borders are drawn as inset shadows:
+ * a real CSS border would make the cell a pixel bigger and push it out of
+ * line with the row and column headers.
+ *
+ * @param td the cell element Handsontable is rendering
+ * @param formatting the cell's formatting, if it has any
+ */
+export const applyStyle = (td: HTMLTableCellElement, formatting: CellFormatting | undefined) => {
+  td.style.fontWeight = formatting?.isBold ? 'bold' : ''
+  td.style.fontStyle = formatting?.isItalic ? 'italic' : ''
+  td.style.textDecoration = formatting?.isStrikethrough ? 'line-through' : ''
+  td.style.fontFamily = formatting?.fontFamily ?? ''
+  td.style.fontSize = formatting?.fontSize ? `${formatting.fontSize}px` : ''
+  td.style.color = formatting?.fontColor ?? ''
+  td.style.backgroundColor = formatting?.fillColor ?? ''
+  td.style.textAlign = formatting?.hAlign ?? ''
+
+  const borders = formatting?.borders
+  // the gap in a double line should look like the cell behind it
+  const gapColour = formatting?.fillColor ?? 'var(--ds-surface, #FFFFFF)'
+  const shadows: string[] = []
+  if (borders?.top) shadows.push(...sideShadows('top', borders.top, gapColour))
+  if (borders?.right) shadows.push(...sideShadows('right', borders.right, gapColour))
+  if (borders?.bottom) shadows.push(...sideShadows('bottom', borders.bottom, gapColour))
+  if (borders?.left) shadows.push(...sideShadows('left', borders.left, gapColour))
+  td.style.boxShadow = shadows.join(', ')
+}
+
+/**
+ * Every selected block in a Handsontable grid, Ctrl-click adds more.
+ *
+ * @param hot the grid, null or undefined before it's ready
+ * @returns the blocks, [] with nothing selected
+ */
+export const selectedRangesOf = (hot: Pick<Handsontable, 'getSelected'> | null | undefined): CellRange[] => {
+  // each is [startRow, startCol, endRow, endCol], in the order it was dragged
+  const selected = hot?.getSelected() ?? []
+  const ranges: CellRange[] = []
+  for (const [startRow, startCol, endRow, endCol] of selected) {
+    // clicking a header selects from -1, which is the header itself
+    ranges.push({
+      firstRow: Math.max(0, Math.min(startRow, endRow)),
+      lastRow: Math.max(0, startRow, endRow),
+      firstCol: Math.max(0, Math.min(startCol, endCol)),
+      lastCol: Math.max(0, startCol, endCol),
+    })
+  }
+  return ranges
+}
+
+/**
+ * A From Jira or capacity cell's saved format, as the full formatting the toolbar and styler use.
+ * parts it doesn't have get the defaults
+ *
+ * @param format the cell's saved format, if any
+ * @returns its full formatting
+ */
+export const rowFormatToFormatting = (format: RowInputFormat | undefined): CellFormatting => ({
+  isBold: format?.isBold ?? false,
+  isItalic: format?.isItalic ?? false,
+  isStrikethrough: format?.isStrikethrough ?? false,
+  fontFamily: format?.fontFamily ?? null,
+  fontSize: format?.fontSize ?? null,
+  fontColor: format?.fontColor ?? null,
+  fillColor: format?.fillColor ?? null,
+  hAlign: format?.hAlign ?? null,
+  borders: format?.borders ?? null,
+})

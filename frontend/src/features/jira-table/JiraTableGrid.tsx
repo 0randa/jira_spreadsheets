@@ -4,15 +4,16 @@ import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type Handsontable from 'handsontable'
 import { HyperFormula } from 'hyperformula'
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
-import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
+import type { RowInput } from '../../../../shared/api'
+import type { CellPosition, RowFormatHandle, SpreadsheetGridHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
-import { selectOnOpen } from '@/features/grid/grid'
+import { applyStyle, rowFormatToFormatting, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import '@/features/grid/SpreadsheetGrid.css'
 import '@/features/grid/registerHandsontable'
-import { JIRA_COLUMNS, changesToRenames, changesToRowInputs } from './table'
+import { JIRA_COLUMNS, changesToRenames, changesToRowInputs, rowCellAt } from './table'
 import type { TableSnapshot, TableState } from './tableState'
 
 /** What the table needs from its owner: table state, a snapshot, and the remembered cell. */
@@ -26,6 +27,9 @@ type Props = {
 
 /** How many leading columns are read-only Jira fields. */
 const JIRA_COUNT = JIRA_COLUMNS.length
+
+/** What the toolbar and formula bar can ask the From Jira table to do. */
+export type TableGridHandle = SpreadsheetGridHandle & RowFormatHandle
 
 /**
  * Undoes or redoes the last user action, if there is one.
@@ -54,12 +58,26 @@ const selectedColumnsOf = (instance: Handsontable | null | undefined) => {
  * The From Jira table. Lettered like a normal sheet; row 1 names the columns.
  * Jira columns are read-only, custom columns take values and formulas
  */
-export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
+export const JiraTableGrid = forwardRef<TableGridHandle, Props>(
   function JiraTableGrid({ table, snapshot, selectedCell, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
     /** The mounted Handsontable instance, if any. */
     const hot = () => hotRef.current?.hotInstance
     const engine = useMemo(() => HyperFormula.buildEmpty({ licenseKey: 'internal-use-in-handsontable' }), [])
+
+    /**
+     * A cell's saved formatting, from the latest snapshot.
+     *
+     * @param position the cell, or null
+     * @returns its format, or undefined for Jira cells and cells with none
+     */
+    const formatOf = useCallback((position: CellPosition | null) => {
+      if (!position) return undefined
+      const { rows, customColumns } = table.getSnapshot()
+      const keys = rowCellAt(rows, customColumns, position)
+      if (!keys) return undefined
+      return rows[position.rowIdx - 1].formats?.[keys.columnKey]
+    }, [table])
 
     // remote reloads wait while a custom value is being typed
     useEffect(() => table.attach(() => Boolean(hot()?.getActiveEditor()?.isOpened())), [table])
@@ -135,9 +153,23 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
         const text = await navigator.clipboard.readText().catch(() => '')
         if (text) hot()?.getPlugin('copyPaste').paste(text)
       },
-      // From Jira can't save formatting yet, so the toolbar never formats a range here
-      getSelectedRanges: () => [],
-    }), [])
+      getSelectedRanges: () => selectedRangesOf(hot()),
+      // reads the latest snapshot, since this handle is only built once
+      getFormat: position => formatOf(position),
+      formatCells: changes => {
+        const { rows, customColumns } = table.getSnapshot()
+        const inputs: RowInput[] = []
+        for (const { position, format } of changes) {
+          const keys = rowCellAt(rows, customColumns, position)
+          if (keys) inputs.push({ ...keys, format })
+        }
+        table.format(inputs)
+        return inputs.length
+      },
+    }), [table, formatOf])
+
+    // repaint when a format change or reload gives new rows
+    useEffect(() => { hot()?.render() }, [snapshot.rows])
 
     return (
       <HotTable
@@ -157,6 +189,7 @@ export const JiraTableGrid = forwardRef<SpreadsheetGridHandle, Props>(
           readOnly: col < JIRA_COUNT,
           className: row === 0 ? 'jira-name-row' : '',
         })}
+        afterRenderer={(td, rowIdx, colIdx) => applyStyle(td, rowFormatToFormatting(formatOf({ rowIdx, colIdx })))}
         undoRedo
         formulas={{ engine }}
         outsideClickDeselects={false}

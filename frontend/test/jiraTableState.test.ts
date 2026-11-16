@@ -166,3 +166,18 @@ test('a remote change waits while the user is typing in the table', async () => 
   await table.remote()
   expect(table.getSnapshot().rows).toHaveLength(1)
 })
+
+test('a format and a value for the same cell both go out in the next batch, and the format shows at once', async () => {
+  const first = deferred<{ saved: number }>()
+  vi.mocked(saveRowInputs).mockReturnValueOnce(first.promise)
+  const table = createTableState('s1', response([issue('1'), issue('2')]))
+  table.edit([{ rowKey: 'issue:2', columnKey: 'custom:n', value: 'x' }])
+  table.edit([{ rowKey: 'issue:1', columnKey: 'custom:n', value: 'a' }])
+  table.format([{ rowKey: 'issue:1', columnKey: 'custom:n', format: { isBold: true } }])
+  expect(table.getSnapshot().rows[0].formats).toEqual({ 'custom:n': { isBold: true } })
+  first.resolve({ saved: 1 })
+  await tick()
+  expect(saveRowInputs).toHaveBeenLastCalledWith({ sheetId: 's1', inputs: [
+    { rowKey: 'issue:1', columnKey: 'custom:n', value: 'a', format: { isBold: true } },
+  ] })
+})

@@ -13,8 +13,9 @@ export type {
   CellBorders,
   BorderSide,
   BorderStyle,
+  RowInputFormat,
 } from '../../../../shared/api'
-import type { BorderStyle, CellBorders, HAlign } from '../../../../shared/api'
+import type { BorderStyle, CellBorders, HAlign, RowInputFormat } from '../../../../shared/api'
 
 // must match ROW_COUNT / COL_COUNT in src/services/sheet.ts
 export const ROW_COUNT = 200
@@ -86,4 +87,20 @@ export type SpreadsheetGridHandle = {
   paste: () => Promise<void>
   /** Every selected block, Ctrl-click adds more; [] with nothing selected. */
   getSelectedRanges: () => CellRange[]
+}
+
+/** One cell's toolbar change on a From Jira or capacity sheet: only the parts that change. */
+export type RowFormatChange = { position: CellPosition; format: RowInputFormat }
+
+/**
+ * What the toolbar's formatting needs from a From Jira or capacity grid.
+ * these sheets save formatting per row and column key, not per cell
+ */
+export type RowFormatHandle = {
+  /** Every selected block, [] with nothing selected. */
+  getSelectedRanges: () => CellRange[]
+  /** A cell's saved formatting, undefined when it has none or can't have any. */
+  getFormat: (position: CellPosition | null) => RowInputFormat | undefined
+  /** Shows and saves the changes, skipping Jira cells; returns how many it kept. */
+  formatCells: (changes: RowFormatChange[]) => number
 }
