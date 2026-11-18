@@ -1036,14 +1036,51 @@ components:
 
     RowInput:
       type: object
-      required: [rowKey, columnKey, value]
+      required: [rowKey, columnKey]
       properties:
         rowKey:
           type: string
         columnKey:
           type: string
         value:
+          description: Left out keeps the saved value (a formatting-only save).
           $ref: '#/components/schemas/RowInputValue'
+        format:
+          $ref: '#/components/schemas/RowInputFormat'
+
+    RowInputFormat:
+      type: object
+      description: >
+        A custom or Available Hours cell's formatting. On save, a part left out
+        keeps its saved value; on read, only non-default parts are present.
+      properties:
+        isBold:
+          type: boolean
+        isItalic:
+          type: boolean
+        isStrikethrough:
+          type: boolean
+        fontFamily:
+          type: string
+          nullable: true
+        fontSize:
+          type: integer
+          nullable: true
+        fontColor:
+          type: string
+          nullable: true
+        fillColor:
+          type: string
+          nullable: true
+        hAlign:
+          type: string
+          enum: [left, center, right]
+          nullable: true
+        borders:
+          description: The whole border set; null or {} clears it.
+          allOf:
+            - $ref: "#/components/schemas/CellBorders"
+          nullable: true
 
     SprintCapacityRow:
       type: object
@@ -1074,6 +1111,11 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/RowInputValue'
+        formats:
+          type: object
+          description: Formatting by column key; columns with none are left out.
+          additionalProperties:
+            $ref: '#/components/schemas/RowInputFormat'
     Error:
       type: object
       description: What the rejected `invoke` gives you. Forge may wrap `message`.
@@ -1523,6 +1565,11 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/RowInputValue'
+        formats:
+          type: object
+          description: Formatting by column key; columns with none are left out.
+          additionalProperties:
+            $ref: '#/components/schemas/RowInputFormat'
 
     GetSheetResponse:
       type: object

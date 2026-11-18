@@ -85,6 +85,79 @@ test("slice 4: row and input SQL round-trip numeric and text values", async () =
   ]);
 });
 
+test("row input colour, fill, align and borders are written and read back", async () => {
+  const borders = { top: { color: "#000000", style: "thin" } };
+  execute.mockResolvedValue({ rows: { affectedRows: 1 } });
+  await writeRowInputs(
+    lease,
+    [
+      {
+        rowKey: "issue:1",
+        columnKey: "custom:notes",
+        format: {
+          fontColor: "#FF0000",
+          fillColor: "#FFFF00",
+          hAlign: "center",
+          borders: { top: { color: "#000000", style: "thin" } },
+        },
+      },
+    ],
+    "user",
+  );
+  const [insert, cleanup] = prepare.mock.calls.map(([query]) => query);
+  expect(insert).toContain("font_color, fill_color, h_align, borders");
+  expect(bindParams.mock.calls[0]).toContain(JSON.stringify(borders));
+  // a row with only these parts still counts as carrying something
+  expect(cleanup).toContain("fill_color IS NULL");
+  expect(cleanup).toContain("borders IS NULL");
+
+  execute.mockResolvedValueOnce({
+    rows: [
+      {
+        rowKey: "issue:1",
+        columnKey: "custom:notes",
+        value: null,
+        valueType: null,
+        isBold: 0,
+        isItalic: 0,
+        isStrikethrough: 0,
+        fontFamily: null,
+        fontSize: null,
+        fontColor: "#FF0000",
+        fillColor: "#FFFF00",
+        hAlign: "center",
+        borders: JSON.stringify(borders),
+      },
+    ],
+  });
+  expect((await listRowInputs("s1"))[0].format).toEqual({
+    fontColor: "#FF0000",
+    fillColor: "#FFFF00",
+    hAlign: "center",
+    borders,
+  });
+});
+
+test("an empty border set is saved as no borders", async () => {
+  execute.mockResolvedValue({ rows: { affectedRows: 1 } });
+  await writeRowInputs(
+    lease,
+    [{ rowKey: "issue:1", columnKey: "custom:notes", format: { borders: {} } }],
+    "user",
+  );
+  expect(bindParams.mock.calls[0]).toEqual([
+    "issue:1",
+    "custom:notes",
+    "user",
+    null,
+    "s1",
+    "10000",
+    "token",
+    "s1",
+    "issue:1",
+  ]);
+});
+
 test("slices 5/6: row and input writes are fenced by project, sheet type and lease", async () => {
   execute.mockResolvedValue({ rows: { affectedRows: 1 } });
   await upsertJiraRows(lease, [

@@ -13,10 +13,10 @@ import {
   useState,
 } from 'react'
 
-import type { CustomColumn, RowInput, RowInputFormat } from '../../../../shared/api'
-import type { CellPosition, FontProperty } from '@/features/grid/types'
+import type { CustomColumn, RowInput } from '../../../../shared/api'
+import type { CellPosition, RowFormatHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
-import { USER_SOURCES, selectOnOpen } from '@/features/grid/grid'
+import { USER_SOURCES, applyStyle, rowFormatToFormatting, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
 import {
   ALLOCATED_COL,
@@ -45,7 +45,7 @@ import '@/features/grid/SpreadsheetGrid.css'
 import '@/features/grid/registerHandsontable'
 
 /** What the toolbar and formula bar can ask the capacity grid to do. */
-export type CapacityGridHandle = {
+export type CapacityGridHandle = RowFormatHandle & {
   copy: () => void
   paste: () => Promise<void>
   commitEdit: () => void
@@ -54,14 +54,8 @@ export type CapacityGridHandle = {
   editCell: (position: CellPosition, text: string) => void
   undo: () => void
   redo: () => void
-  getFormat: (position: CellPosition | null) => RowInputFormat | undefined
-  toggleFormat: (
-    position: CellPosition,
-    property: FontProperty,
-    font: string | null,
-    fontSize: number | null,
-    fontColor: string | null,
-  ) => void
+  // the shown values, header row included, for the toolbar's Sum
+  getData: () => unknown[][]
 }
 
 /** The capacity grid's props. */
@@ -119,24 +113,6 @@ const nonNegative = (
   done: (valid: boolean) => void,
 ) => done(isValidAvailableHours(value))
 
-/**
- * Applies a cell's saved bold, italic, font and colour to its element.
- * a missing format clears them, since Handsontable reuses cell elements
- *
- * @param td the cell element
- * @param format the cell's saved format, if any
- */
-const styleCell = (
-  td: HTMLTableCellElement,
-  format: RowInputFormat | undefined,
-) => {
-  td.style.fontWeight = format?.isBold ? 'bold' : ''
-  td.style.fontStyle = format?.isItalic ? 'italic' : ''
-  td.style.textDecoration = format?.isStrikethrough ? 'line-through' : ''
-  td.style.fontFamily = format?.fontFamily ?? ''
-  td.style.fontSize = format?.fontSize ? `${format.fontSize}px` : ''
-  td.style.color = format?.fontColor ?? ''
-}
 // Utilisation is the built-in column named Utilisation (either spelling),
 // falling back to the last built-in column
 const foundUtilisation = BUILT_IN.findIndex(name => /^utili[sz]ation/i.test(name))
@@ -356,42 +332,25 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
             ? cellFormat(position.rowIdx, position.colIdx)
             : undefined,
 
-        toggleFormat: (
-          { rowIdx, colIdx },
-          property,
-          font,
-          fontSize,
-          fontColor,
-        ) => {
+        getData: () => hotRef.current?.hotInstance?.getData() ?? [],
+
+        getSelectedRanges: () => selectedRangesOf(hotRef.current?.hotInstance),
+
+        formatCells: changes => {
           const { rows, customColumns } = capacity.getSnapshot()
-          const row = rows[rowIdx - 1]
-          const columnKey = columnKeyAt(customColumns, colIdx)
+          const inputs: RowInput[] = []
 
-          if (!row || !columnKey) return
-
-          const current = row.formats?.[columnKey] ?? {}
-
-          let format: RowInputFormat
-
-          if (property === 'fontFamily') {
-            format = { fontFamily: font }
-          } else if (property === 'fontSize') {
-            format = { fontSize }
-          } else if (property === 'fontColor') {
-            format = { fontColor }
-          } else {
-            format = {
-              [property]: !current[property],
-            } as RowInputFormat
+          for (const { position, format } of changes) {
+            // row 0 names the columns, people start on row 1
+            const row = position.rowIdx > 0 ? rows[position.rowIdx - 1] : undefined
+            const columnKey = columnKeyAt(customColumns, position.colIdx)
+            if (row && columnKey) {
+              inputs.push({ rowKey: row.rowKey, columnKey, format })
+            }
           }
 
-          capacity.setInputs([
-            {
-              rowKey: row.rowKey,
-              columnKey,
-              format,
-            },
-          ])
+          if (inputs.length) capacity.setInputs(inputs)
+          return inputs.length
         },
       }),
       [capacity, cellFormat],
@@ -588,9 +547,8 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       value: unknown,
     ) => {
       // row 0's look comes from the headerCell class
-      let format: RowInputFormat | undefined
-      if (row > 0) format = cellFormat(row, col)
-      styleCell(td, format)
+      const format = row > 0 ? cellFormat(row, col) : undefined
+      applyStyle(td, rowFormatToFormatting(format))
 
       if (col === UTILISATION_COL) paintUtilisation(td, row > 0 ? value : null)
 

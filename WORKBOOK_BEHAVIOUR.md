@@ -483,7 +483,7 @@
 - Frontend:
   - Status: ✅ Implemented locally; hosted verification pending.
   - How:
-    - From Jira sheets use the normal toolbar. Its Filter (Basic/JQL, no Metric) sets the sheet filter. Undo/redo, copy/paste and Sum work; the formatting controls are greyed out because these sheets can't save formatting yet.
+    - From Jira sheets use the normal toolbar. Its Filter (Basic/JQL, no Metric) sets the sheet filter. Undo/redo, copy/paste, Sum and every formatting control work on custom-column cells; formatting is saved per issue and column, so it stays with its issue when rows reorder. Jira columns and the name row aren't formatted: a selection with no custom cell shows "Jira columns can't be formatted.", and Sum only writes into a custom column.
     - Right-click, as in Excel/Sheets: Cut, Copy, Insert column left, Insert column right, Rename column and Delete column. Insert adds as many columns as are selected, named Column1, Column2…; Delete removes every selected column and its values. Jira columns can't be renamed, deleted or have columns inserted between them.
     - A custom column is renamed by editing its name cell in row 1 (double-click, type, or Rename column). Like an Excel table header, a name another column already has gets the next number (Notes → Notes2), and a blank name keeps the old one.
     - Basic Save and JQL Run both save the sheet filter through `setFromJiraFilter`. If the JQL changes and any custom value exists, a confirm dialog warns first; Cancel sends nothing.
@@ -516,7 +516,7 @@
     - Columns are lettered A, B, C… like a normal sheet. Row 1 is a locked row naming them: Key, Summary, Status, Assignee, Type and Priority (read-only), then the custom columns. Issues start on row 2.
     - Custom cells take text or formulas. A formula's references follow their cell, as in Excel/Sheets: when Jira reorders rows or a column is inserted, the letters and rows update; a reference to a deleted column or an issue that left the filter becomes `#REF!`.
     - Custom values save per issue row key. Refresh Jira data and live events from other viewers reload the rows; a reload never replaces a value being typed or not yet saved.
-    - Formatting, undo history across reloads and the cell-level Jira Query aren't available on these sheets. Export includes the name row.
+    - Undo history across reloads and the cell-level Jira Query aren't available on these sheets. Export includes the name row.
   - Justification:
     - Row keys, not positions, keep a value on its issue when rows are added, removed or reordered.
 
@@ -542,7 +542,8 @@
 - Frontend:
   - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
     - Capacity sheets use the shared toolbar with no Jira Query or Metric control. Refresh Jira data re-reads the sheet's sprint.
-  - How: `WorkbookShell` passes no `queryControl` when the session has a capacity store; refresh goes through `createCapacityRefreshController` (`capacity/capacitySync.ts`).
+    - Every formatting control works on Available (hrs) and custom-column cells, saved per assignee and column; Jira columns aren't formatted. Sum writes its formula into a custom column only. The capacity grid doesn't evaluate formulas, so the formula shows as text.
+  - How: `WorkbookShell` passes no `queryControl` when the session has a capacity store; refresh goes through `createCapacityRefreshController` (`capacity/capacitySync.ts`). Toolbar formatting goes through `useCellFormatting` to the grid's `formatCells`, which saves through `saveRowInputs`.
   - Justification: The sprint fixes the sheet's Jira data, so there is no query for the user to write.
 
 - Backend:

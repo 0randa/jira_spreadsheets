@@ -94,6 +94,35 @@ test("slice 5: save, reload, clear, zero and validation of changed inputs", asyn
   expect(sheet.jiraChangedAt).toBe(changedAt);
 });
 
+test("a row input keeps colour, fill, align and borders, and rejects a bad align", async () => {
+  const { repo } = capacityFixture();
+  await populate(repo);
+  const format = {
+    fontColor: "#FF0000",
+    fillColor: "#FFFF00",
+    hAlign: "center" as const,
+    borders: { top: { color: "#000000", style: "thin" as const } },
+  };
+  await saveProjectRowInputs(
+    "10000",
+    "user",
+    "s1",
+    [{ rowKey: "assignee:alice", columnKey: "available_hours", format }],
+    repo,
+  );
+  const loaded = await loadSheet("10000", repo, "s1", repo);
+  expect(loaded.rows?.[0].formats).toEqual({ available_hours: format });
+
+  const badAlign = {
+    rowKey: "assignee:alice",
+    columnKey: "available_hours",
+    format: { hAlign: "middle" },
+  };
+  await expect(
+    saveProjectRowInputs("10000", "user", "s1", [badAlign], repo),
+  ).rejects.toThrow();
+});
+
 test("slice 5: validate the whole changed-input batch before writing any values", async () => {
   const { repo, inputs } = capacityFixture();
   await populate(repo);

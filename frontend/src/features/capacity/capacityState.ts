@@ -40,6 +40,9 @@ const pruneFormat = (format: RowInputFormat): RowInputFormat => {
   if (format.fontFamily) next.fontFamily = format.fontFamily
   if (format.fontSize) next.fontSize = format.fontSize
   if (format.fontColor) next.fontColor = format.fontColor
+  if (format.fillColor) next.fillColor = format.fillColor
+  if (format.hAlign) next.hAlign = format.hAlign
+  if (format.borders && Object.keys(format.borders).length > 0) next.borders = format.borders
   return next
 }
 
