@@ -138,6 +138,9 @@ const styleCell = (
   td.style.color = format?.fontColor ?? ''
 }
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const roundHours = (n: number) => Math.round(n * 100) / 100
+
 /**
  * The Sprint Capacity table: one row per person, then custom columns.
  * row 1 names the columns; only Available (hrs) and custom columns are editable
@@ -557,9 +560,40 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
         td.removeAttribute('title')
       }
     }
-
+    const { rows, unassigned } = snapshot
+    const assignedTickets = rows.reduce(
+      (sum, row) => sum + (row.jiraValues.issueCount ?? 0),
+      0,
+    )
+    // false until a sheet saved before counts existed has refreshed once
+    const countsKnown = rows.every(
+      row => typeof row.jiraValues.issueCount === 'number',
+    )
+    const totalTickets = assignedTickets + (unassigned?.tickets ?? 0)
+    const unassignedDetail = unassigned
+      ? [
+          unassigned.hours > 0 ? `${roundHours(unassigned.hours)}h estimated` : '',
+          unassigned.missing > 0 ? `${unassigned.missing} without an estimate` : '',
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : ''
     return (
       <div className={styles.root}>
+        {countsKnown && totalTickets > 0 && (
+          <div className={styles.summary}>
+            <p className={styles.notice}>
+              {plural(totalTickets, 'ticket')} in this sprint
+              {rows.length > 0 && ` · ${assignedTickets} assigned to ${plural(rows.length, 'person', 'people')}`}
+            </p>
+            {unassigned && unassigned.tickets > 0 && (
+              <p role="status" className={`${styles.notice} ${styles.warn}`}>
+                ⚠ {plural(unassigned.tickets, 'unassigned ticket')}
+                {unassignedDetail && ` (${unassignedDetail})`}, not counted in anyone's hours
+              </p>
+            )}
+          </div>
+        )}
         <div className={styles.table}>
           {snapshot.rows.length === 0 ? (
             <p

@@ -32,3 +32,5 @@
 .dialogTitle { margin: 0; font-size: 16px; font-weight: 600; color: var(--ds-text, #172b4d); }
 .dialogText { margin: 0; font-size: 14px; color: var(--ds-text-subtle, #5e6c84); }
 .dialogActions { display: flex; justify-content: flex-end; gap: 8px; }
+.summary { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 12px; }
+.warn { color: var(--ds-text-warning, #974f0c); }

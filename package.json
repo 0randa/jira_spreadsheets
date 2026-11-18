@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.1",
+    "@types/papaparse": "^5.5.2",
     "@vitest/coverage-v8": "^4.1.11",
     "eslint": "^8.56.0",
     "eslint-plugin-react-hooks": "^4.6.0",
@@ -38,6 +39,7 @@
     "@forge/realtime": "^1.0.3",
     "@forge/resolver": "2.0.0",
     "@forge/sql": "^4.0.8",
-    "hyperformula": "^3.5.0"
+    "hyperformula": "^3.5.0",
+    "papaparse": "^5.7.1"
   }
 }

@@ -2,12 +2,34 @@ import type { CustomColumn, GetSheetResponse, RowInput, RowInputFormat, SprintCa
 import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs } from '@/api/capacity'
 import { createRowInputQueue } from './capacityQueue'
 
+// must match UNASSIGNED_ROW_KEY in src/services/sprint.ts
+const UNASSIGNED_ROW_KEY = 'unassigned'
+
+export type UnassignedWork = { tickets: number; hours: number; missing: number }
+
 export type CapacitySnapshot = {
   rows: SprintCapacityRow[]
+  unassigned: UnassignedWork | null
   customColumns: CustomColumn[]
   version: number // bumped only when the table must be rebuilt, never on local edits
   notice: string
 }
+
+// the backend sends unassigned work as one reserved row. It isn't a person, so it never reaches the table
+const splitRows = (all: SprintCapacityRow[]) => {
+  const reserved = all.find(row => row.rowKey === UNASSIGNED_ROW_KEY)
+  const unassigned: UnassignedWork | null = reserved
+    ? {
+        tickets: reserved.jiraValues.issueCount ?? 0,
+        hours: reserved.jiraValues.allocatedHours,
+        missing: reserved.jiraValues.missingEstimateCount ?? 0,
+      }
+    : null
+  return { rows: all.filter(row => row.rowKey !== UNASSIGNED_ROW_KEY), unassigned }
+}
+
+const sameUnassigned = (a: UnassignedWork | null, b: UnassignedWork | null) =>
+  a?.tickets === b?.tickets && a?.hours === b?.hours && a?.missing === b?.missing
 
 // non-default parts only, same shape and key order the server returns
 const pruneFormat = (format: RowInputFormat): RowInputFormat => {
@@ -17,6 +39,7 @@ const pruneFormat = (format: RowInputFormat): RowInputFormat => {
   if (format.isStrikethrough) next.isStrikethrough = true
   if (format.fontFamily) next.fontFamily = format.fontFamily
   if (format.fontSize) next.fontSize = format.fontSize
+  if (format.fontColor) next.fontColor = format.fontColor
   return next
 }
 
@@ -59,8 +82,10 @@ const failureMessage = (error: unknown, fallback: string) =>
 
 export function createCapacityState(sheetId: string, response: GetSheetResponse) {
   const queue = createRowInputQueue(inputs => saveRowInputs(sheetId, inputs))
+  const initial = splitRows((response.rows ?? []) as SprintCapacityRow[])
   let snapshot: CapacitySnapshot = {
-    rows: (response.rows ?? []) as SprintCapacityRow[],
+    rows: initial.rows,
+    unassigned: initial.unassigned,
     customColumns: response.config?.customColumns ?? [],
     version: 0,
     notice: '',
@@ -82,9 +107,17 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
       const customColumns = next.config?.customColumns ?? []
       // keep edits the server hasn't confirmed yet, so a refresh can't revert them on screen
       const unsaved = queue.unsaved()
-      const rows = ((next.rows ?? []) as SprintCapacityRow[]).map(row => withInputs(row, unsaved))
-      if (fingerprint(rows, customColumns) === fingerprint(snapshot.rows, snapshot.customColumns)) return
-      snapshot = { ...snapshot, rows, customColumns, version: snapshot.version + 1 }
+      const split = splitRows((next.rows ?? []) as SprintCapacityRow[])
+      const rows = split.rows.map(row => withInputs(row, unsaved))
+      if (fingerprint(rows, customColumns) === fingerprint(snapshot.rows, snapshot.customColumns)) {
+        // the table is unchanged, but the unassigned note may not be
+        if (!sameUnassigned(split.unassigned, snapshot.unassigned)) {
+          snapshot = { ...snapshot, unassigned: split.unassigned }
+          emit()
+        }
+        return
+      }
+      snapshot = { ...snapshot, rows, customColumns, unassigned: split.unassigned, version: snapshot.version + 1 }
       queue.prune(new Set(rows.map(row => row.rowKey))) // drop queued edits for removed assignees
       emit()
     },
