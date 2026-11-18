@@ -137,6 +137,48 @@ const styleCell = (
   td.style.fontSize = format?.fontSize ? `${format.fontSize}px` : ''
   td.style.color = format?.fontColor ?? ''
 }
+// Utilisation is the built-in column named Utilisation (either spelling),
+// falling back to the last built-in column
+const foundUtilisation = BUILT_IN.findIndex(name => /^utili[sz]ation/i.test(name))
+const UTILISATION_COL = foundUtilisation >= 0 ? foundUtilisation : FIXED - 1
+
+// over OVER_PERCENT is overloaded, FULL_PERCENT up to that is full, below has room
+const OVER_PERCENT = 100
+const FULL_PERCENT = 90
+
+const TONES = {
+  danger: { background: 'var(--ds-background-accent-red-subtler, #ffd5d2)', text: 'var(--ds-text-danger, #ae2e24)' },
+  warning: { background: 'var(--ds-background-accent-yellow-subtler, #f8e6a0)', text: 'var(--ds-text, #172b4d)' },
+  success: { background: 'var(--ds-background-accent-green-subtler, #baf3db)', text: 'var(--ds-text, #172b4d)' },
+}
+
+/**
+ * Colours a Utilisation cell by how full the person is.
+ * reads the percentage from the cell's value, and clears the colour when
+ * there isn't one, since Handsontable reuses cell elements.
+ * !important so a stylesheet rule can't hide the colour
+ *
+ * @param td the cell element, already drawn
+ * @param shown the cell's value, or null for the header row
+ */
+const paintUtilisation = (td: HTMLTableCellElement, shown: unknown) => {
+  const match = /(-?\d+(?:\.\d+)?)\s*%/.exec(String(shown ?? ''))
+  const percent = match ? parseFloat(match[1]) : NaN
+  const tone = Number.isNaN(percent)
+    ? null
+    : percent > OVER_PERCENT ? TONES.danger
+    : percent >= FULL_PERCENT ? TONES.warning
+    : TONES.success
+
+  if (tone) {
+    td.style.setProperty('background-color', tone.background, 'important')
+    td.style.setProperty('color', tone.text, 'important')
+    if (tone === TONES.danger) td.style.setProperty('font-weight', '600', 'important')
+  } else {
+    td.style.removeProperty('background-color')
+    td.style.removeProperty('color')
+  }
+}
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const roundHours = (n: number) => Math.round(n * 100) / 100
@@ -538,15 +580,19 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
      * @param row the grid row
      * @param col the grid column
      */
-    const styleCapacityCell = (
+     const styleCapacityCell = (
       td: HTMLTableCellElement,
       row: number,
       col: number,
+      _prop: string | number,
+      value: unknown,
     ) => {
       // row 0's look comes from the headerCell class
       let format: RowInputFormat | undefined
       if (row > 0) format = cellFormat(row, col)
       styleCell(td, format)
+
+      if (col === UTILISATION_COL) paintUtilisation(td, row > 0 ? value : null)
 
       if (col !== ALLOCATED_COL) return
 
