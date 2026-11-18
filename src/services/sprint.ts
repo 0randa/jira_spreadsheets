@@ -68,6 +68,12 @@ export const findUsedSprintIds = (sheets: SheetRow[]): number[] => {
   return [...usedIds];
 };
 
+// Unassigned work is kept as one reserved row, so it follows the same refresh,
+// change and cleanup rules as a person's row. It isn't a person: the frontend
+// keeps it out of the table and shows it as a note instead.
+// must match UNASSIGNED_ROW_KEY in frontend/src/features/capacity/capacityState.ts
+export const UNASSIGNED_ROW_KEY = "unassigned";
+
 /**
  * Turns sprint issues into one row per assignee.
  * a missing estimate flags the row instead of counting as zero
@@ -76,6 +82,7 @@ export const findUsedSprintIds = (sheets: SheetRow[]): number[] => {
  * @param issues the sprint's issues, duplicates allowed
  * @returns the rows, allocated time in hours, with each person's issue counts
  */
+
 export const aggregateCapacityByAssignee = (
   issues: CapacityIssue[],
 ): CapacityRow[] => {
@@ -84,15 +91,13 @@ export const aggregateCapacityByAssignee = (
   const uniqueIssues = new Map(issues.map((issue) => [issue.id, issue]));
 
   for (const issue of uniqueIssues.values()) {
-    // rows are per assignee (WORKBOOK_BEHAVIOUR 2.4.2), so unassigned work is skipped
-    if (!issue.assignee) {
-      continue;
-    }
-    const rowKey = `assignee:${issue.assignee.accountId}`;
+    const rowKey = issue.assignee
+      ? `assignee:${issue.assignee.accountId}`
+      : UNASSIGNED_ROW_KEY;
     const row = rows.get(rowKey) ?? {
       rowKey,
       jiraValues: {
-        name: issue.assignee.name,
+        name: issue.assignee?.name ?? "Unassigned",
         allocatedHours: 0,
         hasMissingEstimates: false,
         issueCount: 0,
@@ -108,7 +113,8 @@ export const aggregateCapacityByAssignee = (
     }
     rows.set(rowKey, row);
   }
-  // Sum seconds first, then convert once. Account keys give refreshes a stable order.
+  // Sum seconds first, then convert once. Keys give refreshes a stable order,
+  // and "unassigned" sorts after every "assignee:…" row.
   return [...rows.values()]
     .sort((a, b) => a.rowKey.localeCompare(b.rowKey))
     .map((row) => ({

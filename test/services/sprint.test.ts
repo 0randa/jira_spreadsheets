@@ -4,6 +4,7 @@ import {
   fetchSprintCapacityRows,
   findUsedSprintIds,
   listProjectSprints,
+  UNASSIGNED_ROW_KEY,
   type CapacityIssue,
 } from "../../src/services/sprint";
 import type { SheetRow } from "../../src/services/sheet";
@@ -72,7 +73,7 @@ test("used sprints come from capacity sheets only, each once", () => {
   expect(findUsedSprintIds([])).toEqual([]);
 });
 
-test("slice 3: aggregate by account, flag missing estimates, skip unassigned and deduplicate issues", () => {
+test("slice 3: aggregate by account, flag missing estimates, group unassigned and deduplicate issues", () => {
   const rows = aggregateCapacityByAssignee([
     issue("1", "alice", 3600),
     issue("2", "alice", 7200),
@@ -102,6 +103,17 @@ test("slice 3: aggregate by account, flag missing estimates, skip unassigned and
         // a zero estimate counts as missing
         issueCount: 1,
         missingEstimateCount: 1,
+      },
+    },
+    {
+      // unassigned work goes into one reserved row, sorted last
+      rowKey: UNASSIGNED_ROW_KEY,
+      jiraValues: {
+        name: "Unassigned",
+        allocatedHours: 10000 / 3600,
+        hasMissingEstimates: false,
+        issueCount: 1,
+        missingEstimateCount: 0,
       },
     },
   ]);
