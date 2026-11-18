@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { CellChange } from 'handsontable'
 import type { FromJiraRow } from '../../shared/api'
-import { changesToRenames, changesToRowInputs, columnHeaders, formulaBarCell, hasCustomValues, nextColumnName, rowsToData, uniqueColumnName } from '@/features/jira-table/table'
+import { changesToRenames, changesToRowInputs, columnHeaders, formulaBarCell, hasCustomValues, nextColumnName, rowCellAt, rowsToData, uniqueColumnName } from '@/features/jira-table/table'
 
 const issue = (id: string, inputs: FromJiraRow['inputs'] = {}): FromJiraRow => ({
   rowKey: `issue:${id}`,
@@ -107,4 +107,12 @@ test('an edit that clears a custom cell saves null, and an unchanged edit saves 
 test('a rename needs the name row: an edit to an issue row never renames', () => {
   expect(changesToRenames([[1, 6, 'Notes', 'Comments']], 'edit', [notes])).toEqual([])
   expect(changesToRenames(null, 'edit', [notes])).toEqual([])
+})
+
+test('only custom cells on issue rows have keys to format by', () => {
+  const rows = [issue('7'), issue('9')]
+  expect(rowCellAt(rows, [notes], { rowIdx: 2, colIdx: 6 })).toEqual({ rowKey: 'issue:9', columnKey: 'custom:n' })
+  expect(rowCellAt(rows, [notes], { rowIdx: 0, colIdx: 6 })).toBeNull() // the name row
+  expect(rowCellAt(rows, [notes], { rowIdx: 1, colIdx: 2 })).toBeNull() // Status, a Jira column
+  expect(rowCellAt(rows, [notes], { rowIdx: 3, colIdx: 6 })).toBeNull() // past the last issue
 })

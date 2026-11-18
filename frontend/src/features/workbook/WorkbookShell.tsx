@@ -14,11 +14,11 @@ import { FormulaBar } from '@/features/toolbar/FormulaBar'
 import { autoSumFormula } from '@/features/toolbar/autoSum'
 import type { AutoSumFunction } from '@/features/toolbar/autoSum'
 import { changesToInputs } from '@/features/grid/grid'
-import { JiraTableGrid } from '@/features/jira-table/JiraTableGrid'
+import { JiraTableGrid, type TableGridHandle } from '@/features/jira-table/JiraTableGrid'
 import { SheetFilterControl } from '@/features/jira-table/SheetFilterControl'
 import { useTable } from '@/features/jira-table/tableState'
 import { formulaBarCell } from '@/features/jira-table/table'
-import { formulaBarCell as capacityFormulaBarCell, sprintLabel } from '@/features/capacity/capacityCells'
+import { AVAILABLE_COL, formulaBarCell as capacityFormulaBarCell, sprintLabel } from '@/features/capacity/capacityCells'
 import type { CapacitySnapshot } from '@/features/capacity/capacityState'
 import type { CellState } from '@/features/grid/cellState'
 import type { TableSnapshot } from '@/features/jira-table/tableState'
@@ -90,6 +90,7 @@ export function WorkbookShell() {
 
   const gridRef = useRef<SpreadsheetGridHandle>(null)
   const capacityRef = useRef<CapacityGridHandle>(null)
+  const tableRef = useRef<TableGridHandle>(null)
   const selectedCellRef = useRef<CellPosition | null>(null)
   useEffect(() => { selectedCellRef.current = session?.selection ?? null }, [session])
   const sheetButtonRef = useRef<HTMLButtonElement>(null)
@@ -100,7 +101,7 @@ export function WorkbookShell() {
   const {
     cellFormatting, currentFormatting, toggleFormatting, setFillColor, setAlign, setBorder,
     clearFormatOverrides, formatError, setFormatError,
-  } = useCellFormatting(session, gridRef, capacityRef)
+  } = useCellFormatting(session, gridRef, capacityRef, tableRef)
 
   /**
    * Writes the toolbar Sum formula for the selection.
@@ -109,12 +110,19 @@ export function WorkbookShell() {
    * @param fn the function picked in the Sum menu
    */
   const autoSum = (fn: AutoSumFunction) => {
-    const grid = gridRef.current
+    const grid = activeGrid()
     if (!grid) return
     grid.commitEdit()
     const result = autoSumFormula(grid.getData(), grid.getSelectedRanges(), fn)
     if (!result) {
       setFormatError('Select a cell below or beside some numbers.')
+      return
+    }
+    // Jira cells can't be typed in, and Available (hrs) only takes numbers
+    const target = getFormulaBarCell(result.position, capacitySnapshot, tableSnapshot, sheet.cells)
+    const isAvailableHours = Boolean(session?.capacity) && result.position.colIdx === AVAILABLE_COL
+    if (target.isReadOnly || isAvailableHours) {
+      setFormatError('Sum can only go in a custom column here.')
       return
     }
     commitFormulaBar(result.position, result.formula)
@@ -203,15 +211,20 @@ export function WorkbookShell() {
     if (workspace.creating || workspace.mutating) return
     gridRef.current?.commitEdit()
     capacityRef.current?.commitEdit()
+    tableRef.current?.commitEdit()
     action()
   }
 
   /**
    * The grid the toolbar acts on.
    *
-   * @returns the capacity grid on capacity sheets, otherwise the cell grid
+   * @returns the capacity grid or From Jira table on those sheets, otherwise the cell grid
    */
-  const activeGrid = () => (session?.capacity ? capacityRef.current : gridRef.current)
+  const activeGrid = () => {
+    if (session?.capacity) return capacityRef.current
+    if (table) return tableRef.current
+    return gridRef.current
+  }
 
   /**
    * Downloads the open sheet as CSV or PDF.
@@ -220,7 +233,7 @@ export function WorkbookShell() {
    * @param format csv or pdf
    */
   const exportSheet = async (format: ExportFormat) => {
-    const grid = gridRef.current
+    const grid = table ? tableRef.current : gridRef.current
     if (!grid?.isReady()) return
     grid.commitEdit()
     const name = activeSheet?.name ?? 'worksheet'
@@ -256,8 +269,11 @@ export function WorkbookShell() {
    * @param position the selected cell, or null
    * @returns its font, or undefined if it has none
    */
-  const findSelectedFont = (position: CellPosition | null) =>
-    session?.capacity ? capacityRef.current?.getFormat(position)?.fontFamily : findCell(position)?.fontFamily
+  const findSelectedFont = (position: CellPosition | null) => {
+    // From Jira and capacity grids keep their own formatting
+    if (position && (session?.capacity || table)) return currentFormatting(position).fontFamily
+    return findCell(position)?.fontFamily
+  }
 
   /**
    * The font size of a cell, for the toolbar's size picker.
@@ -265,8 +281,10 @@ export function WorkbookShell() {
    * @param position the selected cell, or null
    * @returns its size, or undefined if it has none
    */
-  const findSelectedSize = (position: CellPosition | null) =>
-    session?.capacity ? capacityRef.current?.getFormat(position)?.fontSize : findCell(position)?.fontSize
+  const findSelectedSize = (position: CellPosition | null) => {
+    if (position && (session?.capacity || table)) return currentFormatting(position).fontSize
+    return findCell(position)?.fontSize
+  }
 
   /**
    * The shown alignment of a cell, for the toolbar's align button.
@@ -297,7 +315,7 @@ export function WorkbookShell() {
       return
     }
     if (table) {
-      gridRef.current?.writeCell(position, text, 'edit')
+      tableRef.current?.writeCell(position, text, 'edit')
       return
     }
     const oldText = sheet.cells?.snapshot(position)?.display ?? ''
@@ -343,7 +361,7 @@ export function WorkbookShell() {
         isRefreshing={table ? tableSnapshot?.busy === 'refresh' : sync.isRefreshing}
         onRefresh={table
           ? () => {
-              gridRef.current?.commitEdit()
+              tableRef.current?.commitEdit()
               void table.refresh()
             }
           : () => {
@@ -403,8 +421,6 @@ export function WorkbookShell() {
             selectedFont={findSelectedFont}
             selectedSize={findSelectedSize}
             selectedAlign={findSelectedAlign}
-            canFormat={!table}
-            isCapacity={Boolean(session?.capacity)}
             queryControl={renderQueryControl()}
           />
           {(capacitySnapshot || tableSnapshot || sheet.cells) && <FormulaBar key={session?.id} position={selection}
@@ -421,7 +437,7 @@ export function WorkbookShell() {
             {session && table && tableSnapshot && sheet.load.state === 'ready' && (
               <JiraTableGrid
                 key={session.id}
-                ref={gridRef}
+                ref={tableRef}
                 table={table}
                 snapshot={tableSnapshot}
                 selectedCell={session.selection}
@@ -480,6 +496,7 @@ export function WorkbookShell() {
           onClose={() => setDeleteId(null)} onDelete={async id => {
             gridRef.current?.commitEdit()
             capacityRef.current?.commitEdit()
+            tableRef.current?.commitEdit()
             const deleted = await workbook.delete(id)
             if (!deleted) setDeleteError(workbook.getSnapshot().deletionErrors[id] || 'Save changes successfully before deleting. Cancel and use the worksheet’s save retry or correction controls.')
             return deleted

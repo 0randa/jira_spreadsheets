@@ -144,6 +144,10 @@ export type RowInputFormat = {
   fontFamily?: string | null
   fontSize?: number | null
   fontColor?: string | null
+  fillColor?: string | null
+  hAlign?: HAlign | null
+  // always the cell's whole border set, null or {} clears it
+  borders?: CellBorders | null
 }
 
 export type RowInput = {
@@ -220,6 +224,7 @@ export type FromJiraRow = {
     priority: string | null;
   };
   inputs: Record<string, RowInputValue>;
+  formats?: Record<string, RowInputFormat>;
 };
 
 export type SetFromJiraFilterRequest = {

@@ -1,5 +1,12 @@
 import { sql, type UpdateQueryResponse } from "@forge/sql";
-import type { FromJiraConfig, CustomColumn, RowInput, RowInputFormat } from "../../shared/api";
+import type {
+  CellBorders,
+  CustomColumn,
+  FromJiraConfig,
+  HAlign,
+  RowInput,
+  RowInputFormat,
+} from "../../shared/api";
 import type { JiraRow, CapacityLease } from "../services/capacity";
 import type { CapacityRow } from "../services/sprint";
 // Every write is fenced by a short-lived token. Expired invocations cannot write
@@ -123,10 +130,15 @@ export const listRowInputs = async (sheetId: string): Promise<RowInput[]> => {
       isStrikethrough: number | boolean;
       fontFamily: string | null;
       fontSize: number | null;
+      fontColor: string | null;
+      fillColor: string | null;
+      hAlign: HAlign | null;
+      borders: string | null;
     }>(
       `SELECT row_key AS rowKey, column_key AS columnKey, value, value_type AS valueType,
         is_bold AS isBold, is_italic AS isItalic, is_strikethrough AS isStrikethrough,
-        font_family AS fontFamily, font_size AS fontSize
+        font_family AS fontFamily, font_size AS fontSize, font_color AS fontColor,
+        fill_color AS fillColor, h_align AS hAlign, borders
        FROM jira_row_inputs WHERE sheet_id = ?`,
     )
     .bindParams(sheetId)
@@ -143,6 +155,11 @@ export const listRowInputs = async (sheetId: string): Promise<RowInput[]> => {
     if (row.isStrikethrough) format.isStrikethrough = true;
     if (row.fontFamily) format.fontFamily = row.fontFamily;
     if (row.fontSize) format.fontSize = Number(row.fontSize);
+    if (row.fontColor) format.fontColor = row.fontColor;
+    if (row.fillColor) format.fillColor = row.fillColor;
+    if (row.hAlign) format.hAlign = row.hAlign;
+    // borders are stored as json text
+    if (row.borders) format.borders = JSON.parse(row.borders);
     return {
       rowKey: row.rowKey,
       columnKey: row.columnKey,
@@ -275,7 +292,29 @@ const FORMAT_COLUMNS = [
   ["isStrikethrough", "is_strikethrough"],
   ["fontFamily", "font_family"],
   ["fontSize", "font_size"],
+  ["fontColor", "font_color"],
+  ["fillColor", "fill_color"],
+  ["hAlign", "h_align"],
+  ["borders", "borders"],
 ] as const;
+
+/**
+ * Turns one sent format part into what its SQL column holds.
+ * booleans become 0/1, borders become json text and an empty set clears them
+ *
+ * @param sent the format part from the input
+ * @returns the value to bind
+ */
+const toColumnValue = (
+  sent: boolean | string | number | CellBorders | null,
+): string | number | null => {
+  if (typeof sent === "boolean") return Number(sent);
+  if (sent !== null && typeof sent === "object") {
+    if (Object.keys(sent).length === 0) return null;
+    return JSON.stringify(sent);
+  }
+  return sent;
+};
 
 /**
  * Saves manual row inputs and their formatting.
@@ -308,7 +347,7 @@ export const writeRowInputs = async (
       const sent = input.format?.[field];
       if (sent === undefined) continue;
       columns.push(column);
-      values.push(typeof sent === "boolean" ? Number(sent) : sent);
+      values.push(toColumnValue(sent));
     }
     if (columns.length === 0) continue;
 
@@ -339,7 +378,8 @@ export const writeRowInputs = async (
         `DELETE FROM jira_row_inputs WHERE sheet_id = ? AND row_key = ? AND column_key = ?
         AND value IS NULL AND is_bold = FALSE AND is_italic = FALSE
         AND is_strikethrough = FALSE AND font_family IS NULL
-        AND font_size IS NULL AND font_color IS NULL AND ${EXISTS}`,
+        AND font_size IS NULL AND font_color IS NULL AND fill_color IS NULL
+        AND h_align IS NULL AND borders IS NULL AND ${EXISTS}`,
       )
       .bindParams(lease.sheetId, input.rowKey, input.columnKey, ...params(lease))
       .execute();

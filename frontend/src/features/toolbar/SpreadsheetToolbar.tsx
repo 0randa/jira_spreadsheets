@@ -46,9 +46,7 @@ type Props = {
   onPaste: () => void
   // writes =FN(range) for the Sum button's picked function
   onAutoSum: (fn: AutoSumFunction) => void
-  // true on Sprint Capacity sheets, which only keep the font; the other format controls and Sum are greyed out
-  isCapacity?: boolean
-  // false on sheets that can't save formatting yet (From Jira); the format controls are greyed out
+  // false on sheets that can't save formatting; the format controls and Sum are greyed out
   canFormat?: boolean
 }
 
@@ -152,7 +150,6 @@ export function SpreadsheetToolbar({
   onCopy,
   onPaste,
   onAutoSum,
-  isCapacity = false,
   canFormat = true,
 }: Props) {
   const [colourOpen, setColourOpen] = useState(false)
@@ -276,8 +273,8 @@ export function SpreadsheetToolbar({
     setBorderOpen(false)
   }
 
-  // sheets that can't save formatting, and capacity sheets, grey out the format controls
-  const formatDisabled = !canFormat || isCapacity
+  // sheets that can't save formatting grey out the format controls
+  const formatDisabled = !canFormat
 
   // the align button shows the selected cell's alignment, left when it has none
   const currentAlign = selectedAlign(selectedCell.current)

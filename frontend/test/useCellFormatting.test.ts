@@ -13,6 +13,7 @@ import type { CapacityGridHandle } from '@/features/capacity/capacityGrid'
 import type { CapacityState } from '@/features/capacity/capacityState'
 import { SAVED_STATUS } from '@/features/grid/saveQueue'
 import type { CellBorders, CellFormatting, CellPosition, CellRange, SpreadsheetGridHandle } from '@/features/grid/types'
+import type { TableGridHandle } from '@/features/jira-table/JiraTableGrid'
 import type { TableState } from '@/features/jira-table/tableState'
 import { canFormatCells, clearNeighbourBorders, useCellFormatting } from '@/features/workbook/useCellFormatting'
 import type { WorksheetSession } from '@/features/workbook/workbookState'
@@ -153,9 +154,12 @@ describe('canFormatCells', () => {
     expect(canFormatCells(makeSession())).toBe(true)
   })
 
-  test('is false for From Jira, capacity and sheets still loading', () => {
-    expect(canFormatCells(makeSession({ table: someTable }))).toBe(false)
-    expect(canFormatCells(makeSession({ capacity: someCapacity }))).toBe(false)
+  test('is true for From Jira and capacity sheets, which format in their own grid', () => {
+    expect(canFormatCells(makeSession({ table: someTable }))).toBe(true)
+    expect(canFormatCells(makeSession({ capacity: someCapacity }))).toBe(true)
+  })
+
+  test('is false for cell sheets still loading or that failed', () => {
     expect(canFormatCells(makeSession({ load: { state: 'loading' } }))).toBe(false)
     expect(canFormatCells(makeSession({ load: { state: 'error', message: 'Gone' } }))).toBe(false)
   })
@@ -165,9 +169,17 @@ describe('useCellFormatting', () => {
   let renderer: ReactTestRenderer | undefined
   let formatting!: ReturnType<typeof useCellFormatting>
   let ranges: CellRange[] = []
-  const capacityToggle = vi.fn()
+  // how many changes the row grids keep; 0 means every cell was a Jira cell
+  let keptCount = 1
+  const capacityFormat = vi.fn(() => keptCount)
+  const tableFormat = vi.fn(() => keptCount)
   const gridRef = { current: { getSelectedRanges: () => ranges } as unknown as SpreadsheetGridHandle }
-  const capacityRef = { current: { toggleFormat: capacityToggle } as unknown as CapacityGridHandle }
+  const capacityRef = { current: {
+    getSelectedRanges: () => ranges, getFormat: () => undefined, formatCells: capacityFormat,
+  } as unknown as CapacityGridHandle }
+  const tableRef = { current: {
+    getSelectedRanges: () => ranges, getFormat: () => ({ isBold: true }), formatCells: tableFormat,
+  } as unknown as TableGridHandle }
 
   /**
    * Mounts the hook for a session.
@@ -176,7 +188,7 @@ describe('useCellFormatting', () => {
    */
   const mount = (session: WorksheetSession | null) => {
     function Probe() {
-      formatting = useCellFormatting(session, gridRef, capacityRef)
+      formatting = useCellFormatting(session, gridRef, capacityRef, tableRef)
       return null
     }
     act(() => { renderer = create(createElement(Probe)) })
@@ -198,6 +210,7 @@ describe('useCellFormatting', () => {
 
   beforeEach(() => {
     ranges = []
+    keptCount = 1
     vi.clearAllMocks()
     vi.mocked(saveCells).mockImplementation(async (_sheetId, cells) => ({
       results: cells.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true as const })),
@@ -218,22 +231,36 @@ describe('useCellFormatting', () => {
     expect(formatting.cellFormatting.get('0:0')?.hAlign).toBe('center')
   })
 
-  test('formats nothing on a From Jira sheet', async () => {
+  test("sends a From Jira sheet's changes to its table, only the parts that change", async () => {
+    ranges = [{ firstRow: 1, lastRow: 2, firstCol: 6, lastCol: 6 }]
     mount(makeSession({ table: someTable }))
 
-    await formatEverything()
+    await act(async () => {
+      // the active cell is bold already, so this turns bold off everywhere
+      formatting.toggleFormatting({ rowIdx: 1, colIdx: 6 }, 'isBold', null, null, null)
+      formatting.setFillColor({ rowIdx: 1, colIdx: 6 }, '#ABCDEF')
+    })
 
+    expect(tableFormat).toHaveBeenNthCalledWith(1, [
+      { position: { rowIdx: 1, colIdx: 6 }, format: { isBold: false } },
+      { position: { rowIdx: 2, colIdx: 6 }, format: { isBold: false } },
+    ])
+    expect(tableFormat).toHaveBeenNthCalledWith(2, [
+      { position: { rowIdx: 1, colIdx: 6 }, format: { fillColor: '#ABCDEF' } },
+      { position: { rowIdx: 2, colIdx: 6 }, format: { fillColor: '#ABCDEF' } },
+    ])
     expect(saveCells).not.toHaveBeenCalled()
-    expect(capacityToggle).not.toHaveBeenCalled()
-    expect(formatting.cellFormatting.size).toBe(0)
+    expect(formatting.formatError).toBe('')
   })
 
-  test('sends font changes on a capacity sheet to its grid and saves nothing here', async () => {
+  test("says Jira columns can't be formatted when a capacity selection has no editable cell", async () => {
+    keptCount = 0
     mount(makeSession({ capacity: someCapacity }))
 
-    await formatEverything()
+    await act(async () => { formatting.setAlign({ rowIdx: 1, colIdx: 0 }, 'center') })
 
-    expect(capacityToggle).toHaveBeenCalledExactlyOnceWith({ rowIdx: 0, colIdx: 0 }, 'isBold', null, null, null)
+    expect(capacityFormat).toHaveBeenCalledExactlyOnceWith([{ position: { rowIdx: 1, colIdx: 0 }, format: { hAlign: 'center' } }])
+    expect(formatting.formatError).toBe("Jira columns can't be formatted.")
     expect(saveCells).not.toHaveBeenCalled()
   })
 
@@ -246,7 +273,6 @@ describe('useCellFormatting', () => {
     await formatEverything()
 
     expect(saveCells).not.toHaveBeenCalled()
-    expect(capacityToggle).not.toHaveBeenCalled()
   })
 
   test('only takes back the cells that failed to save', async () => {
