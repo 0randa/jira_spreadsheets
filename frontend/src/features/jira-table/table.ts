@@ -194,21 +194,6 @@ export const rowCellAt = (rows: FromJiraRow[], customColumns: CustomColumn[], po
   return { rowKey: row.rowKey, columnKey: column.id }
 }
 
-/**
- * Puts a newer edit of a cell on top of an older one that hasn't saved yet.
- * a value and a format change for the same cell both survive
- *
- * @param older the waiting input
- * @param newer the newer input for the same cell
- * @returns one input with both
- */
-export const mergeRowInputs = (older: RowInput, newer: RowInput): RowInput => {
-  // a format-only input has no value key, so the older value stays
-  const merged: RowInput = { ...older, ...newer }
-  if (older.format || newer.format) merged.format = { ...older.format, ...newer.format }
-  return merged
-}
-
 /** Whether any issue has a custom value that a filter change would clear. */
 export const hasCustomValues = (rows: FromJiraRow[]) =>
   rows.some(row => Object.values(row.inputs).some(value => value !== null && value !== ''))

@@ -5,7 +5,8 @@ import { getSheet } from '@/api/sheets'
 import { refreshSheet } from '@/api/sync'
 import { SAVED_STATUS } from '@/features/grid/saveQueue'
 import type { SaveStatus } from '@/features/grid/saveQueue'
-import { mergeRowInputs, nextColumnName, rowsToData, uniqueColumnName } from './table'
+import { createRowInputQueue } from '@/features/capacity/capacityQueue'
+import { nextColumnName, rowsToData, uniqueColumnName } from './table'
 
 export type TableSnapshot = {
   rows: FromJiraRow[]
@@ -23,7 +24,6 @@ export type TableSnapshot = {
 export const CONFIRM_NEEDED = 'Confirm filter replacement'
 
 const toMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
-const inputKey = (input: RowInput) => `${input.rowKey}\u0000${input.columnKey}`
 
 const fromResponse = (response: GetSheetResponse) => {
   const config = (response.config ?? {}) as FromJiraConfig
@@ -54,54 +54,10 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     listeners.forEach(listener => listener())
   }
 
-  // custom values save one batch at a time; edits made meanwhile merge into the next batch
-  const pending = new Map<string, RowInput>()
-  /** Adds an input to the next batch, on top of anything waiting for the same cell. */
-  const queue = (input: RowInput) => {
-    const older = pending.get(inputKey(input))
-    pending.set(inputKey(input), older ? mergeRowInputs(older, input) : input)
-  }
-  let failed = ''
-  let inFlight = false
-  const saveStatus = (): SaveStatus => ({
-    pending: inFlight || pending.size > 0,
-    saving: inFlight,
-    unsaved: inFlight || pending.size > 0 || Boolean(failed),
-    retryable: !inFlight && pending.size > 0,
-    error: failed || null,
-  })
-  const flush = () => {
-    if (!alive || inFlight || pending.size === 0) return
-    const batch = [...pending.values()]
-    pending.clear()
-    inFlight = true
-    update({ saveStatus: saveStatus() })
-    saveRowInputs({ sheetId, inputs: batch }).then(
-      () => { failed = '' },
-      (error: unknown) => {
-        // put the batch back under anything newer for the same cell
-        for (const input of batch) {
-          const newer = pending.get(inputKey(input))
-          pending.set(inputKey(input), newer ? mergeRowInputs(input, newer) : input)
-        }
-        failed = toMessage(error)
-      },
-    ).finally(() => {
-      inFlight = false
-      update({ saveStatus: saveStatus() })
-      // after a failure wait for the next edit or retry
-      if (!failed) flush()
-    })
-  }
-  const whenSaved = () => new Promise<void>((resolve, reject) => {
-    const check = () => {
-      if (inFlight) return
-      if (failed) { listeners.delete(check); reject(new Error('Save changes successfully first.')) }
-      else if (pending.size === 0) { listeners.delete(check); resolve() }
-    }
-    listeners.add(check)
-    check()
-  })
+  // the same queue as Sprint Capacity: one batch at a time, edits made meanwhile
+  // merge into the next, and a busy sheet or dropped connection retries by itself
+  const queue = createRowInputQueue(inputs => saveRowInputs({ sheetId, inputs }))
+  queue.onChange(saveStatus => update({ saveStatus }))
 
   const reload = async (fromRemote = false) => {
     const ticket = ++loadTicket
@@ -109,7 +65,7 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     const response = await getSheet(sheetId)
     // a newer load won, or someone typed since this one started
     if (!alive || ticket !== loadTicket) return
-    if (fromRemote && (seen !== revision || pending.size || inFlight || isEditing())) return
+    if (fromRemote && (seen !== revision || queue.unsaved().length > 0 || isEditing())) return
     update(fromResponse(response))
   }
   // one Jira or column operation at a time; saves finish first so nothing is lost.
@@ -118,7 +74,7 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     if (!alive || state.busy) return
     update({ busy, message: '' })
     try {
-      await whenSaved()
+      await queue.whenSaved()
       await operation()
       update({ busy: '' })
     } catch (error) {
@@ -141,9 +97,8 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
       for (const input of inputs) {
         const row = rows.get(input.rowKey)
         if (row) row.inputs = { ...row.inputs, [input.columnKey]: input.value ?? null }
-        queue(input)
       }
-      flush()
+      queue.enqueue(inputs)
     },
     /** Shows the toolbar's format changes on their cells straight away and saves them. */
     format(inputs: RowInput[]) {
@@ -157,12 +112,11 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
         for (const input of mine) formats[input.columnKey] = { ...formats[input.columnKey], ...input.format }
         return { ...row, formats }
       })
-      for (const input of inputs) queue(input)
       update({ rows })
-      flush()
+      queue.enqueue(inputs)
     },
-    whenSaved,
-    retry: flush,
+    whenSaved: queue.whenSaved,
+    retry: queue.retry,
     /** Saves a new sheet filter. Throws so the filter dialog can show why, e.g. invalid JQL or CONFIRM_NEEDED. */
     setFilter: (jql: string, editorMode: EditorMode, confirmed = false) => run('filter', async () => {
       await setFromJiraFilter({ sheetId, jql, editorMode, confirmed })
@@ -218,7 +172,7 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     }).catch(() => { /* run put the message in the header */ }),
     /** Another viewer changed this sheet. Reload unless that would drop something typed here. */
     remote: () => reload(true).catch(() => { /* the next event or a manual refresh catches up */ }),
-    dispose() { alive = false; listeners.clear() },
+    dispose() { alive = false; queue.dispose(); listeners.clear() },
   }
 }
 export type TableState = ReturnType<typeof createTableState>

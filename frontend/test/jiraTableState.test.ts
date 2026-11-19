@@ -49,16 +49,41 @@ test('edits save in order; an edit made mid-save goes out in the next batch', as
   expect(table.getSnapshot().rows[0].inputs['custom:n']).toBe('b')
 })
 
-test('a failed save is kept and reported, and retry sends it again', async () => {
-  vi.mocked(saveRowInputs).mockRejectedValueOnce(new Error('Sheet is busy. Please retry.'))
-  const table = createTableState('s1', response([issue('1')]))
-  table.edit([{ rowKey: 'issue:1', columnKey: 'custom:n', value: 'a' }])
-  await tick()
-  expect(table.getSnapshot().saveStatus).toMatchObject({ error: 'Sheet is busy. Please retry.', retryable: true })
-  table.retry()
-  await tick()
-  expect(saveRowInputs).toHaveBeenCalledTimes(2)
-  expect(table.getSnapshot().saveStatus.error).toBeNull()
+test('a failed save retries by itself, like Sprint Capacity', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.mocked(saveRowInputs).mockRejectedValueOnce(new Error('Sheet is busy. Please retry.'))
+    const table = createTableState('s1', response([issue('1')]))
+    table.edit([{ rowKey: 'issue:1', columnKey: 'custom:n', value: 'a' }])
+    await tick()
+    // still saving while it waits to resend, with no error yet
+    expect(table.getSnapshot().saveStatus).toMatchObject({ saving: true, error: null })
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(saveRowInputs).toHaveBeenCalledTimes(2)
+    expect(table.getSnapshot().saveStatus.unsaved).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a save that keeps failing shows its error, and retry sends it again', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.mocked(saveRowInputs).mockRejectedValue(new Error('Sheet is busy. Please retry.'))
+    const table = createTableState('s1', response([issue('1')]))
+    table.edit([{ rowKey: 'issue:1', columnKey: 'custom:n', value: 'a' }])
+    await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000 + 8000)
+    expect(table.getSnapshot().saveStatus).toMatchObject({ error: 'Sheet is busy. Please retry.', retryable: true })
+
+    vi.mocked(saveRowInputs).mockResolvedValue({ saved: 1 })
+    table.retry()
+    await tick()
+    expect(saveRowInputs).toHaveBeenCalledTimes(6)
+    expect(table.getSnapshot().saveStatus.error).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('a filter change waits for saves, then reloads the new rows', async () => {
