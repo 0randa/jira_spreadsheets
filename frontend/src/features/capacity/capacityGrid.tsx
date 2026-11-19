@@ -17,6 +17,7 @@ import {
 import type { CustomColumn, RowInput } from '../../../../shared/api'
 import type { CellPosition, RowFormatHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
+import { recordUndoStep } from '@/features/grid/cellHistory'
 import { USER_SOURCES, applyStyle, rowFormatToFormatting, runHistory, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
 import {
@@ -335,6 +336,11 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
         undo: () => runHistory(hotRef.current?.hotInstance, 'undo'),
 
         redo: () => runHistory(hotRef.current?.hotInstance, 'redo'),
+
+        recordUndo: (undo, redo) => {
+          const hot = hotRef.current?.hotInstance
+          if (hot) recordUndoStep(hot, undo, redo)
+        },
 
         getFormat: position =>
           position
