@@ -375,7 +375,7 @@ We test in three layers. The fast unit tests run on every merge request; the bro
 ### What's mocked, and why
 
 - **Backend.** `@forge/sql` and `@forge/api` are replaced with `vi.mock`, so tests check the SQL and the Jira requests we send and feed back both good and bad responses (Jira errors, malformed or missing fields) without a Jira site. Services are plain TypeScript and get small in-memory fake repositories (e.g. `test/services/sheet.test.ts`, `test/helpers/`), so business rules are tested without SQL at all.
-- **Frontend unit tests.** The thin Forge Bridge wrappers in `frontend/src/api/` are mocked, so state logic sees controlled, sometimes deliberately late or failing, responses. Some Atlaskit components are swapped for plain elements where `react-test-renderer` can't render them (e.g. portals).
+- **Frontend unit tests.** The thin Forge Bridge wrappers in `frontend/src/api/` are mocked, so state logic sees controlled, sometimes deliberately late or failing, responses. The wrappers themselves are tested against a mocked `invoke` (`frontend/test/api.test.ts`): right resolver and payload, good and malformed replies, and failures passed through. Some Atlaskit components are swapped for plain elements where `react-test-renderer` can't render them (e.g. portals).
 - **Browser suite.** Only the outside world is fake: `@forge/bridge` is aliased to `frontend/browser-tests/forge.ts`, and `fixtures.ts` answers each resolver call in Playwright. All React, Handsontable and HyperFormula code is real and runs in StrictMode.
 - **Not mocked anywhere locally:** real Jira, Forge SQL and Realtime. Those are checked manually in a development environment before merging.
 
@@ -383,20 +383,20 @@ We test in three layers. The fast unit tests run on every merge request; the bro
 
 `npm run test:coverage` runs both unit layers with V8 coverage of `src/`, `frontend/src/` and `shared/`. It prints a summary and writes an HTML report to `coverage/index.html` (ignored by Git). Files no test imports still count, so the numbers aren't inflated.
 
-At the time of writing, unit tests cover about **75% of lines** (72% of statements, 68% of branches):
+At the time of writing, unit tests cover about **79% of lines** (76% of statements, 71% of branches):
 
 | Area | Lines |
 |---|---|
-| `src/services` (business logic) | 95% |
-| `src/repositories` | 90% |
-| `src/clients` | 86% |
-| `src/resolvers` | 80% |
-| `frontend/src/features/workbook` | 89% |
-| `frontend/src/features/jira-table`, `jira-query`, `toolbar`, `import-export` | 63–73% |
-| `frontend/src/features/grid`, `capacity` | 47–53% |
-| `frontend/src/api` (Bridge wrappers) | 25% |
+| `src/services` (business logic) | 96% |
+| `src/repositories` | 94% |
+| `src/clients` | 87% |
+| `src/resolvers` | 81% |
+| `frontend/src/features/workbook` | 90% |
+| `frontend/src/features/jira-table`, `jira-query`, `toolbar`, `import-export` | 63–68% |
+| `frontend/src/features/grid`, `capacity` | 56% |
+| `frontend/src/api` (Bridge wrappers) | 100% |
 
-The low numbers are where code drives Handsontable or the Forge Bridge directly: the three grid components, the toolbar's popups and the one-line `api/` wrappers. Unit tests can't render Handsontable, so the logic in those files is pulled out into pure functions with their own tests (e.g. `capacityCells.ts`, `cellState.ts`, `autoSum.ts`). The browser suite covers the rest by driving the real grids, but Playwright runs don't count towards the coverage numbers.
+The low numbers are where code drives Handsontable directly: the three grid components and the toolbar's popups. Unit tests can't render Handsontable, so the logic in those files is pulled out into pure functions with their own tests (e.g. `capacityCells.ts`, `cellState.ts`, `autoSum.ts`). The browser suite covers the rest by driving the real grids, but Playwright runs don't count towards the coverage numbers.
 
 ### Running the browser suite
 

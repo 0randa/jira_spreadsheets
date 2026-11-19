@@ -35,3 +35,10 @@ test('subscribes to the signed channel and passes on only sheet events', async (
   await subscription.unsubscribe()
   expect(unsubscribe).toHaveBeenCalledOnce()
 })
+
+test('does not subscribe when the token reply has no token', async () => {
+  invoke.mockResolvedValue({ error: { code: 'FORBIDDEN', message: 'No access.' } })
+
+  await expect(subscribeSheetEvents(vi.fn(), vi.fn())).rejects.toThrow('Unexpected realtime response.')
+  expect(subscribeGlobal).not.toHaveBeenCalled()
+})
