@@ -8,7 +8,7 @@ import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo,
 import type { CustomColumn, FromJiraRow, RowInput } from '../../../../shared/api'
 import type { CellPosition, RowFormatHandle, SpreadsheetGridHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
-import { applyStyle, rowFormatToFormatting, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
+import { applyStyle, rowFormatToFormatting, runHistory, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import '@/features/grid/SpreadsheetGrid.css'
@@ -41,26 +41,15 @@ const columnWidth = (colIdx: number) => colIdx === 1 ? 320 : 140
 export type TableGridHandle = SpreadsheetGridHandle & RowFormatHandle
 
 /**
- * Undoes or redoes the last user action, if there is one.
- *
- * @param instance the Handsontable instance, if it's mounted
- * @param action 'undo' or 'redo'
- */
-const runHistory = (instance: Handsontable | null | undefined, action: 'undo' | 'redo') => {
-  const plugin = instance?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
-  if (action === 'undo' ? plugin?.isUndoAvailable() : plugin?.isRedoAvailable()) plugin?.[action]()
-}
-
-/**
  * Finds the selected columns, left to right. Jira columns come first and never move.
  *
  * @param instance the Handsontable instance, if it's mounted
  * @returns the first and last selected column, or null with nothing selected
  */
 const selectedColumnsOf = (instance: Handsontable | null | undefined) => {
-  const range = instance?.getSelectedRangeLast()
-  if (!range || range.from.col === null || range.to.col === null) return null
-  return { first: Math.min(range.from.col, range.to.col), last: Math.max(range.from.col, range.to.col) }
+  const lastRange = selectedRangesOf(instance).at(-1)
+  if (!lastRange) return null
+  return { first: lastRange.firstCol, last: lastRange.lastCol }
 }
 
 /**

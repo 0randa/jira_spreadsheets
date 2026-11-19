@@ -223,6 +223,22 @@ export const selectedRangesOf = (hot: Pick<Handsontable, 'getSelected'> | null |
 }
 
 /**
+ * Undoes or redoes the last user action, if there is one.
+ *
+ * @param hot the grid, null or undefined before it's ready
+ * @param action 'undo' or 'redo'
+ */
+export const runHistory = (hot: Handsontable | null | undefined, action: 'undo' | 'redo') => {
+  const plugin = hot?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
+  if (!plugin) return
+  if (action === 'undo' && plugin.isUndoAvailable()) {
+    plugin.undo()
+  } else if (action === 'redo' && plugin.isRedoAvailable()) {
+    plugin.redo()
+  }
+}
+
+/**
  * A From Jira or capacity cell's saved format, as the full formatting the toolbar and styler use.
  * parts it doesn't have get the defaults
  *

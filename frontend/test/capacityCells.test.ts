@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { SprintCapacityRow } from '../../shared/api'
-import { formulaBarCell, missingEstimateHint, sprintLabel } from '@/features/capacity/capacityCells'
+import { formulaBarCell, missingEstimateHint, sprintLabel, summariseTickets } from '@/features/capacity/capacityCells'
 
 const ana: SprintCapacityRow = {
   rowKey: 'user:ana',
@@ -58,4 +58,17 @@ test('rows saved before the counts existed still get a per-person hint', () => {
 
 test('no hint when every issue is estimated', () => {
   expect(missingEstimateHint({ name: 'Ana', allocatedHours: 6, hasMissingEstimates: false, issueCount: 2, missingEstimateCount: 0 })).toBe('')
+})
+
+test('ticket summary adds up per-person counts and the unassigned ones', () => {
+  const withCount = (issueCount: number): SprintCapacityRow => ({
+    ...ana,
+    jiraValues: { ...ana.jiraValues, issueCount },
+  })
+  const summary = summariseTickets([withCount(2), withCount(3)], 4)
+  expect(summary).toEqual({ assignedTickets: 5, countsKnown: true, totalTickets: 9 })
+})
+
+test('ticket summary says counts are unknown for rows saved before counts existed', () => {
+  expect(summariseTickets([ana], 0).countsKnown).toBe(false)
 })

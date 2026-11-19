@@ -48,7 +48,7 @@ export const BUILT_IN = [
  * @param n the hours
  * @returns e.g. "7.5"
  */
-const hours = (n: number) => String(Math.round(n * 100) / 100)
+export const hours = (n: number) => String(Math.round(n * 100) / 100)
 
 /**
  * The hover text on a person's Allocated (hrs) cell when some estimates are missing.
@@ -332,4 +332,25 @@ export const customColumnInput = (
   let value: string | null = null
   if (typed !== null && typed !== '') value = String(typed)
   return { rowKey: row.rowKey, columnKey: column.id, value }
+}
+
+/**
+ * The ticket counts for the sprint summary line.
+ *
+ * @param rows one row per person
+ * @param unassignedTickets how many sprint tickets nobody has
+ * @returns tickets assigned to people, all tickets, and whether every row has a count
+ */
+export const summariseTickets = (rows: SprintCapacityRow[], unassignedTickets: number) => {
+  let assignedTickets = 0
+  // false until a sheet saved before counts existed has refreshed once
+  let countsKnown = true
+  for (const row of rows) {
+    if (typeof row.jiraValues.issueCount === 'number') {
+      assignedTickets += row.jiraValues.issueCount
+    } else {
+      countsKnown = false
+    }
+  }
+  return { assignedTickets, countsKnown, totalTickets: assignedTickets + unassignedTickets }
 }

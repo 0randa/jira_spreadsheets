@@ -16,7 +16,7 @@ import {
 import type { CustomColumn, RowInput } from '../../../../shared/api'
 import type { CellPosition, RowFormatHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
-import { USER_SOURCES, applyStyle, rowFormatToFormatting, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
+import { USER_SOURCES, applyStyle, rowFormatToFormatting, runHistory, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
 import {
   ALLOCATED_COL,
@@ -24,14 +24,17 @@ import {
   AVAILABLE_COL,
   BUILT_IN,
   FIXED,
+  UTILISATION_COL,
   availableHoursInput,
   columnKeyAt,
   customColumnInput,
   formatAt,
   headerRename,
+  hours,
   isValidAvailableHours,
   missingEstimateHint,
   rowValues,
+  summariseTickets,
 } from './capacityCells'
 import type { CellUpdate } from './capacityCells'
 import { DeleteColumnsDialog } from './DeleteColumnsDialog'
@@ -113,11 +116,6 @@ const nonNegative = (
   done: (valid: boolean) => void,
 ) => done(isValidAvailableHours(value))
 
-// Utilisation is the built-in column named Utilisation (either spelling),
-// falling back to the last built-in column
-const foundUtilisation = BUILT_IN.findIndex(name => /^utili[sz]ation/i.test(name))
-const UTILISATION_COL = foundUtilisation >= 0 ? foundUtilisation : FIXED - 1
-
 // over OVER_PERCENT is overloaded, FULL_PERCENT up to that is full, below has room
 const OVER_PERCENT = 100
 const FULL_PERCENT = 90
@@ -140,11 +138,15 @@ const TONES = {
 const paintUtilisation = (td: HTMLTableCellElement, shown: unknown) => {
   const match = /(-?\d+(?:\.\d+)?)\s*%/.exec(String(shown ?? ''))
   const percent = match ? parseFloat(match[1]) : NaN
-  const tone = Number.isNaN(percent)
-    ? null
-    : percent > OVER_PERCENT ? TONES.danger
-    : percent >= FULL_PERCENT ? TONES.warning
-    : TONES.success
+  // no percentage (NaN) matches none of these, so the cell keeps no tone
+  let tone = null
+  if (percent > OVER_PERCENT) {
+    tone = TONES.danger
+  } else if (percent >= FULL_PERCENT) {
+    tone = TONES.warning
+  } else if (!Number.isNaN(percent)) {
+    tone = TONES.success
+  }
 
   if (tone) {
     td.style.setProperty('background-color', tone.background, 'important')
@@ -156,8 +158,13 @@ const paintUtilisation = (td: HTMLTableCellElement, shown: unknown) => {
   }
 }
 
+/** Pixel widths of the built-in columns, in BUILT_IN order. */
+const BUILT_IN_WIDTHS = [180, 130, 150, 170, 120]
+
+/** Pixel width of each custom column. */
+const CUSTOM_WIDTH = 160
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const roundHours = (n: number) => Math.round(n * 100) / 100
 
 /**
  * The Sprint Capacity table: one row per person, then custom columns.
@@ -201,16 +208,9 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
        * @returns the first and last selected column, or null with no selection
        */
       const selected = () => {
-        const range = hotRef.current?.hotInstance?.getSelectedRangeLast()
-
-        if (!range || range.from.col === null || range.to.col === null) {
-          return null
-        }
-
-        return {
-          first: Math.min(range.from.col, range.to.col),
-          last: Math.max(range.from.col, range.to.col),
-        }
+        const lastRange = selectedRangesOf(hotRef.current?.hotInstance).at(-1)
+        if (!lastRange) return null
+        return { first: lastRange.firstCol, last: lastRange.lastCol }
       }
 
       /** The latest custom columns. */
@@ -311,23 +311,9 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
           hot.getPlugin('copyPaste').paste(text)
         },
 
-        undo: () => {
-          const plugin = hotRef.current?.hotInstance
-            ?.getPlugin('undoRedo') as
-              | Handsontable.plugins.UndoRedo
-              | undefined
+        undo: () => runHistory(hotRef.current?.hotInstance, 'undo'),
 
-          if (plugin?.isUndoAvailable()) plugin.undo()
-        },
-
-        redo: () => {
-          const plugin = hotRef.current?.hotInstance
-            ?.getPlugin('undoRedo') as
-              | Handsontable.plugins.UndoRedo
-              | undefined
-
-          if (plugin?.isRedoAvailable()) plugin.redo()
-        },
+        redo: () => runHistory(hotRef.current?.hotInstance, 'redo'),
 
         getFormat: position =>
           position
@@ -421,16 +407,8 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       [],
     )
 
-    // pixel widths of the built-in columns, then each custom one
     const widths = useMemo(
-      () => [
-        180,
-        130,
-        150,
-        170,
-        120,
-        ...snapshot.customColumns.map(() => 160),
-      ],
+      () => [...BUILT_IN_WIDTHS, ...snapshot.customColumns.map(() => CUSTOM_WIDTH)],
       [snapshot.customColumns],
     )
 
@@ -567,18 +545,10 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       }
     }
     const { rows, unassigned } = snapshot
-    const assignedTickets = rows.reduce(
-      (sum, row) => sum + (row.jiraValues.issueCount ?? 0),
-      0,
-    )
-    // false until a sheet saved before counts existed has refreshed once
-    const countsKnown = rows.every(
-      row => typeof row.jiraValues.issueCount === 'number',
-    )
-    const totalTickets = assignedTickets + (unassigned?.tickets ?? 0)
+    const { assignedTickets, countsKnown, totalTickets } = summariseTickets(rows, unassigned?.tickets ?? 0)
     const unassignedDetail = unassigned
       ? [
-          unassigned.hours > 0 ? `${roundHours(unassigned.hours)}h estimated` : '',
+          unassigned.hours > 0 ? `${hours(unassigned.hours)}h estimated` : '',
           unassigned.missing > 0 ? `${unassigned.missing} without an estimate` : '',
         ]
           .filter(Boolean)
@@ -601,7 +571,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
           </div>
         )}
         <div className={styles.table}>
-          {snapshot.rows.length === 0 ? (
+          {!hasRows ? (
             <p
               role="status"
               className={`${styles.notice} ${styles.emptyNotice}`}
