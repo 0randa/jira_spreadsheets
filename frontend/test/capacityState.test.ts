@@ -62,3 +62,28 @@ test('a live update waits while a cell is being edited, so rows cannot shift und
   capacity.applyServer(withBob)
   expect(capacity.getSnapshot().rows.map(row => row.rowKey)).toEqual(['assignee:bob', 'assignee:alice'])
 })
+
+test('an update held back by an open editor shows once the editor closes', () => {
+  vi.useFakeTimers()
+  try {
+    const capacity = createCapacityState('s1', response())
+    let editing = true
+    capacity.attach(() => editing)
+    const bob: SprintCapacityRow = {
+      rowKey: 'assignee:bob',
+      jiraValues: { name: 'Bob', allocatedHours: 2, hasMissingEstimates: false },
+      inputs: {},
+    }
+
+    capacity.applyServer({ ...response(), rows: [bob, ...(response().rows ?? [])] })
+    vi.advanceTimersByTime(500)
+    expect(capacity.getSnapshot().rows).toHaveLength(1)
+
+    editing = false
+    vi.advanceTimersByTime(500)
+    expect(capacity.getSnapshot().rows.map(row => row.rowKey)).toEqual(['assignee:bob', 'assignee:alice'])
+    capacity.dispose()
+  } finally {
+    vi.useRealTimers()
+  }
+})

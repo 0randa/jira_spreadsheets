@@ -182,7 +182,7 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira and Sprint Capacity sessions reload their rows. Formatting, column widths and tab changes still need a reload.
-    - From Jira and Sprint Capacity skip a live update while a cell editor is open, so rows can't move under the edit; the next update or Refresh catches up.
+    - From Jira and Sprint Capacity hold back a live update while a cell editor is open, so rows can't move under the edit. Sprint Capacity applies it once the editor closes; From Jira catches up on the next update or Refresh.
     - A cell the backend rejected doesn't stop live edits; it keeps the user's value and error until they fix it. A save that failed to send still holds them back until it's resent.
     - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid or Sprint Capacity update; From Jira live updates don't move it.
     - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
@@ -340,7 +340,7 @@
   - Status: ❌ Partly implemented.
     - Undo/redo and copy/paste work.
     - Font, font size, bold, italic, strikethrough, text colour, fill colour, borders and left/centre/right align apply to every selected cell (a dragged range, a row or column header, or several Ctrl-click ranges), show straight away and are saved in one request. "No fill", the first row of the fill popup above the colours, clears the fill.
-    - On Blank Grid and Import CSV, formatting saves through the same queue as typing, so the two land in order and a format and an edit to one cell go out together. A failed formatting save stays shown, appears in the save status and is resent like an edit. When the sheet is refetched (another viewer's change, or an insert or delete), the saved cells replace any formatting shown before, so other viewers' formatting shows too.
+    - On Blank Grid and Import CSV, formatting saves through the same queue as typing, so the two land in order and a format and an edit to one cell go out together. A failed formatting save stays shown, appears in the save status and is resent like an edit. When the sheet is refetched (another viewer's change, or an insert or delete), the saved cells replace formatting that has already saved, so other viewers' formatting shows too; formatting still waiting to save stays on top. Formatting a cell the backend rejected resends its value too, so the cell stays marked unsaved until it's fixed.
     - Bold, italic and strikethrough follow the active cell, as in Excel: if it has the style, it's removed from the whole selection, otherwise it's added to all of it.
     - Sprint Capacity sheets still format one cell at a time.
     - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover. When the toolbar is too narrow, formatting groups that don't fit fold, from the right, into a ⋮ More tools popup; the Jira query control always stays in the row.

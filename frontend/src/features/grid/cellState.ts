@@ -115,8 +115,16 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
     /** Saves toolbar formatting through the same queue as edits, so the two can't land out of order. */
     queueFormatting(inputs: CellInput[]) {
       if (!alive || suspended || !inputs.length) return
-      queue.enqueue(inputs)
+      // a rejected cell sends its value again with the format, so it stays rejected:
+      // a format-only save would pass and show text the server never took as saved
+      queue.enqueue(inputs.map(input => {
+        const rejected = queue.isRejected(keyOf(input))
+        const shown = snapshot(input)
+        return rejected && shown ? { ...shown.input, ...input } as CellInput : input
+      }))
     },
+    /** Whether a cell (by cellKey) has a change still waiting to save, e.g. formatting made during a refetch. */
+    isWaiting: (key: string) => queue.isWaiting(key),
     snapshot,
     hasDraft: () => adapter?.hasDraft?.() ?? false,
     current,

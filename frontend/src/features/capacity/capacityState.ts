@@ -80,6 +80,9 @@ const withInputs = (row: SprintCapacityRow, inputs: RowInput[]): SprintCapacityR
   return { ...row, inputs: values, formats }
 }
 
+/** How often a server reply held back by an open editor is tried again. */
+const HELD_RETRY_MS = 500
+
 const failureMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback
 
@@ -96,9 +99,11 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
   // the grid tells us when its cell editor is open
   let isEditing = () => false
+  // a server reply that arrived mid-edit, tried again once the editor closes
+  let heldTimer: ReturnType<typeof setTimeout> | undefined
   const listeners = new Set<() => void>()
   const emit = () => listeners.forEach(listener => listener())
-  return {
+  const state = {
     queue,
     getSnapshot: () => snapshot,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
@@ -111,8 +116,12 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
     },
     applyServer(next: GetSheetResponse) {
       // rows could shift under the open editor and save the hours to someone else.
-      // skipped like From Jira does; the next live update or refresh catches up
-      if (isEditing()) return
+      // handsontable has no "editor closed" hook, so check again shortly
+      clearTimeout(heldTimer)
+      if (isEditing()) {
+        heldTimer = setTimeout(() => state.applyServer(next), HELD_RETRY_MS)
+        return
+      }
       const customColumns = next.config?.customColumns ?? []
       // keep edits the server hasn't confirmed yet, so a refresh can't revert them on screen
       const unsaved = queue.unsaved()
@@ -177,7 +186,8 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
       emit()
       if (text) noticeTimer = setTimeout(() => { snapshot = { ...snapshot, notice: '' }; emit() }, 5000)
     },
-    dispose() { clearTimeout(noticeTimer); queue.dispose(); listeners.clear() },
+    dispose() { clearTimeout(noticeTimer); clearTimeout(heldTimer); queue.dispose(); listeners.clear() },
   }
+  return state
 }
 export type CapacityState = ReturnType<typeof createCapacityState>

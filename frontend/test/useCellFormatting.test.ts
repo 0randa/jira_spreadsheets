@@ -62,7 +62,8 @@ const someTable = {} as TableState
 const someCapacity = {} as CapacityState
 /** A Blank Grid's cell state; the hook only queues formatting on it. */
 const queueFormatting = vi.fn()
-const someCells = { queueFormatting } as unknown as NonNullable<WorksheetSession['cells']>
+const isWaiting = vi.fn<(key: string) => boolean>(() => false)
+const someCells = { queueFormatting, isWaiting } as unknown as NonNullable<WorksheetSession['cells']>
 
 /**
  * A formatting lookup for clearNeighbourBorders, from just the cells' borders.
@@ -280,20 +281,38 @@ describe('useCellFormatting', () => {
     expect(saveCells).not.toHaveBeenCalled()
   })
 
-  test('refetched cells replace earlier unsaved formatting, so other viewers\' changes show', async () => {
-    const before = makeSession({ cells: someCells })
-    mount(before)
+  /**
+   * Mounts the hook once, then shows it a refetched copy of the session's saved cells.
+   * the same Probe both times, so React keeps the hook's state like it does in the app
+   *
+   * @param cells what the refetch returned
+   */
+  const refetchAfterBold = async (cells: Cell[]) => {
+    let current = makeSession({ cells: someCells })
+    function Probe() {
+      formatting = useCellFormatting(current, gridRef, capacityRef, tableRef)
+      return null
+    }
+    act(() => { renderer = create(createElement(Probe)) })
     await act(async () => { formatting.toggleFormatting({ rowIdx: 0, colIdx: 0 }, 'isBold', null, null, null) })
     expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(true)
 
-    // someone else un-bolded A1; the refetch holds their saved cell
-    const load = { ...before.load, cells: [{ ...savedCell(0, 0, null), isBold: false }] } as WorksheetSession['load']
-    act(() => renderer?.update(createElement(function Probe() {
-      formatting = useCellFormatting({ ...before, load }, gridRef, capacityRef, tableRef)
-      return null
-    })))
+    current = { ...current, load: { ...current.load, cells } as WorksheetSession['load'] }
+    act(() => renderer?.update(createElement(Probe)))
+  }
 
+  test('refetched cells replace earlier unsaved formatting, so other viewers\' changes show', async () => {
+    isWaiting.mockReturnValue(false)
+    // someone else un-bolded A1 after ours saved; the refetch holds their cell
+    await refetchAfterBold([{ ...savedCell(0, 0, null), isBold: false }])
     expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(false)
+  })
+
+  test('formatting still waiting to save stays on top of a refetch', async () => {
+    isWaiting.mockReturnValue(true)
+    // the refetch started before our bold was sent, so it doesn't have it yet
+    await refetchAfterBold([savedCell(0, 0, null)])
+    expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(true)
   })
 
   test('No Border on a saved sheet also clears a neighbour\'s line', async () => {

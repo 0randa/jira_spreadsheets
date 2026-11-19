@@ -223,3 +223,21 @@ test('prepareRefresh gives no tickets once cell state is disposed', async () => 
   state.dispose()
   expect((await state.prepareRefresh()).size).toBe(0)
 })
+
+test('formatting a rejected cell resends its value, so it stays rejected', async () => {
+  const sent: CellInput[][] = []
+  const queue = createSaveQueue(async inputs => {
+    sent.push(inputs)
+    return { results: [{ ...position, ok: false as const, error: 'Too long' }] }
+  })
+  const state = createCellState([['7']], new Map(), queue)
+  state.attach({ write: vi.fn(), record: vi.fn() })
+  state.apply([{ input: { ...position, kind: 'manual', value: 'too long' }, display: 'too long' }])
+  await new Promise(resolve => setTimeout(resolve, 0))
+
+  state.queueFormatting([{ ...position, isBold: true }])
+  await new Promise(resolve => setTimeout(resolve, 0))
+
+  expect(sent[1]).toEqual([{ ...position, kind: 'manual', value: 'too long', isBold: true }])
+  expect(queue.isRejected('0:0')).toBe(true)
+})

@@ -21,6 +21,7 @@ export type SaveQueue = {
   enqueue: (inputs: CellInput[]) => void
   whenSaved: (ignoreRejected?: boolean) => Promise<void>
   isRejected: (key: string) => boolean
+  isWaiting: (key: string) => boolean
   retry: () => void
   onChange: (listener: (status: SaveStatus) => void) => () => void
 }
@@ -31,9 +32,8 @@ const toMessage = (err: unknown) =>
 
 /**
  * Combines two unsaved changes to one cell, the newer one winning.
- * a formatting-only change (no kind) adds to the other one, so bold
- * then typing saves both. two value changes don't mix, so an old
- * Jira count can't stick to new text
+ * formatting from both is kept, so bold then typing saves both.
+ * only one value is kept, so an old Jira count can't stick to new text
  *
  * @param older the change already waiting, if any
  * @param newer the change that came after it
@@ -41,8 +41,13 @@ const toMessage = (err: unknown) =>
  */
 const mergeInput = (older: CellInput | undefined, newer: CellInput): CellInput => {
   if (!older) return newer
-  if (older.kind !== undefined && newer.kind !== undefined) return newer
-  return { ...older, ...newer } as CellInput
+  if (newer.kind === undefined) return { ...older, ...newer } as CellInput
+  // the newer value replaces the older one whole; only the older formatting stays
+  const olderFormat: Record<string, unknown> = { ...older }
+  delete olderFormat.kind
+  delete olderFormat.value
+  delete olderFormat.result
+  return { ...olderFormat, ...newer } as CellInput
 }
 
 /**
@@ -59,6 +64,8 @@ export const createSaveQueue = (
   const failed = new Map<string, string>()
   const listeners = new Set<(status: SaveStatus) => void>()
   let inFlight = false
+  // the cells of the batch being sent right now
+  let sending = new Set<string>()
 
   /** Tells every listener the queue's current status. */
   const notify = () => {
@@ -108,6 +115,7 @@ export const createSaveQueue = (
     if (inFlight || pending.size === 0) return
 
     const batch = [...pending.values()]
+    sending = new Set(batch.map(input => cellKey(input.rowIdx, input.colIdx)))
     pending.clear()
     inFlight = true
     notify()
@@ -127,6 +135,7 @@ export const createSaveQueue = (
       }
     } finally {
       inFlight = false
+      sending = new Set()
       notify()
     }
     // after a failure wait for the next edit or retry, don't hammer it
@@ -153,6 +162,7 @@ export const createSaveQueue = (
       check()
     }),
     isRejected: (key) => failed.has(key) && !pending.has(key),
+    isWaiting: (key) => pending.has(key) || sending.has(key),
     retry: () => void flush(),
     onChange: (listener) => {
       listeners.add(listener)

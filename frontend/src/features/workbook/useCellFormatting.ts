@@ -143,6 +143,23 @@ export function useCellFormatting(
   }
 
   /**
+   * The unsaved formatting that still counts over the current saved cells.
+   * once those are refetched they hold our earlier, saved formatting, so only
+   * changes still waiting to save (made while the refetch ran) stay on top
+   *
+   * @param overrides a sheet's overrides, if any
+   * @returns the ones to show, by cellKey
+   */
+  const overridesFor = (overrides: { savedCells: Cell[]; formats: Map<string, CellFormatting> } | undefined) => {
+    const kept = new Map<string, CellFormatting>()
+    if (!overrides) return kept
+    for (const [key, value] of overrides.formats) {
+      if (overrides.savedCells === savedCells || session?.cells?.isWaiting(key)) kept.set(key, value)
+    }
+    return kept
+  }
+
+  /**
    * Every formatted cell's formatting, keyed by cellKey.
    * saved values first, then unsaved toolbar changes on top
    */
@@ -165,14 +182,13 @@ export function useCellFormatting(
       }
     }
 
-    const overrides = formatOverridesBySheet[sessionId]
-    if (overrides && overrides.savedCells === savedCells) {
-      for (const [key, value] of overrides.formats) {
-        formatting.set(key, value)
-      }
+    for (const [key, value] of overridesFor(formatOverridesBySheet[sessionId])) {
+      formatting.set(key, value)
     }
 
     return formatting
+    // overridesFor reads the cell state, which only changes along with savedCells
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, sessionId, savedCells, formatOverridesBySheet])
 
   /**
@@ -223,7 +239,7 @@ export function useCellFormatting(
     if (!savedCells) return
     setFormatOverridesBySheet(previous => {
       const before = previous[sheetId]
-      const formats = new Map(before?.savedCells === savedCells ? before.formats : [])
+      const formats = overridesFor(before)
       for (const change of changes) {
         formats.set(cellKey(change.position.rowIdx, change.position.colIdx), change.next)
       }

@@ -263,3 +263,28 @@ test('a failed format batch goes back under a newer edit to the same cell', asyn
 
   expect(calls[1].inputs).toEqual([{ rowIdx: 0, colIdx: 0, fillColor: '#ABCDEF', kind: 'manual', value: 'typed' }])
 })
+
+test('bold then two quick edits during a save keeps the bold', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(5, 5, 'first')])
+  queue.enqueue([{ rowIdx: 0, colIdx: 0, isBold: true }])
+  queue.enqueue([manual(0, 0, 'x')])
+  queue.enqueue([manual(0, 0, 'y')])
+  calls[0].resolve(allOk(calls[0].inputs))
+  await settle()
+
+  expect(calls[1].inputs).toEqual([{ rowIdx: 0, colIdx: 0, isBold: true, kind: 'manual', value: 'y' }])
+})
+
+test('isWaiting covers queued and in-flight cells, not saved ones', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'a')])
+  expect(queue.isWaiting('0:0')).toBe(true)
+  calls[0].resolve(allOk(calls[0].inputs))
+  await settle()
+  expect(queue.isWaiting('0:0')).toBe(false)
+})
