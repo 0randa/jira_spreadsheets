@@ -181,7 +181,7 @@
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira and Sprint Capacity sessions reload their rows. Formatting, column widths and tab changes still need a reload.
+    - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira and Sprint Capacity sessions reload their rows. Other users' formatting shows with the live update. Creating, renaming or deleting a tab isn't announced, so other users see it after a reload. Column widths aren't saved.
     - From Jira and Sprint Capacity hold back a live update while a cell editor is open, so rows can't move under the edit. Sprint Capacity applies it once the editor closes; From Jira catches up on the next update or Refresh.
     - A cell the backend rejected doesn't stop live edits; it keeps the user's value and error until they fix it. A save that failed to send still holds them back until it's resent.
     - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid or Sprint Capacity update; From Jira live updates don't move it.
@@ -435,7 +435,7 @@
 #### 2.2.3 Blank Grid worksheet
 
 - Behaviour:
-  - Use the shared editable grid with cell-level Jira Query and Metric when implemented.
+  - Use the shared editable grid with cell-level Jira Query and Metric.
   - Right-click, as in Excel/Sheets: Cut, Copy, Insert row above/below, Insert column left/right, Delete row(s) and Delete column(s) for the last selected range (e.g. "Insert 3 rows above", "Delete rows 3–5", "Delete columns B–D"), on Blank Grid and Import CSV sheets.
     - Insert adds as many blank lines as are selected; later cells move down or right with their formatting. Delete moves later cells up or left. The grid stays 200 × 26 either way.
     - Formula references follow their cells. A range grows when an insert falls inside it; references to deleted cells, or pushed past row 200 or column Z, become `#REF!`.
@@ -448,7 +448,7 @@
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Editing, Basic/raw Count queries and inserting and deleting rows/columns work; Metric and other spreadsheet features remain unfinished.
+    - Editing, Basic/raw queries with Count, Story Points or Time Spent, and inserting and deleting rows/columns work.
     - A formula bar under the toolbar shows the selected cell's name (e.g. `C4`), in a box as wide as the grid's row numbers and split from the rest by a line in line with their edge, and its text as written, so a formula shows as `=SUM(A1:A3)`, not its result. Editing it saves on Enter or click-away and cancels on Escape, with the same undo step and save as typing in the cell. Import CSV, From Jira and Sprint Capacity sheets have it too. On those two, custom columns and their names can be edited from it, as can Available (hrs) on Sprint Capacity; Jira values show but can't be edited.
     - Every sheet opens on A1. Each tab remembers its last selected cell while the page is open, and selects it again when you switch back.
   - How:
@@ -587,7 +587,7 @@
     - Creation/config, paginated sprint selection and issue retrieval, allocation aggregation, row persistence/loading, manual inputs, refresh reconciliation and manual custom columns are implemented and covered by local tests.
     - Custom formulas remain pending D5. Unattended sync is covered in section 1.4. Hosted Jira/SQL verification is outstanding.
     - The sprint's name is stored with the sheet when the frontend sends it. A second sheet for the same sprint is refused, and `listSprints` returns the sprints that already have one. Sheets made before the name was stored have no name; a sprint renamed in Jira keeps its old name on the sheet.
-  - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing createSheet/getSheet/refreshSheet calls dispatch to the template path. `createSheet` fetches the sprint from Jira before inserting the sheet, so a Jira error creates no sheet; if storing the rows fails afterwards, the empty sheet stays and Refresh fills it. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Frontend integration and derived capacity calculations remain frontend work; this branch changes the backend only.
+  - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing createSheet/getSheet/refreshSheet calls dispatch to the template path. `createSheet` fetches the sprint from Jira before inserting the sheet, so a Jira error creates no sheet; if storing the rows fails afterwards, the empty sheet stays and Refresh fills it. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Remaining and Utilisation are worked out in the frontend (`capacityCells.ts`).
   - Justification: Manual custom values are supported while formula semantics remain unresolved; incomplete estimates are flagged and never presented as confirmed zero-work capacity.
 
 ### 2.5 Import CSV

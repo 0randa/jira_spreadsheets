@@ -418,7 +418,7 @@ If Jira stays on a grey loading bar with an iframe bridge handshake timeout, che
 
 ## One workbook in development and deployment
 
-The app always uses the backend-connected workbook. There is no preview flag or separate in-memory workspace. Both the Docker tunnel and deployed app list saved worksheets, show the chooser when none exist, and persist Blank Grid creation, edits, rename and deletion. The other three creation workflows remain unavailable.
+The app always uses the backend-connected workbook. There is no preview flag or separate in-memory workspace. Both the Docker tunnel and deployed app list saved worksheets, show the chooser when none exist, and persist creation, edits, rename and deletion for all four worksheet types (Blank Grid, Import CSV, From Jira and Sprint Capacity).
 
 Stopping Docker stops the tunnel; Jira then uses the code last deployed to that Forge environment. `forge deploy` uploads `frontend/dist` as configured in `manifest.yml`; it does not run the Vite build. To publish the latest source to your personal `development` environment, run these commands from the repository root **when deployment is authorised**:
 
@@ -433,7 +433,7 @@ The one-off commands work with the long-running development service stopped. Ref
 
 ## Docker First-Time Setup
 
-Do this once. Use `main` after the Docker changes are merged; before then, check out `chore/setup-docker` to test this setup. Do not switch to a revision without the Docker files and expect these commands to work.
+Do this once, from `main`.
 
 - prerequisites
   - install Git and Docker Desktop on macOS/Windows, or Docker Engine with the Compose plugin on Linux; start Docker before running container commands
