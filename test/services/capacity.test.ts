@@ -554,3 +554,20 @@ test("an older capacity fetch can't overwrite a newer refresh", async () => {
     vi.useRealTimers();
   }
 });
+
+test("a refresh writes only the rows that changed", async () => {
+  const { repo } = capacityFixture();
+  await populate(repo);
+  const upsert = vi.spyOn(repo, "upsertJiraRows");
+
+  // only bob's estimate changed
+  await rebuildJiraRows("10000", "s1", repo, async () => [
+    issue("1", "alice", 3600),
+    issue("2", "bob", 3 * 3600),
+  ]);
+
+  expect(upsert).toHaveBeenCalledOnce();
+  expect(upsert.mock.calls[0][1].map(({ row }) => row.rowKey)).toEqual([
+    "assignee:bob",
+  ]);
+});

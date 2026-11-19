@@ -17,6 +17,7 @@ export const capacityFixture = <R extends JiraRow = CapacityRow>() => {
     jiraChangedAt: null,
   };
   const rows = new Map<string, R>();
+  const orders = new Map<string, number>();
   const inputs = new Map<string, RowInput>();
   let token: string | null = null;
   let pending = false;
@@ -84,10 +85,16 @@ export const capacityFixture = <R extends JiraRow = CapacityRow>() => {
     },
     upsertJiraRows: async (lease, values) => {
       check(lease);
-      values.forEach((row) => {
-        rows.delete(row.rowKey);
+      for (const { order, row } of values) {
         rows.set(row.rowKey, structuredClone(row));
-      });
+        orders.set(row.rowKey, order);
+      }
+      // keep the map in row_order, like the real listJiraRows
+      const sorted = [...rows].sort(
+        ([a], [b]) => (orders.get(a) ?? 0) - (orders.get(b) ?? 0),
+      );
+      rows.clear();
+      for (const [key, row] of sorted) rows.set(key, row);
     },
     deleteStaleJiraRows: async (lease, keys) => {
       check(lease);

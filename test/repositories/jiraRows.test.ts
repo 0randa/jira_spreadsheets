@@ -164,13 +164,16 @@ test("slices 5/6: row and input writes are fenced by project, sheet type and lea
   execute.mockResolvedValue({ rows: { affectedRows: 1 } });
   await upsertJiraRows(lease, [
     {
-      rowKey: "assignee:a",
-      jiraValues: {
-        name: "Alice",
-        allocatedHours: 3,
-        hasMissingEstimates: true,
-        issueCount: 2,
-        missingEstimateCount: 1,
+      order: 0,
+      row: {
+        rowKey: "assignee:a",
+        jiraValues: {
+          name: "Alice",
+          allocatedHours: 3,
+          hasMissingEstimates: true,
+          issueCount: 2,
+          missingEstimateCount: 1,
+        },
       },
     },
   ]);
@@ -274,4 +277,25 @@ test("a refresh saves its fetch start, and a later one can tell it's newer", asy
   expect(await hasSyncedSince("s1", startedAt)).toBe(true);
   expect(prepare.mock.calls[1][0]).toContain("last_synced_at > ?");
   expect(bindParams.mock.calls[1]).toEqual(["s1", "2026-11-19 10:00:00.123"]);
+});
+
+test("stale cleanup deletes many rows a chunk per statement", async () => {
+  const stored = Array.from({ length: 501 }, (_, i) => ({
+    rowKey: `issue:${i}`,
+    valuesJson: "{}",
+  }));
+  execute
+    .mockResolvedValueOnce({ rows: stored })
+    .mockResolvedValue({ rows: { affectedRows: 1 } });
+
+  await deleteStaleJiraRows(lease, ["issue:0"]);
+
+  // 500 stale keys fit one chunk: inputs then rows, so two deletes
+  const deletes = prepare.mock.calls.slice(1).map(([query]) => query);
+  expect(deletes).toHaveLength(2);
+  expect(deletes[0]).toContain("DELETE FROM jira_row_inputs");
+  expect(deletes[0]).toContain("row_key IN (");
+  expect(deletes[1]).toContain("DELETE FROM jira_rows");
+  expect(bindParams.mock.calls[1]).toHaveLength(1 + 500 + 3);
+  expect(bindParams.mock.calls[1]).not.toContain("issue:0");
 });

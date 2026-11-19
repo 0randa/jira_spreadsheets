@@ -48,7 +48,10 @@ export type CapacityRepo<R extends JiraRow = CapacityRow> = CapacityReadRepo<R> 
   releaseCapacityLease: (lease: CapacityLease) => Promise<void>;
   assertCapacityLease: (lease: CapacityLease) => Promise<void>;
   markCapacityPending: (lease: CapacityLease) => Promise<void>;
-  upsertJiraRows: (lease: CapacityLease, rows: R[]) => Promise<void>;
+  upsertJiraRows: (
+    lease: CapacityLease,
+    rows: { order: number; row: R }[],
+  ) => Promise<void>;
   deleteStaleJiraRows: (
     lease: CapacityLease,
     keepKeys: string[],
@@ -180,20 +183,20 @@ export const writeJiraRows = async <R extends JiraRow>(
 ): Promise<RebuildResult> => {
   const previous = await repo.listJiraRows(sheetId);
   const before = new Map(previous.map((row) => [row.rowKey, row.jiraValues]));
-  const changed =
-    previous.length !== rows.length ||
-    rows.some((row, index) => {
-      const old = before.get(row.rowKey);
-      return (
-        !old ||
-        previous[index].rowKey !== row.rowKey ||
-        !sameValues(old, row.jiraValues)
-      );
-    });
+  // only new, edited or moved rows get written, so one issue edit is one write
+  const toWrite: { order: number; row: R }[] = [];
+  for (const [order, row] of rows.entries()) {
+    const old = before.get(row.rowKey);
+    const moved = previous[order]?.rowKey !== row.rowKey;
+    if (!old || moved || !sameValues(old, row.jiraValues)) {
+      toWrite.push({ order, row });
+    }
+  }
+  const changed = previous.length !== rows.length || toWrite.length > 0;
   // the pending flag keeps the change notice if SQL fails part way through
   if (changed) {
     await repo.markCapacityPending(lease);
-    await repo.upsertJiraRows(lease, rows);
+    await repo.upsertJiraRows(lease, toWrite);
     await repo.deleteStaleJiraRows(
       lease,
       rows.map((row) => row.rowKey),

@@ -40,7 +40,8 @@ export const toSqlTime = (date: Date) =>
 const CLEAR_RESULT =
   "cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL";
 
-const chunks = <T>(items: T[]): T[][] => {
+/** Splits items into groups small enough for one SQL statement. */
+export const chunks = <T>(items: T[]): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += CHUNK_SIZE) {
     out.push(items.slice(i, i + CHUNK_SIZE));

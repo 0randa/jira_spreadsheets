@@ -515,7 +515,7 @@ Implemented backend rules:
 - `getSheet` returns `rows` with read-only `jiraValues` (issue ID/key, summary, status, assignee, issue type and priority) and editable `inputs`; `cells` is empty. `saveCells` rejects template writes.
 - Both template types reuse the existing `capacity_token`, expiry and pending fields; no new migration is required. The lease serializes refresh, filter replacement, custom column mutations and row-input saves, and fences expired writers. Jira is searched before the lease, so row-input saves never wait on a search. Inside the lease the sheet is reloaded; a refresh whose saved filter changed meanwhile, or that a later refresh beat (`last_synced_at` holds each refresh's fetch start), writes nothing. Filter replacement always applies, built on the latest config.
 - Replacement marks the sheet pending, clears all custom inputs in one statement, reconciles rows through the shared `writeJiraRows`, then saves the new filter and completes sync metadata. These SQL steps are non-atomic: a SQL failure may leave partial changes; retry replacement or Refresh to reconcile. Jira validation/API failures happen before these writes.
-- Normal refresh upserts Jira values/order without touching continuing custom inputs. Custom definitions live in `config_json.customColumns` and survive refresh and filter replacement.
+- Normal refresh upserts only new, changed or moved Jira rows (one statement each) without touching continuing custom inputs, and deletes departed rows and their inputs in chunks of 500 keys. Custom definitions live in `config_json.customColumns` and survive refresh and filter replacement.
 
 The confirmation wording and user-visible behaviour belong in `WORKBOOK_BEHAVIOUR.md`.
 
