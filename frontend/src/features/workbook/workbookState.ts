@@ -110,7 +110,7 @@ export function createWorkbookState() {
   const sessions = new Map<string, WorksheetSession>()
   const listeners = new Set<() => void>()
   let alive = false
-  // bumps on dispose, so work started before it can tell it's stale
+  // bumped on dispose, so work from a StrictMode mount/unmount/mount counts as stale
   let generation = 0
   let listRequest = 0
 
@@ -269,13 +269,6 @@ export function createWorkbookState() {
         }
       }
 
-      /** Shows the loaded sheet, then records the visit the first time. */
-      const showLoaded = () => {
-        publish()
-        // a failed mark only means the notice shows again next visit
-        if (isFirstVisit) markSheetSeen(session.id).catch(() => {})
-      }
-
       if (response.sheet.type === 'sprint_capacity') {
         startCapacitySession(session, response, sheet)
       } else if (response.sheet.type === 'from_jira') {
@@ -283,7 +276,9 @@ export function createWorkbookState() {
       } else {
         startGridSession(session, response, sheet)
       }
-      showLoaded()
+      publish()
+      // a failed mark only means the notice shows again next visit
+      if (isFirstVisit) markSheetSeen(session.id).catch(() => {})
     } catch (error) {
       if (!isCurrent(generationAtStart) || sessions.get(session.id) !== session) return
       session.load = { state: 'error', message: errorMessage(error) }
@@ -471,32 +466,16 @@ export function createWorkbookState() {
    *
    * @param id the sheet
    * @param generationAtStart the generation when the delete started
-   * @returns 'removed' if it was gone, 'present' if it's still there,
-   * or 'stale' if the store was disposed meanwhile and nothing was changed
-   * @throws if the list can't be loaded
-   */
-  const removeIfGone = async (id: string, generationAtStart: number) => {
-    const current = await reconcileTarget(id)
-    if (!isCurrent(generationAtStart)) return 'stale'
-    if (current) return 'present'
-    remove(id)
-    return 'removed'
-  }
-
-  /**
-   * Like removeIfGone, but gives the answer delete() should return.
-   *
-   * @param id the sheet
-   * @param generationAtStart the generation when the delete started
    * @returns true if the sheet was gone and is now removed, false if the store
    * was disposed meanwhile, or null if the sheet is still there
    * @throws if the list can't be loaded
    */
   const finishIfGone = async (id: string, generationAtStart: number): Promise<boolean | null> => {
-    const outcome = await removeIfGone(id, generationAtStart)
-    if (outcome === 'stale') return false
-    if (outcome === 'removed') return true
-    return null
+    const current = await reconcileTarget(id)
+    if (!isCurrent(generationAtStart)) return false
+    if (current) return null
+    remove(id)
+    return true
   }
 
   // renames that failed without an answer; the next try checks the list first
@@ -830,8 +809,10 @@ export function createWorkbookState() {
         // the last try got no answer, so check whether it already happened
         if (uncertainRenames.has(id)) {
           const checked = await reconcileRename(id, generationAtStart)
-          if (checked === 'stale') return null
-          if (checked === 'missing') return { kind: 'error', message: 'Sheet no longer exists. Reload the workbook.' }
+          const isStale = checked === 'stale'
+          const isMissing = checked === 'missing'
+          if (isStale) return null
+          if (isMissing) return { kind: 'error', message: 'Sheet no longer exists. Reload the workbook.' }
         }
         if (state.sheets.find(sheet => sheet.id === id)?.name === name) return null
 
@@ -850,6 +831,7 @@ export function createWorkbookState() {
         if (!isCurrent(generationAtStart)) return null
         uncertainRenames.add(id)
         try {
+          // the rename may have gone through after all
           const checked = await reconcileRename(id, generationAtStart)
           if (checked === 'stale') return null
           if (checked !== 'missing' && checked.name === name) return null
@@ -893,7 +875,7 @@ export function createWorkbookState() {
         if (!isCurrent(generationAtStart)) return false
         publish({ deletionErrors: { ...state.deletionErrors, [id]: 'Deletion is pending. This worksheet is read-only.' } })
 
-        // Retry always checks whether the earlier request already removed the parent.
+        // a retry first checks whether the earlier request already removed the sheet
         if (previouslyBlocked) {
           const result = await finishIfGone(id, generationAtStart)
           if (result !== null) return result

@@ -153,7 +153,7 @@ export function WorkbookShell() {
 
   /**
    * The latest grid handlers.
-   * the grid is memoised, so it gets stable callbacks that call these
+   * SpreadsheetGrid is memo'd, so it gets stable callbacks that call these
    */
   const gridEvents = useRef<{ onChange: typeof sheet.onAfterChange; onSelection: (position: CellPosition) => void }>(
     { onChange: sheet.onAfterChange, onSelection: () => {} })
@@ -176,8 +176,7 @@ export function WorkbookShell() {
   const onGridSelection = useCallback((position: CellPosition) => gridEvents.current.onSelection(position), [])
 
   const sessionId = session?.id ?? null
-  // the insert or delete reply has the saved formatting at its new places, so this sheet's
-  // local formatting (kept by old position) is dropped once it's done
+  // the insert or delete reply has the saved formatting at its new places
   const onChangeLines = useCallback(async (change: LineChange, axis: 'row' | 'col', start: number, count: number) => {
     if (!sessionId) return
     await workbook.changeLines(sessionId, change, axis, start, count)
@@ -199,6 +198,13 @@ export function WorkbookShell() {
     setDeleteId(id)
   }
 
+  /** Finishes an open cell edit on whichever grid has one. */
+  const commitOpenEdits = () => {
+    gridRef.current?.commitEdit()
+    capacityRef.current?.commitEdit()
+    tableRef.current?.commitEdit()
+  }
+
   /**
    * Leaves the current sheet view safely.
    * does nothing while a worksheet change is running,
@@ -208,9 +214,7 @@ export function WorkbookShell() {
    */
   const navigate = (action: () => void) => {
     if (workspace.creating || workspace.mutating) return
-    gridRef.current?.commitEdit()
-    capacityRef.current?.commitEdit()
-    tableRef.current?.commitEdit()
+    commitOpenEdits()
     action()
   }
 
@@ -495,9 +499,7 @@ export function WorkbookShell() {
         {dialogSheet && <WorksheetActionsDialog sheet={dialogSheet} returnFocusRef={sheetButtonRef}
           isPending={workspace.mutating} error={deleteError || workspace.deletionErrors[dialogSheet.id]}
           onClose={() => setDeleteId(null)} onDelete={async id => {
-            gridRef.current?.commitEdit()
-            capacityRef.current?.commitEdit()
-            tableRef.current?.commitEdit()
+            commitOpenEdits()
             const deleted = await workbook.delete(id)
             if (!deleted) setDeleteError(workbook.getSnapshot().deletionErrors[id] || 'Save changes successfully before deleting. Cancel and use the worksheet’s save retry or correction controls.')
             return deleted
