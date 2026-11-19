@@ -181,7 +181,8 @@
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira and Sprint Capacity sessions reload their rows. Other users' formatting shows with the live update. Creating, renaming or deleting a tab isn't announced, so other users see it after a reload. Column widths aren't saved.
+    - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira and Sprint Capacity sessions reload their rows. Other users' formatting shows with the live update. Column widths aren't saved.
+    - Other users' new, renamed and deleted tabs appear without reloading. A new tab is added but not opened. If the open tab is deleted, its right neighbour opens (else its left one), as with a local delete; there's no message saying who deleted it.
     - From Jira and Sprint Capacity hold back a live update while a cell editor is open, so rows can't move under the edit. Sprint Capacity applies it once the editor closes; From Jira catches up on the next update or Refresh.
     - A cell the backend rejected doesn't stop live edits; it keeps the user's value and error until they fix it. A save that failed to send still holds them back until it's resent.
     - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid or Sprint Capacity update; From Jira live updates don't move it.
@@ -191,6 +192,7 @@
     - An event names a sheet. If that session is loaded, wait for its own saves, refetch it with `getSheet`, and write only cells nobody has touched locally since.
     - A Sprint Capacity session waits for its row-input saves, refetches, and replaces its rows; inputs still waiting to save stay on top. Rows for assignees no longer in the sprint drop their queued edits.
     - Remote writes are not saved again and are not added to undo.
+    - A `tabs_changed` event reloads the tab list with `listSheets` and merges it: missing tabs are removed with their sessions, renamed ones get the new name, new ones are added in order. While this user's own create, rename or delete runs, the reload waits until it finishes. Resubscribing also reloads the tab list.
     - A session's first `getSheet` keeps `lastSeenAt`, `jiraChangedAt` and `lastSyncedAt` as `session.visit`, then calls `markSheetSeen` once the sheet is shown. Later loads keep the first times, because they would return the visit just recorded. `refreshSheet` returns the sheet's `lastSyncedAt` and `jiraChangedAt` after the run, and each sheet type's refresh controller hands them to `workbookState`.
   - Justification:
     - Events carry ids only, so data is always read back through the checked `getSheet` resolver.
@@ -202,7 +204,7 @@
     - That refresh saves Sprint Capacity rows and the JQL results in every sheet. When two refreshes overlap, a cell keeps the result from the run that started last.
     - Each sheet records when its saved Jira data last changed. Manual edits never move that time.
     - Each user's last visit is tracked per sheet. Opening a sheet returns their previous visit, and the frontend records the new one after showing it. A first visit has no previous one.
-    - After saving, changed sheets are announced on the project's Realtime channel (`cell_changed` for edits and row/column deletes, `jira_changed` for changed results). A failed announcement doesn't fail the save.
+    - After saving, changed sheets are announced on the project's Realtime channel (`cell_changed` for edits and row/column inserts and deletes, `jira_changed` for changed results, `tabs_changed` when a tab is created, imported, renamed or deleted). A failed announcement doesn't fail the save.
     - Not yet checked on a hosted Forge environment.
   - How:
     - A Forge trigger reads the project from the event (sprint events look up the Sprint Capacity sheets for that sprint) and pushes it to the `project-refresh` queue with a 10-second delay, one run per project at a time.
