@@ -275,15 +275,19 @@ export const deleteLines = async (
     )
     .bindParams(sheetId, start, end)
     .execute();
-  // park each cell at -(its new position) - 1
-  await sql
-    .prepare(
-      `UPDATE cells SET ${column} = -(${column} - ?) - 1
-       WHERE sheet_id = ? AND ${column} >= ?`,
-    )
-    .bindParams(count, sheetId, end)
-    .execute();
-  await unparkLines(sheetId, column);
+  // park each cell at -(its new position) - 1. a failure still puts them
+  // back now: hidden parked cells would let a user type over their spots
+  try {
+    await sql
+      .prepare(
+        `UPDATE cells SET ${column} = -(${column} - ?) - 1
+         WHERE sheet_id = ? AND ${column} >= ?`,
+      )
+      .bindParams(count, sheetId, end)
+      .execute();
+  } finally {
+    await unparkLines(sheetId, column);
+  }
 };
 
 /**
@@ -312,15 +316,18 @@ export const insertLines = async (
     .prepare(`DELETE FROM cells WHERE sheet_id = ? AND ${column} >= ?`)
     .bindParams(sheetId, size - count)
     .execute();
-  // park each cell at -(its new position) - 1
-  await sql
-    .prepare(
-      `UPDATE cells SET ${column} = -(${column} + ?) - 1
-       WHERE sheet_id = ? AND ${column} >= ?`,
-    )
-    .bindParams(count, sheetId, start)
-    .execute();
-  await unparkLines(sheetId, column);
+  // park each cell at -(its new position) - 1, putting them back even on failure
+  try {
+    await sql
+      .prepare(
+        `UPDATE cells SET ${column} = -(${column} + ?) - 1
+         WHERE sheet_id = ? AND ${column} >= ?`,
+      )
+      .bindParams(count, sheetId, start)
+      .execute();
+  } finally {
+    await unparkLines(sheetId, column);
+  }
 };
 
 /**

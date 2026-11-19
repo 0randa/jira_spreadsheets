@@ -255,9 +255,11 @@ export const addSheetTimes = async (
 
 /**
  * JQL that only means something for a signed-in user.
- * the background run searches as the app, so currentUser() matches nobody
+ * the background run searches as the app, so currentUser(), watchedIssues()
+ * and the like match nobody and an empty search would delete every row
  */
-const NEEDS_VIEWER = /currentUser\s*\(/i;
+const NEEDS_VIEWER =
+  /\b(currentUser|currentLogin|lastLogin|watchedIssues|votedIssues|issueHistory|myApproval|myPending)\s*\(/i;
 
 /**
  * Refreshes every sheet in a project, one after another.
@@ -313,15 +315,15 @@ export const refreshProject = async (
     const savedJql =
       sheet.config && "jql" in sheet.config ? sheet.config.jql : "";
     if (NEEDS_VIEWER.test(savedJql)) continue;
-    // a burst of edits queues one run each; the first run covers the rest
-    if (
-      coveredFrom &&
-      (await capacity.repo.hasSyncedSince(sheet.id, coveredFrom))
-    ) {
-      continue;
-    }
 
     try {
+      // a burst of edits queues one run each; the first run covers the rest
+      if (
+        coveredFrom &&
+        (await capacity.repo.hasSyncedSince(sheet.id, coveredFrom))
+      ) {
+        continue;
+      }
       await refreshProjectSheet(
         projectId,
         sheet.id,

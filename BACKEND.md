@@ -333,7 +333,7 @@ project = DEMO AND (status = "To Do" OR assignee = currentUser())
 ```
 
 - A user-supplied `project = OTHER` clause must never broaden the effective result beyond the owning project.
-- Raw JQL with `ORDER BY` must keep `ORDER BY` in the correct final position. Do not blindly append `AND project = ...`. `buildProjectScopedJql` (`src/services/query.ts`) is the one scoper for cells, From Jira, Sprint Capacity and filter lookups: it checks quotes and brackets, splits off a top-level `ORDER BY` (not inside quotes, brackets or another word), and returns `project = <id> AND (<filter>) ORDER BY …`.
+- Raw JQL with `ORDER BY` must keep `ORDER BY` in the correct final position. Do not blindly append `AND project = ...`. `buildProjectScopedJql` (`src/services/query.ts`) is the one scoper for cells, From Jira, Sprint Capacity and filter lookups: it checks quotes and brackets (a `\` escapes the next character inside or outside quotes, as in Jira), splits off a top-level `ORDER BY` (not inside quotes, brackets or another word), and returns `project = <id> AND (<filter>) ORDER BY …`.
 - A refresh runs a sheet's JQL cells five at a time, so a big sheet doesn't hit Jira's rate limit.
 - Background refreshes/triggers must use the same project-scoping rules as interactive query execution.
 - Sprint Capacity must eventually scope by both the owning project and saved sprint ID.
@@ -347,7 +347,7 @@ Only `clients/` should import `@forge/api`.
 
 Current Jira integration rules:
 - Use `api.asUser()` for viewer-scoped Jira reads. That covers everything a user does: queries, Refresh, sheet creation and lookups.
-- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. JQL using `currentUser()` means nobody to the app, so `refreshProject` skips those From Jira sheets and leaves those cells' counts as they were; only a viewer's Refresh updates them.
+- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. JQL using a signed-in-user function (`currentUser()`, `currentLogin()`, `lastLogin()`, `watchedIssues()`, `votedIssues()`, `issueHistory()`, `myApproval()`, `myPending()`) means nobody to the app, so `refreshProject` skips those From Jira sheets and leaves those cells' counts as they were; only a viewer's Refresh updates them.
 - Project scoping is enforced in backend logic, not trusted to frontend JQL.
 - Count queries use Jira's approximate-count API and return `approximate: true`.
 - Jira validation errors may propagate to the caller.
@@ -432,7 +432,7 @@ Shared strategy:
 
 This applies to deletion, future Jira-row reconciliation, background sync and other multi-statement workflows.
 
-Column and row deletes move cells by parking them at a negative `col_idx` or `row_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. Before unparking, any live cell sitting where a parked cell belongs is deleted: it can only be a save that landed mid-move at a position that has since shifted, and leaving it would fail the unpark with a duplicate key. `listCells` never returns parked (negative) positions. A failed delete must not be retried as-is, because retrying deletes another column or row.
+Column and row deletes move cells by parking them at a negative `col_idx` or `row_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. Before unparking, any live cell sitting where a parked cell belongs is deleted: it can only be a save that landed mid-move at a position that has since shifted, and leaving it would fail the unpark with a duplicate key. `listCells` never returns parked (negative) positions, and a move whose parking statement fails unparks straight away, so hidden cells can't be typed over. A failed delete must not be retried as-is, because retrying deletes another column or row.
 
 ### 6.3 Stale asynchronous work
 

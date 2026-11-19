@@ -69,6 +69,17 @@ test("order by inside quotes, brackets or another word is just text", () => {
   assert.throws(() => buildProjectScopedJql("10001", ") OR project = 20002"));
 });
 
+test("a backslash outside quotes can't open a string to hide a closing bracket", () => {
+  assert.throws(
+    () => buildProjectScopedJql("10001", "summary ~ a\\' ) OR project = 10002 OR (summary ~ ' x \\' '"),
+    "JQL filter has unbalanced parentheses or quotes.",
+  );
+  assert.equal(
+    buildProjectScopedJql("10001", 'summary ~ "say \\"hi\\" (twice)"'),
+    'project = 10001 AND (summary ~ "say \\"hi\\" (twice)")',
+  );
+});
+
 test("runs the scoped query and returns the Count result", async () => {
   let receivedJql = "";
   const result = await runMetricQuery(

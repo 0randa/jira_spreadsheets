@@ -154,6 +154,21 @@ test("inserting rows drops the ones pushed off the end, then parks and unparks t
   expect(query(5)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
 });
 
+test("a move whose parking fails puts the cells back straight away", async () => {
+  const done = { rows: { affectedRows: 1 } };
+  execute
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce(done)
+    .mockRejectedValueOnce(new Error("SQL timeout"))
+    .mockResolvedValueOnce({ rows: [{ rowIdx: 0, colIdx: -2 }] })
+    .mockResolvedValue(done);
+
+  await expect(deleteLines("s1", "col_idx", 0, 1)).rejects.toThrow("SQL timeout");
+
+  expect(query(3)).toContain("SELECT row_idx AS rowIdx, col_idx AS colIdx FROM cells WHERE sheet_id = ? AND col_idx < 0");
+  expect(query(5)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
+});
+
 test("a move that stopped half way is finished before the next one", async () => {
   const done = { rows: { affectedRows: 1 } };
   execute

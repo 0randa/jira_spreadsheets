@@ -70,11 +70,13 @@ const splitFilter = (
   for (let index = 0; index < filter.length; index++) {
     const char = filter[index];
 
-    if (quote) {
-      if (char === "\\") {
-        // escaped char
-        index++;
-      } else if (char === quote) {
+    if (char === "\\") {
+      // jira escapes the next char inside or outside quotes, so \' never
+      // starts or ends a string; skipping it the same way keeps the brackets
+      // we count matching the ones jira sees
+      index++;
+    } else if (quote) {
+      if (char === quote) {
         quote = null;
       }
     } else if (char === "'" || char === '"') {

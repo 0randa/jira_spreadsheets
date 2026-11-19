@@ -435,6 +435,38 @@ test('refreshProject skips sheets a later run already refreshed', async () => {
     assert.deepStrictEqual(saved, ['s3']);
 });
 
+test('refreshProject leaves watchedIssues() and other user-relative filters alone', async () => {
+    const { project } = projectRepo();
+    const watched: SheetRow = {
+        id: 's4', projectId: '10000', name: 'Watching', type: 'from_jira', order: 3,
+        config: { jql: 'issue in watchedIssues()', editorMode: 'raw' },
+    };
+    let fromJiraSearches = 0;
+
+    await refreshProject('10000', { ...project, listSheets: async () => [watched] }, fakeJira(async () => 1),
+        { repo: project, searchIssues: async () => [] },
+        { repo: {} as never, searchIssues: async () => { fromJiraSearches++; return []; } });
+
+    assert.equal(fromJiraSearches, 0);
+});
+
+test('one sheet failing its already-refreshed check doesn\'t stop the others', async () => {
+    const { project, saved } = projectRepo();
+    const capacityRepo = {
+        ...project,
+        hasSyncedSince: async (id: string) => {
+            if (id === 's1') throw new Error('SQL down');
+            return false;
+        },
+    };
+
+    await expect(refreshProject('10000', project, fakeJira(async () => 1),
+        { repo: capacityRepo, searchIssues: async () => [] },
+        undefined, undefined, new Date('2026-11-19T10:00:10.000Z'))).rejects.toThrow('SQL down');
+
+    assert.deepStrictEqual(saved, ['s2', 's3']);
+});
+
 test('refreshProject throws a retryable error ahead of a permanent one', async () => {
     const { project } = projectRepo();
     const deletedSprint = Object.assign(new Error('Sprint does not exist'), { status: 400 });
