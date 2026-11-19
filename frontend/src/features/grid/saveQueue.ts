@@ -30,6 +30,22 @@ const toMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err)
 
 /**
+ * Combines two unsaved changes to one cell, the newer one winning.
+ * a formatting-only change (no kind) adds to the other one, so bold
+ * then typing saves both. two value changes don't mix, so an old
+ * Jira count can't stick to new text
+ *
+ * @param older the change already waiting, if any
+ * @param newer the change that came after it
+ * @returns the one change to send
+ */
+const mergeInput = (older: CellInput | undefined, newer: CellInput): CellInput => {
+  if (!older) return newer
+  if (older.kind !== undefined && newer.kind !== undefined) return newer
+  return { ...older, ...newer } as CellInput
+}
+
+/**
  * Sends cell edits to the backend one save at a time.
  * edits made while a save is running are merged (last edit wins) and go out
  * together next, so saves can't land out of order and nothing piles up.
@@ -71,7 +87,8 @@ export const createSaveQueue = (
       const result = results.find(item => item.rowIdx === input.rowIdx && item.colIdx === input.colIdx)
       if (!result) {
         allAcknowledged = false
-        if (!pending.has(key)) pending.set(key, input)
+        const newer = pending.get(key)
+        pending.set(key, newer ? mergeInput(input, newer) : input)
         failed.set(key, `No save acknowledgement for ${positionToReference(input)}.`)
       } else if (result.ok) {
         failed.delete(key)
@@ -98,11 +115,12 @@ export const createSaveQueue = (
       const { results } = await save(batch)
       ok = recordResults(batch, results)
     } catch (err) {
-      // put the batch back, unless the cell was edited again meanwhile
+      // put the batch back, under any newer edit to the same cell
       const message = toMessage(err)
       for (const input of batch) {
         const key = cellKey(input.rowIdx, input.colIdx)
-        if (!pending.has(key)) pending.set(key, input)
+        const newer = pending.get(key)
+        pending.set(key, newer ? mergeInput(input, newer) : input)
         failed.set(key, message)
       }
     } finally {
@@ -116,7 +134,8 @@ export const createSaveQueue = (
   return {
     enqueue: (inputs) => {
       for (const input of inputs) {
-        pending.set(cellKey(input.rowIdx, input.colIdx), input)
+        const key = cellKey(input.rowIdx, input.colIdx)
+        pending.set(key, mergeInput(pending.get(key), input))
       }
       if (inputs.length > 0) void flush()
     },

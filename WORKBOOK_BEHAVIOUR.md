@@ -340,6 +340,7 @@
   - Status: ❌ Partly implemented.
     - Undo/redo and copy/paste work.
     - Font, font size, bold, italic, strikethrough, text colour, fill colour, borders and left/centre/right align apply to every selected cell (a dragged range, a row or column header, or several Ctrl-click ranges), show straight away and are saved in one request. "No fill", the first row of the fill popup above the colours, clears the fill.
+    - On Blank Grid and Import CSV, formatting saves through the same queue as typing, so the two land in order and a format and an edit to one cell go out together. A failed formatting save stays shown, appears in the save status and is resent like an edit. When the sheet is refetched (another viewer's change, or an insert or delete), the saved cells replace any formatting shown before, so other viewers' formatting shows too.
     - Bold, italic and strikethrough follow the active cell, as in Excel: if it has the style, it's removed from the whole selection, otherwise it's added to all of it.
     - Sprint Capacity sheets still format one cell at a time.
     - Controls are grouped with separators (undo/redo/copy/paste | font and size | bold/italic/strikethrough/text colour | fill and borders | text align menu | Sum | Jira query), and every control shows a tooltip on hover. When the toolbar is too narrow, formatting groups that don't fit fold, from the right, into a ⋮ More tools popup; the Jira query control always stays in the row.

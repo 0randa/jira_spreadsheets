@@ -112,6 +112,11 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
   }
   return {
     suspend(value: boolean) { suspended = value },
+    /** Saves toolbar formatting through the same queue as edits, so the two can't land out of order. */
+    queueFormatting(inputs: CellInput[]) {
+      if (!alive || suspended || !inputs.length) return
+      queue.enqueue(inputs)
+    },
     snapshot,
     hasDraft: () => adapter?.hasDraft?.() ?? false,
     current,

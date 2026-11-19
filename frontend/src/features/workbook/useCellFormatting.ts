@@ -1,12 +1,11 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { RefObject } from 'react'
-import { saveCells } from '@/api/cells'
 import type { CapacityGridHandle } from '@/features/capacity/capacityGrid'
 import { rowFormatToFormatting } from '@/features/grid/grid'
 import type { TableGridHandle } from '@/features/jira-table/JiraTableGrid'
 import { cellKey } from '@/features/grid/types'
 import type {
-  BorderLines, CellBorders, CellFormatting, CellInput, CellPosition, CellRange, FontProperty, HAlign,
+  BorderLines, Cell, CellBorders, CellFormatting, CellInput, CellPosition, CellRange, FontProperty, HAlign,
   RowFormatHandle, RowInputFormat, SpreadsheetGridHandle,
 } from '@/features/grid/types'
 import { cellsInRanges, isInRange, rangeBorders } from './rangeFormatting'
@@ -29,7 +28,7 @@ const touchingSides = [
  *
  * @property position the cell
  * @property next its full formatting, shown straight away
- * @property input just the changed field, sent to saveCells
+ * @property input just the changed field, as the save queue sends it
  */
 export type FormatChange = { position: CellPosition; next: CellFormatting; input: CellInput }
 
@@ -47,7 +46,7 @@ export const canFormatCells = (session: WorksheetSession) =>
 /**
  * The format parts a toolbar change sets, as a From Jira or capacity sheet saves them.
  *
- * @param input the change as it would go to saveCells
+ * @param input the change as the save queue would send it
  * @returns just its format parts
  */
 export const formatPartsOf = (input: CellInput): RowInputFormat => {
@@ -122,11 +121,15 @@ export function useCellFormatting(
   tableRef: RefObject<TableGridHandle>,
 ) {
   const [formatError, setFormatError] = useState('')
+  // unsaved toolbar formatting per sheet, tied to the saved cells it was drawn over.
+  // once those are refetched they already hold our saved formatting, and other
+  // viewers' changes, so overrides from before stop counting
   const [formatOverridesBySheet, setFormatOverridesBySheet] = useState<
-    Record<string, Map<string, CellFormatting>>
+    Record<string, { savedCells: Cell[]; formats: Map<string, CellFormatting> }>
   >({})
   const load = session?.load ?? null
   const sessionId = session?.id ?? ''
+  const savedCells = load?.state === 'ready' && 'cells' in load ? load.cells : null
 
   /**
    * The grid that keeps its own formatting, on From Jira and capacity sheets.
@@ -162,12 +165,15 @@ export function useCellFormatting(
       }
     }
 
-    for (const [key, value] of formatOverridesBySheet[sessionId] ?? []) {
-      formatting.set(key, value)
+    const overrides = formatOverridesBySheet[sessionId]
+    if (overrides && overrides.savedCells === savedCells) {
+      for (const [key, value] of overrides.formats) {
+        formatting.set(key, value)
+      }
     }
 
     return formatting
-  }, [load, sessionId, formatOverridesBySheet])
+  }, [load, sessionId, savedCells, formatOverridesBySheet])
 
   /**
    * A cell's formatting as shown now.
@@ -199,9 +205,8 @@ export function useCellFormatting(
   }
 
   /**
-   * Shows new formatting straight away, then saves it.
-   * all the cells go in one saveCells call,
-   * and a failed save shows an error above the grid
+   * Shows new formatting straight away, then queues it to save.
+   * all the cells go in one batch with any edits waiting to save
    *
    * @param sheetId the open worksheet
    * @param changes one entry per cell to change
@@ -215,56 +220,20 @@ export function useCellFormatting(
       return
     }
 
+    if (!savedCells) return
     setFormatOverridesBySheet(previous => {
-      const sheetOverrides = new Map(previous[sheetId] ?? [])
+      const before = previous[sheetId]
+      const formats = new Map(before?.savedCells === savedCells ? before.formats : [])
       for (const change of changes) {
-        sheetOverrides.set(cellKey(change.position.rowIdx, change.position.colIdx), change.next)
+        formats.set(cellKey(change.position.rowIdx, change.position.colIdx), change.next)
       }
-      return { ...previous, [sheetId]: sheetOverrides }
+      return { ...previous, [sheetId]: { savedCells, formats } }
     })
 
-    // success leaves any older error alone; only Dismiss clears it
-    void saveCells(sheetId, changes.map(change => change.input)).then(response => {
-      const failures = response.results.filter(result => !result.ok)
-      if (failures.length === 0) return
-      const failedKeys = new Set(failures.map(result => cellKey(result.rowIdx, result.colIdx)))
-      const failedChanges = changes.filter(change =>
-        failedKeys.has(cellKey(change.position.rowIdx, change.position.colIdx)))
-      dropFormatting(sheetId, failedChanges)
-      setFormatError(`Couldn't save formatting: ${failures.map(result => result.error).join('; ')}`)
-    }).catch(error => {
-      dropFormatting(sheetId, changes)
-      setFormatError(`Couldn't save formatting: ${error instanceof Error ? error.message : String(error)}`)
-    })
+    // the same queue as typing, so a format and an edit can't land out of order;
+    // a failure shows in the save status and is retried like any edit
+    session?.cells?.queueFormatting(changes.map(change => change.input))
   }
-
-  /**
-   * Takes back formatting that didn't save, so those cells show their saved look again.
-   * a cell that's been formatted again since keeps its newer formatting
-   *
-   * @param sheetId the worksheet the changes were for
-   * @param failedChanges the changes that didn't save
-   */
-  const dropFormatting = (sheetId: string, failedChanges: FormatChange[]) => {
-    setFormatOverridesBySheet(previous => {
-      const sheetOverrides = new Map(previous[sheetId] ?? [])
-      for (const change of failedChanges) {
-        const key = cellKey(change.position.rowIdx, change.position.colIdx)
-        if (sheetOverrides.get(key) === change.next) sheetOverrides.delete(key)
-      }
-      return { ...previous, [sheetId]: sheetOverrides }
-    })
-  }
-
-  /**
-   * Forgets a sheet's unsaved formatting, e.g. after rows or columns move.
-   * stable, so the memoised grid's callbacks can use it
-   *
-   * @param sheetId the worksheet to forget
-   */
-  const clearFormatOverrides = useCallback((sheetId: string) => {
-    setFormatOverridesBySheet(previous => ({ ...previous, [sheetId]: new Map() }))
-  }, [])
 
   /**
    * The cells the toolbar formats: every selected block in the grid,
@@ -408,7 +377,6 @@ export function useCellFormatting(
     setFillColor,
     setAlign,
     setBorder,
-    clearFormatOverrides,
     formatError,
     setFormatError,
   }
