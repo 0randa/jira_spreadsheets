@@ -16,6 +16,7 @@ export const JqlEditor = ({ jql, onJqlChange, error, isRunning }: JqlEditorProps
       placeholder="e.g. project = MYPROJECT AND status = Done"
       rows={5}
       spellCheck={false}
+      aria-invalid={Boolean(error)}
     />
 
     {error && <JqlError message={error} />}
