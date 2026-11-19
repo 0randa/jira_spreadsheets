@@ -33,7 +33,7 @@ async function open() {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listSheets).mockResolvedValue({ sheets })
-  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [] }))
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, cells: [] }))
   vi.mocked(saveCells).mockImplementation(async (_id, cells) => ({ results: cells.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) }))
   vi.mocked(refreshSheet).mockResolvedValue({ results: [] })
   vi.mocked(markSheetSeen).mockResolvedValue({ ok: true })
@@ -95,7 +95,7 @@ test('uncertain creation reconciles without retrying the mutation; failed reconc
 
 test('the first load keeps the visit times and marks the sheet seen once', async () => {
   const times = { lastSeenAt: '2026-11-10 09:00:00.000', jiraChangedAt: '2026-11-11 09:00:00.000', lastSyncedAt: '2026-11-11 09:00:00.000' }
-  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [], ...times }))
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, cells: [], ...times }))
   const store = await open()
   expect(store.getSession('s1')?.visit).toEqual(times)
   expect(markSheetSeen).toHaveBeenCalledExactlyOnceWith('s1')
@@ -109,7 +109,7 @@ test('the first load keeps the visit times and marks the sheet seen once', async
 
 test('a finished refresh moves the sync times but keeps the last visit', async () => {
   const times = { lastSeenAt: '2026-11-10 09:00:00.000', jiraChangedAt: '2026-11-11 09:00:00.000', lastSyncedAt: '2026-11-11 09:00:00.000' }
-  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [], ...times }))
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, cells: [], ...times }))
   const store = await open()
   vi.mocked(refreshSheet).mockResolvedValue({ results: [], lastSyncedAt: '2026-11-12 10:42:00.000', jiraChangedAt: '2026-11-12 10:40:00.000' })
   await store.getSession('s1')!.sync!.refresh()
@@ -124,7 +124,7 @@ test('slow worksheet loads never change the latest selected tab', async () => {
   const store = await open()
   store.select('s2')
   await tick()
-  first.resolve({ sheet: sheets[0], columnWidths: {}, cells: [] })
+  first.resolve({ sheet: sheets[0], cells: [] })
   await tick()
   expect(store.getSnapshot().activeId).toBe('s2')
   expect(store.getSession('s1')?.load.state).toBe('ready')
@@ -209,7 +209,7 @@ test('unmount invalidates pending loads and query writes; StrictMode restart can
   store.dispose()
   store.start()
   await tick()
-  response.resolve({ sheet: sheets[0], columnWidths: {}, cells: [] })
+  response.resolve({ sheet: sheets[0], cells: [] })
   await tick()
   expect(store.getSession('s1')!.load.state).toBe('ready')
   const query = deferred<RunQueryResponse>()
@@ -349,7 +349,7 @@ test('deleted sessions ignore late loads, queries and refreshes', async () => {
   await store.delete('s2')
   query.resolve({ metric: 'count', value: 9, approximate: true })
   refresh.resolve({ results: [{ cell: 'A1', ok: true, count: 8 }] })
-  load.resolve({ sheet: sheets[1], columnWidths: {}, cells: [] })
+  load.resolve({ sheet: sheets[1], cells: [] })
   await Promise.all([querying, refreshing])
   await tick()
   expect(saveCells).not.toHaveBeenCalled()
@@ -358,7 +358,7 @@ test('deleted sessions ignore late loads, queries and refreshes', async () => {
 })
 
 const manual = (value: string): GetSheetResponse => ({
-  sheet: sheets[0], columnWidths: {},
+  sheet: sheets[0],
   cells: [{ sheetId: 's1', rowIdx: 0, colIdx: 0, kind: 'manual', value, isBold: false, isItalic: false, fontSize: null,
     fontColor: null, isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
     updatedBy: null, updatedAt: '' }],
@@ -483,11 +483,11 @@ test('From Jira: creating opens a table session, and live events reload its rows
   const jiraSheet: SheetSummary = { id: 'j1', name: 'Sheet 3', type: 'from_jira', order: 2 }
   const rows = (keys: string[]) => keys.map(id => ({ rowKey: `issue:${id}`, inputs: {},
     jiraValues: { issueId: id, key: `MSD-${id}`, summary: '', status: 'To Do', assignee: null, issueType: 'Task', priority: null } }))
-  const response = (keys: string[]): GetSheetResponse => ({ sheet: jiraSheet, columnWidths: {}, cells: [],
+  const response = (keys: string[]): GetSheetResponse => ({ sheet: jiraSheet, cells: [],
     config: { jql: '', editorMode: 'basic', customColumns: [] }, rows: rows(keys) })
   vi.mocked(createSheet).mockResolvedValue({ sheet: jiraSheet })
   vi.mocked(getSheet).mockImplementation(async id => id === 'j1' ? response(['1'])
-    : { sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [] })
+    : { sheet: sheets.find(sheet => sheet.id === id)!, cells: [] })
   const store = await open()
   store.openChooser()
   await store.createFromJira()
@@ -570,7 +570,7 @@ const capacityRow = (name: string, allocatedHours: number, available: number | n
 })
 /** The getSheet response for the capacity sheet. */
 const capacityResponse = (rows: SprintCapacityRow[], lastSyncedAt: string | null = null): GetSheetResponse => ({
-  sheet: capacitySheet, columnWidths: {}, cells: [], config: { sprintId: 7, customColumns: [] }, rows, lastSyncedAt,
+  sheet: capacitySheet, cells: [], config: { sprintId: 7, customColumns: [] }, rows, lastSyncedAt,
 })
 /** Opens a workbook whose only sheet is the capacity sheet. */
 async function openCapacity(rows: SprintCapacityRow[]) {

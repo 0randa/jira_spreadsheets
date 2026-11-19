@@ -7,7 +7,6 @@ import type {
   CellFormat,
   CellInput,
   CellValueType,
-  ColumnWidths,
   CreateSheetResponse,
   DeleteColumnsResponse,
   DeleteRowsResponse,
@@ -19,7 +18,6 @@ import type {
   MarkSheetSeenResponse,
   SaveCellResult,
   SaveCellsResponse,
-  SaveSheetLayoutResponse,
   SheetSummary,
   SheetType,
   SprintCapacityConfig,
@@ -36,8 +34,6 @@ export const COL_COUNT = 26;
 export const MAX_VALUE_LENGTH = 32767;
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 72;
-const MIN_COLUMN_WIDTH = 24;
-const MAX_COLUMN_WIDTH = 1000;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 // a font name, never anything a style attribute could misread
 const FONT_FAMILY = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
@@ -64,7 +60,6 @@ export type SheetRow = {
   type: SheetType;
   order: number;
   config?: SprintCapacityConfig | FromJiraConfig;
-  columnWidths?: ColumnWidths;
   lastSyncedAt?: string | null;
   jiraChangedAt?: string | null;
 };
@@ -149,10 +144,6 @@ export type SheetRepo = {
     start: number,
     count: number,
     size: number,
-  ) => Promise<void>;
-  saveColumnWidths: (
-    sheetId: string,
-    patch: Record<string, number | null>,
   ) => Promise<void>;
   // returns how many changed results were saved
   saveResults: (
@@ -593,72 +584,29 @@ export const parseSheetConfig = (
 };
 
 /**
- * Splits a sheet's saved config_json into its settings and column widths.
- * widths can sit on any sheet type, so they come off before the settings
- * get checked, and a blank sheet with only widths still loads
+ * Reads a sheet's settings from its saved config_json.
+ * older sheets can still have column widths saved in there, nothing uses
+ * them anymore so they're dropped before the settings get checked
  *
  * @param type the sheet's type
  * @param stored the parsed config_json
- * @returns { config, columnWidths }, either can be missing
+ * @returns { config }, or {} when the sheet has no settings
  * @throws if the settings left over are invalid
  */
-export const readStoredLayout = (
+export const readStoredConfig = (
   type: SheetType,
   stored: unknown,
-): Pick<SheetRow, "config" | "columnWidths"> => {
+): Pick<SheetRow, "config"> => {
   // not an object, let parseSheetConfig reject it
   if (typeof stored !== "object" || stored === null || Array.isArray(stored)) {
     return { config: parseSheetConfig(type, stored) };
   }
 
-  const { columnWidths, ...settings } = stored as Record<string, unknown>;
+  const settings: Record<string, unknown> = { ...stored };
+  delete settings.columnWidths;
   const hasSettings = Object.keys(settings).length > 0;
   const config = parseSheetConfig(type, hasSettings ? settings : undefined);
-  return {
-    ...(config === undefined ? {} : { config }),
-    ...(columnWidths === undefined
-      ? {}
-      : { columnWidths: columnWidths as ColumnWidths }),
-  };
-};
-
-/**
- * Checks the column widths a user sent.
- * a width is whole pixels in range, null puts the column back to the default
- *
- * @param input untrusted widths from the payload, e.g. { "2": 240 }
- * @returns the same widths, safe to merge into config_json
- * @throws if it's empty, or has a bad column or width
- */
-export const parseColumnWidths = (
-  input: unknown,
-): Record<string, number | null> => {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw new Error("Column widths must be an object.");
-  }
-  const entries = Object.entries(input);
-  if (entries.length === 0) {
-    throw new Error("Send at least one column width.");
-  }
-
-  for (const [key, width] of entries) {
-    // "0" to "25", no leading zeros
-    if (!/^(0|[1-9][0-9]?)$/.test(key) || Number(key) >= COL_COUNT) {
-      throw new Error("Choose columns inside the grid.");
-    }
-    if (
-      width !== null &&
-      (typeof width !== "number" ||
-        !Number.isInteger(width) ||
-        width < MIN_COLUMN_WIDTH ||
-        width > MAX_COLUMN_WIDTH)
-    ) {
-      throw new Error(
-        `Column widths must be whole numbers from ${MIN_COLUMN_WIDTH} to ${MAX_COLUMN_WIDTH}.`,
-      );
-    }
-  }
-  return input as Record<string, number | null>;
+  return config === undefined ? {} : { config };
 };
 
 /**
@@ -747,7 +695,7 @@ export const addSheet = async (
  * @param sheetId the tab to load
  * @param templates row storage, needed for template sheets
  * @param accountId the viewer from forge's context, null means no last visit
- * @returns { sheet, columnWidths, cells, lastSyncedAt, jiraChangedAt, lastSeenAt }
+ * @returns { sheet, cells, lastSyncedAt, jiraChangedAt, lastSeenAt }
  * @throws if the sheet isn't in this project
  */
 export const loadSheet = async (
@@ -805,7 +753,6 @@ export const loadSheet = async (
     return {
       sheet: toSummary(sheet),
       config: sheet.config,
-      columnWidths: sheet.columnWidths ?? {},
       cells: [],
       rows: capacityRows,
       ...times,
@@ -817,7 +764,6 @@ export const loadSheet = async (
   return {
     sheet: toSummary(sheet),
     ...(sheet.config === undefined ? {} : { config: sheet.config }),
-    columnWidths: sheet.columnWidths ?? {},
     cells: rows.map((row) => rowToCell(sheet.id, row)),
     ...times,
   };
@@ -844,32 +790,6 @@ export const markProjectSheetSeen = async (
   await findProjectSheet(projectId, sheetId, repo);
   if (accountId) await repo.markSeen(sheetId, accountId);
   return { ok: true };
-};
-
-/**
- * Saves the column widths a user dragged.
- * merged into the sheet, so other columns and settings stay put
- * and two people resizing different columns both keep theirs
- *
- * @param projectId the project from forge's context
- * @param sheetId the sheet from the payload
- * @param input the changed widths from the payload, e.g. { "2": 240 }
- * @param repo where sheets are stored
- * @returns { columnWidths } every saved width, other people's too
- * @throws if the sheet isn't this project's or a width is bad
- */
-export const saveSheetLayout = async (
-  projectId: string,
-  sheetId: string,
-  input: unknown,
-  repo: SheetRepo,
-): Promise<SaveSheetLayoutResponse> => {
-  await findProjectSheet(projectId, sheetId, repo);
-  const patch = parseColumnWidths(input);
-  await repo.saveColumnWidths(sheetId, patch);
-
-  const sheet = await repo.findSheet(sheetId);
-  return { columnWidths: sheet?.columnWidths ?? {} };
 };
 
 /**
@@ -1079,15 +999,6 @@ const deleteSheetLines = async (
     await repo.upsertCells(sheetId, rewrites, accountId);
   }
 
-  // widths move left with their cells, the freed columns at the end reset
-  const widths = sheet.columnWidths ?? {};
-  if (axis === "col" && Object.keys(widths).length > 0) {
-    const patch: Record<string, number | null> = {};
-    for (let col = start; col < COL_COUNT; col++) {
-      patch[col] = widths[col + deleted] ?? null;
-    }
-    await repo.saveColumnWidths(sheetId, patch);
-  }
   await repo.touchSheet(sheetId);
 
   return loadSheet(projectId, repo, sheetId, undefined, accountId);
@@ -1214,15 +1125,6 @@ const insertSheetLines = async (
     await repo.upsertCells(sheetId, rewrites, accountId);
   }
 
-  // widths move right with their cells, the new columns get the default
-  const widths = sheet.columnWidths ?? {};
-  if (axis === "col" && Object.keys(widths).length > 0) {
-    const patch: Record<string, number | null> = {};
-    for (let col = start; col < COL_COUNT; col++) {
-      patch[col] = col < start + count ? null : widths[col - count] ?? null;
-    }
-    await repo.saveColumnWidths(sheetId, patch);
-  }
   await repo.touchSheet(sheetId);
 
   return loadSheet(projectId, repo, sheetId, undefined, accountId);

@@ -63,7 +63,6 @@ export const capacityFixture = <R extends JiraRow = CapacityRow>() => {
     },
     readLastSeen: async () => null,
     markSeen: async () => {},
-    saveColumnWidths: async () => {},
     acquireCapacityLease: async (lease) => {
       if (token) {
         return false;

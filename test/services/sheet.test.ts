@@ -13,12 +13,10 @@ import {
   listProjectSheets,
   loadSheet,
   markProjectSheetSeen,
-  parseColumnWidths,
-  readStoredLayout,
+  readStoredConfig,
   parseCellInput,
   rowToCell,
   saveSheetCells,
-  saveSheetLayout,
   type CellRow,
   type SheetRepo,
   type SheetRow,
@@ -53,7 +51,7 @@ const fakeRepo = () => {
   // "sheetId:accountId" -> last visit
   const seen = new Map<string, string>();
   const calls = {
-    inserts: 0, touches: 0, upserts: 0, clears: 0, formats: 0, layouts: 0,
+    inserts: 0, touches: 0, upserts: 0, clears: 0, formats: 0,
   };
 
   const repo: SheetRepo = {
@@ -153,17 +151,6 @@ const fakeRepo = () => {
         moved.set(`${kept.rowIdx}:${kept.colIdx}`, kept);
       }
       cells.set(sheetId, moved);
-    },
-    saveColumnWidths: async (sheetId, patch) => {
-      calls.layouts++;
-      const sheet = sheets.find((item) => item.id === sheetId)!;
-      // like JSON_MERGE_PATCH, a null removes the key
-      const widths = { ...sheet.columnWidths };
-      for (const [col, width] of Object.entries(patch)) {
-        if (width === null) delete widths[col];
-        else widths[col] = width;
-      }
-      sheet.columnWidths = widths;
     },
     saveResults: async () => 0,
     markJiraSync: async () => {},
@@ -1409,12 +1396,11 @@ test("another project's sheet isn't found", async () => {
   ).rejects.toThrow("Sheet not found.");
 });
 
-test("inserting a column moves cells, formulas and widths right", async () => {
+test("inserting a column moves cells and formulas right", async () => {
   const { repo } = fakeRepo();
   const sheetId = await sheetWithColumns(repo);
-  await saveSheetLayout("10000", sheetId, { "2": 240 }, repo);
 
-  const { cells, columnWidths } = await insertSheetColumns(
+  const { cells } = await insertSheetColumns(
     "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
   );
 
@@ -1426,7 +1412,6 @@ test("inserting a column moves cells, formulas and widths right", async () => {
   assert.equal(cellAt(cells, 1, 0)?.value, "=SUM(B1:F1)");
   assert.equal(cellAt(cells, 1, 5)?.value, "=D1+F1");
   assert.equal(cellAt(cells, 2, 5)?.value, "=A1");
-  assert.deepStrictEqual(columnWidths, { "3": 240 });
 });
 
 test("inserting a row is refused when the last row has a value", async () => {
@@ -1443,126 +1428,22 @@ test("inserting a row is refused when the last row has a value", async () => {
   assert.equal(cellAt(cells, 199, 0)?.value, "last");
 });
 
-test("a sheet with no saved widths loads them as {}", async () => {
-  const { repo } = fakeRepo();
-  const sheetId = await newSheet(repo);
-
-  const { columnWidths } = await loadSheet("10000", repo, sheetId);
-
-  assert.deepStrictEqual(columnWidths, {});
-});
-
-test("a saved column width comes back on load", async () => {
-  const { repo } = fakeRepo();
-  const sheetId = await newSheet(repo);
-
-  const saved = await saveSheetLayout("10000", sheetId, { "2": 240 }, repo);
-
-  assert.deepStrictEqual(saved.columnWidths, { "2": 240 });
-  const { columnWidths } = await loadSheet("10000", repo, sheetId);
-  assert.deepStrictEqual(columnWidths, { "2": 240 });
-});
-
-test("saving a width keeps the other columns and null resets one", async () => {
-  const { repo } = fakeRepo();
-  const sheetId = await newSheet(repo);
-  await saveSheetLayout("10000", sheetId, { "2": 240 }, repo);
-
-  const kept = await saveSheetLayout("10000", sheetId, { "3": 100 }, repo);
-  assert.deepStrictEqual(kept.columnWidths, { "2": 240, "3": 100 });
-
-  const reset = await saveSheetLayout("10000", sheetId, { "2": null }, repo);
-  assert.deepStrictEqual(reset.columnWidths, { "3": 100 });
-});
-
-test.each([
-  [{}, "Send at least one column width."],
-  [[240], "Column widths must be an object."],
-  [null, "Column widths must be an object."],
-  [{ "26": 240 }, "Choose columns inside the grid."],
-  [{ "-1": 240 }, "Choose columns inside the grid."],
-  [{ "01": 240 }, "Choose columns inside the grid."],
-  [{ A: 240 }, "Choose columns inside the grid."],
-  [{ "0": 23 }, "Column widths must be whole numbers from 24 to 1000."],
-  [{ "0": 1001 }, "Column widths must be whole numbers from 24 to 1000."],
-  [{ "0": 120.5 }, "Column widths must be whole numbers from 24 to 1000."],
-  [{ "0": "120" }, "Column widths must be whole numbers from 24 to 1000."],
-])("bad column widths are rejected: %j", (input, message) => {
-  expect(() => parseColumnWidths(input)).toThrow(message);
-});
-
-test("a bad width saves nothing", async () => {
-  const { repo, calls } = fakeRepo();
-  const sheetId = await newSheet(repo);
-
-  await expect(
-    saveSheetLayout("10000", sheetId, { "0": 120, "1": 5 }, repo),
-  ).rejects.toThrow("Column widths must be whole numbers");
-  assert.equal(calls.layouts, 0);
-});
-
-test("another project's sheet can't save widths", async () => {
-  const { repo, calls } = fakeRepo();
-  const sheetId = await newSheet(repo, "20000");
-
-  await expect(
-    saveSheetLayout("10000", sheetId, { "0": 240 }, repo),
-  ).rejects.toThrow("Sheet not found.");
-  assert.equal(calls.layouts, 0);
-});
-
-test("stored widths split off from the sheet's settings", () => {
+test("old column widths in a sheet's settings are ignored", () => {
   assert.deepStrictEqual(
-    readStoredLayout("blank", { columnWidths: { "0": 240 } }),
-    { columnWidths: { "0": 240 } },
+    readStoredConfig("blank", { columnWidths: { "0": 240 } }),
+    {},
   );
   assert.deepStrictEqual(
-    readStoredLayout("sprint_capacity", {
+    readStoredConfig("sprint_capacity", {
       sprintId: 42,
       columnWidths: { "1": 80 },
     }),
-    { config: { sprintId: 42 }, columnWidths: { "1": 80 } },
+    { config: { sprintId: 42 } },
   );
   assert.deepStrictEqual(
-    readStoredLayout("from_jira", { jql: "", editorMode: "raw" }),
+    readStoredConfig("from_jira", { jql: "", editorMode: "raw" }),
     { config: { jql: "", editorMode: "raw" } },
   );
-});
-
-test("deleting a column moves the widths left with it", async () => {
-  const { repo } = fakeRepo();
-  const sheetId = await newSheet(repo);
-  await saveSheetLayout("10000", sheetId, { "0": 50, "2": 300, "25": 80 }, repo);
-
-  const { columnWidths } = await deleteSheetColumns(
-    "10000", "abc", sheetId, { startCol: 1, count: 1 }, repo,
-  );
-
-  assert.deepStrictEqual(columnWidths, { "0": 50, "1": 300, "24": 80 });
-});
-
-test("deleting a row leaves the widths alone", async () => {
-  const { repo, calls } = fakeRepo();
-  const sheetId = await newSheet(repo);
-  await saveSheetLayout("10000", sheetId, { "2": 300 }, repo);
-
-  const { columnWidths } = await deleteSheetRows(
-    "10000", "abc", sheetId, { startRow: 1, count: 1 }, repo,
-  );
-
-  assert.deepStrictEqual(columnWidths, { "2": 300 });
-  assert.equal(calls.layouts, 1);
-});
-
-test("deleting a column with no saved widths saves no layout", async () => {
-  const { repo, calls } = fakeRepo();
-  const sheetId = await newSheet(repo);
-
-  await deleteSheetColumns(
-    "10000", "abc", sheetId, { startCol: 1, count: 1 }, repo,
-  );
-
-  assert.equal(calls.layouts, 0);
 });
 
 // fills column A and B through saveCells, for the row tests

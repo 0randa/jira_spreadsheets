@@ -125,7 +125,7 @@ beforeEach(() => {
   vi.mocked(createSheet).mockImplementation(async () => {
     const number = nextNumber++
     const sheet = { id: `s${number}`, name: `Sheet ${number}`, type: 'blank' as const, order: number - 1 }
-    stored.set(sheet.id, { sheet, columnWidths: {}, cells: [] })
+    stored.set(sheet.id, { sheet, cells: [] })
     return { sheet: { ...sheet } }
   })
   vi.mocked(getSheet).mockImplementation(async id => structuredClone(stored.get(id)!))
@@ -511,7 +511,7 @@ test('remounting the application reloads saved worksheets and values', async () 
 
 test.each([true, false])('application startup loads saved worksheets with DEV=%s', async development => {
   vi.stubEnv('DEV', development)
-  stored.set('existing', { sheet: { id: 'existing', name: 'Saved worksheet', type: 'blank', order: 0 }, columnWidths: {}, cells: [] })
+  stored.set('existing', { sheet: { id: 'existing', name: 'Saved worksheet', type: 'blank', order: 0 }, cells: [] })
   await open()
   expect(listSheets).toHaveBeenCalledOnce()
   expect(getSheet).toHaveBeenCalledWith('existing')

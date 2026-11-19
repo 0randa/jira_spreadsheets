@@ -1,12 +1,12 @@
 import { sql, type UpdateQueryResponse } from "@forge/sql";
-import { readStoredLayout, type SheetRow } from "../services/sheet";
+import { readStoredConfig, type SheetRow } from "../services/sheet";
 import { toSqlTime } from "./cells";
 
 const SHEET_COLUMNS = `id, project_id AS projectId, name,
   sheet_type AS type, sheet_order AS \`order\`, config_json AS configJson,
   last_synced_at AS lastSyncedAt, jira_changed_at AS jiraChangedAt`;
 
-type StoredSheetRow = Omit<SheetRow, "config" | "columnWidths"> & {
+type StoredSheetRow = Omit<SheetRow, "config"> & {
   configJson: string | null;
 };
 
@@ -14,7 +14,7 @@ const rowToSheet = ({ configJson, ...sheet }: StoredSheetRow): SheetRow => ({
   ...sheet,
   ...(configJson == null
     ? {}
-    : readStoredLayout(sheet.type, JSON.parse(configJson))),
+    : readStoredConfig(sheet.type, JSON.parse(configJson))),
 });
 
 /**
@@ -255,29 +255,6 @@ export const markSeen = async (
        ON DUPLICATE KEY UPDATE last_seen_at = CURRENT_TIMESTAMP(3)`,
     )
     .bindParams(sheetId, accountId)
-    .execute();
-};
-
-/**
- * Merges some column widths into the sheet's config_json.
- * one statement, so it's atomic and fine to retry
- * other widths and settings are kept, a null width removes that column's
- *
- * @param sheetId the sheet's uuid
- * @param patch the changed widths, e.g. { "2": 240, "3": null }
- */
-export const saveColumnWidths = async (
-  sheetId: string,
-  patch: Record<string, number | null>,
-): Promise<void> => {
-  await sql
-    .prepare(
-      `UPDATE sheets
-       SET config_json = JSON_MERGE_PATCH(COALESCE(config_json, '{}'), ?),
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
-    )
-    .bindParams(JSON.stringify({ columnWidths: patch }), sheetId)
     .execute();
 };
 

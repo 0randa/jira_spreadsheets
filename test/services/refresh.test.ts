@@ -116,7 +116,6 @@ const repoWith = (
     formatCells: async () => {},
     deleteLines: async () => {},
     insertLines: async () => {},
-    saveColumnWidths: async () => {},
     async saveResults(_sheetId, saves) {
         this.saves.push(...saves);
         return saves.filter((save) => save.changed).length;

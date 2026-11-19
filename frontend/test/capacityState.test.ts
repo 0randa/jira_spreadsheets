@@ -23,7 +23,7 @@ const response = (formats: Record<string, RowInputFormat> = {}): GetSheetRespons
   return {
     sheet: { id: 's1', name: 'Sprint 1', type: 'sprint_capacity', order: 0 },
     config: { sprintId: 1, customColumns: [] },
-    columnWidths: {}, cells: [], rows: [alice],
+    cells: [], rows: [alice],
   }
 }
 
