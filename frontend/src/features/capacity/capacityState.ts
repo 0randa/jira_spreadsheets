@@ -1,5 +1,5 @@
 import type { CustomColumn, GetSheetResponse, RowInput, RowInputFormat, SprintCapacityRow } from '../../../../shared/api'
-import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs } from '@/api/capacity'
+import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs } from '@/api/jiraSheets'
 import { createRowInputQueue } from './capacityQueue'
 
 // must match UNASSIGNED_ROW_KEY in src/services/sprint.ts
@@ -87,7 +87,7 @@ const failureMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback
 
 export function createCapacityState(sheetId: string, response: GetSheetResponse) {
-  const queue = createRowInputQueue(inputs => saveRowInputs(sheetId, inputs))
+  const queue = createRowInputQueue(inputs => saveRowInputs({ sheetId, inputs }))
   const initial = splitRows((response.rows ?? []) as SprintCapacityRow[])
   let snapshot: CapacitySnapshot = {
     rows: initial.rows,
@@ -142,7 +142,7 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
     // each returns an error message, or null when it worked
     async insertColumn(name: string, index: number): Promise<string | null> {
       try {
-        const { customColumns } = await addCustomColumn(sheetId, name, index)
+        const { customColumns } = await addCustomColumn({ sheetId, name, index })
         snapshot = { ...snapshot, customColumns, version: snapshot.version + 1 }
         emit()
         return null
@@ -152,7 +152,7 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
     },
     async renameColumn(columnKey: string, name: string): Promise<string | null> {
       try {
-        const { customColumns } = await renameCustomColumn(sheetId, columnKey, name)
+        const { customColumns } = await renameCustomColumn({ sheetId, columnKey, name })
         snapshot = { ...snapshot, customColumns } // headers only, so the table keeps its selection
         emit()
         return null
@@ -163,8 +163,8 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
     async deleteColumns(columnKeys: string[]): Promise<string | null> {
       for (const key of columnKeys) {
         try {
-          const { customColumns } = await deleteCustomColumn(sheetId, key)
-          queue.dropColumns(new Set([key]))
+          const { customColumns } = await deleteCustomColumn({ sheetId, columnKey: key })
+          queue.dropColumn(key)
           const rows = snapshot.rows.map(row => {
             const inputs = { ...row.inputs }
             const formats = { ...row.formats }

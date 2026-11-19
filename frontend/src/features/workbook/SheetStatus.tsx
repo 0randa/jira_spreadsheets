@@ -22,6 +22,15 @@ export function SheetStatus({
   filterLoading,
   filterError,
 }: Props) {
+  // the save line: saving, then failed, then unsaved, else saved
+  let saveText = 'All changes saved'
+  if (saveStatus.saving) {
+    saveText = 'Saving changes…'
+  } else if (saveStatus.error) {
+    saveText = 'Changes not saved'
+  } else if (hasDraft || saveStatus.unsaved) {
+    saveText = 'Unsaved changes'
+  }
   return (
     <>
       {filterLoading && (
@@ -38,13 +47,7 @@ export function SheetStatus({
 
       {(load.state === 'ready' || load.state === 'capacity-ready') && (
         <div role="status" className={styles.status}>
-          {saveStatus.saving
-            ? 'Saving changes…'
-            : saveStatus.error
-              ? 'Changes not saved'
-              : hasDraft || saveStatus.unsaved
-                ? 'Unsaved changes'
-                : 'All changes saved'}
+          {saveText}
         </div>
       )}
 

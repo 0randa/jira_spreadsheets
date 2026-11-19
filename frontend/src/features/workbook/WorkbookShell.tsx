@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { errorMessage } from '@/utils'
 import type { CellChange, ChangeSource } from 'handsontable'
 import { downloadCsv, downloadPdf } from '@/features/import-export/exportSheet'
 import type { ExportFormat } from '@/features/import-export/exportSheet'
@@ -245,7 +246,7 @@ export function WorkbookShell() {
       else await downloadPdf(grid.getData(), name, cellFormatting)
       setExportError('')
     } catch (error) {
-      setExportError(`Couldn't export ${format.toUpperCase()}: ${error instanceof Error ? error.message : String(error)}`)
+      setExportError(`Couldn't export ${format.toUpperCase()}: ${errorMessage(error)}`)
     }
   }
 

@@ -176,9 +176,13 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       const changed = next.filter(cell => {
         const key = keyOf(cell.input)
         const previous = cells.get(key)
+        if (!previous) return false
+        const untouchedSincePrepare = (revisions.get(key) ?? 0) === (seen.get(key) ?? 0)
+        const isInUse = isBusy(cell.input)
         // a rejected cell keeps the user's value next to its error until they fix it
-        return previous && (revisions.get(key) ?? 0) === (seen.get(key) ?? 0) && !isBusy(cell.input) &&
-          !queue.isRejected(key) && !sameCell(previous, cell)
+        const isRejected = queue.isRejected(key)
+        const isDifferent = !sameCell(previous, cell)
+        return untouchedSincePrepare && !isInUse && !isRejected && isDifferent
       })
       for (const cell of changed) {
         invalidate(cell.input)

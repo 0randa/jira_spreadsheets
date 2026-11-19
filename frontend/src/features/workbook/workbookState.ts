@@ -2,6 +2,7 @@ import type { Cell, SheetSummary, GetSheetResponse, RefreshSheetResponse } from 
 import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet, deleteRows, deleteColumns, insertRows, insertColumns } from '@/api/sheets'
 import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
+import { errorMessage } from '@/utils'
 import { subscribeSheetEvents } from '@/api/realtime'
 import { cellsToSnapshots, createCellState } from '@/features/grid/cellState'
 import type { CellState } from '@/features/grid/cellState'
@@ -81,9 +82,6 @@ type Workspace = {
   // bumps on every publish, so React sees a new snapshot
   revision: number
 }
-
-/** The text of a thrown value, for showing to the user. */
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 /**
  * Makes the store that owns the workbook for its whole life.

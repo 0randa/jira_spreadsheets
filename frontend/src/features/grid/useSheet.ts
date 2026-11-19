@@ -9,10 +9,18 @@ const idle: { state: 'idle' } = { state: 'idle' }
 /** Adapt the active retained session to the existing grid/status components. */
 export const useSheet = (session: WorksheetSession | null, workbook: WorkbookState) => {
   const enqueue = (inputs: CellInput[]) => {
-    session?.cells?.apply(inputs.map(input => ({ input,
-      display: input.kind !== 'jql' ? input.value ?? ''
-        : input.result === undefined || input.result === null ? `JQL: ${input.value.jql}` : String(input.result),
-    })))
+    const edits = inputs.map(input => {
+      let display: string
+      if (input.kind !== 'jql') {
+        display = input.value ?? ''
+      } else if (input.result === undefined || input.result === null) {
+        display = `JQL: ${input.value.jql}`
+      } else {
+        display = String(input.result)
+      }
+      return { input, display }
+    })
+    session?.cells?.apply(edits)
   }
   return {
     load: (session?.load ?? idle) as SheetLoad | typeof idle,

@@ -46,9 +46,11 @@ export const QueryBuilder = ({
               tabIndex={tab === item ? 0 : -1}
               onKeyDown={event => {
                 const index = tabs.indexOf(item)
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-                  : event.key === 'ArrowRight' ? (index + 1) % tabs.length
-                    : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : null
+                let next: number | null = null
+                if (event.key === 'Home') next = 0
+                else if (event.key === 'End') next = tabs.length - 1
+                else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length
+                else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length
                 if (next === null) return
                 event.preventDefault()
                 onTabChange(tabs[next])

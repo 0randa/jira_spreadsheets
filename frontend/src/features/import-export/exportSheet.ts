@@ -4,11 +4,9 @@ import type { CellFormatting } from '@/features/grid/types'
 
 export type ExportFormat = 'csv' | 'pdf'
 
-type Value = unknown
+const isBlank = (value: unknown) => value === null || value === undefined || value === ''
 
-const isBlank = (value: Value) => value === null || value === undefined || value === ''
-
-export const trimGrid = (data: readonly (readonly Value[])[]): string[][] => {
+export const trimGrid = (data: readonly (readonly unknown[])[]): string[][] => {
   let rows = 0
   let cols = 0
   data.forEach((row, rowIdx) => row.forEach((value, colIdx) => {
@@ -24,7 +22,7 @@ const csvField = (value: string) => /[",\r\n]/.test(value) || /^\s|\s$/.test(val
   ? `"${value.replaceAll('"', '""')}"`
   : value
 
-export const gridToCsv = (data: readonly (readonly Value[])[]): string =>
+export const gridToCsv = (data: readonly (readonly unknown[])[]): string =>
   trimGrid(data).map(row => row.map(csvField).join(',')).join('\r\n')
 
 export const exportFileName = (sheetName: string, format: ExportFormat) => {
@@ -43,13 +41,13 @@ const saveBlob = (blob: Blob, fileName: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
-export const downloadCsv = (data: readonly (readonly Value[])[], sheetName: string) => {
+export const downloadCsv = (data: readonly (readonly unknown[])[], sheetName: string) => {
   saveBlob(new Blob(['﻿', gridToCsv(data)], { type: 'text/csv;charset=utf-8' }),
     exportFileName(sheetName, 'csv'))
 }
 
 export const downloadPdf = async (
-  data: readonly (readonly Value[])[],
+  data: readonly (readonly unknown[])[],
   sheetName: string,
   formatting: ReadonlyMap<string, CellFormatting>,
 ) => {

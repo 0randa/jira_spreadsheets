@@ -4,6 +4,7 @@ import Select from '@atlaskit/select'
 import { ArrowLeftIcon } from './icons'
 import { Pressable, xcss } from '@atlaskit/primitives'
 import { listSprints } from '@/api/capacity'
+import { errorMessage } from '@/utils'
 import type { SprintOption } from '../../../../shared/api'
 import { defaultSprintChoice, sprintGroups } from './sprintChoices'
 import type { SprintChoice } from './sprintChoices'
@@ -77,7 +78,7 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
         setUsedSprintIds(response.usedSprintIds)
         setChoice(defaultSprintChoice(response.sprints, response.usedSprintIds))
       },
-      (error: unknown) => { if (!cancelled) setSprintError(error instanceof Error ? error.message : 'Could not load sprints.') },
+      (error: unknown) => { if (!cancelled) setSprintError(errorMessage(error, 'Could not load sprints.')) },
     )
     return () => { cancelled = true }
   }, [pickingSprint])

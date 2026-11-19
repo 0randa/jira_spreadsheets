@@ -1,6 +1,7 @@
 // Atlaskit and React: popup controls, dismissal listeners, and tab state
 import Button from '@atlaskit/button/default/button'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { errorMessage } from '@/utils'
 
 // Local filter logic and types: count active criteria and type query callbacks
 import { countActiveFields, METRIC_OPTIONS } from './fields'
@@ -72,7 +73,7 @@ export const CellQueryDialog = ({
       try {
         await onApply()
       } catch (err) {
-        setApplyError(err instanceof Error ? err.message : 'The filter could not be applied. Please try again.')
+        setApplyError(errorMessage(err, 'The filter could not be applied. Please try again.'))
       }
       return
     }
@@ -84,7 +85,7 @@ export const CellQueryDialog = ({
     try {
       await onRunJql(query, value.metric)
     } catch (err) {
-      setJqlError(err instanceof Error ? err.message : 'The query could not be run. Please try again.')
+      setJqlError(errorMessage(err, 'The query could not be run. Please try again.'))
     } finally {
       setIsRunningJql(false)
     }

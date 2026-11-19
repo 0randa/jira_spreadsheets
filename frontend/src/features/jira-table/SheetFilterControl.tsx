@@ -2,6 +2,7 @@
 import Button from '@atlaskit/button/default/button'
 import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
 import { useState } from 'react'
+import { errorMessage } from '@/utils'
 import type { EditorMode } from '../../../../shared/api'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { EMPTY_FILTER } from '@/features/jira-query/fields'
@@ -63,7 +64,7 @@ export function SheetFilterControl({ table, snapshot }: Props) {
             <Button appearance="warning" isDisabled={busy}
               onClick={() => {
                 void submit(replacement.jql, replacement.editorMode, true)
-                  .catch(error => setReplaceError(error instanceof Error ? error.message : String(error)))
+                  .catch(error => setReplaceError(errorMessage(error)))
               }}>
               {busy ? 'Replacing…' : 'Clear values and replace'}
             </Button>

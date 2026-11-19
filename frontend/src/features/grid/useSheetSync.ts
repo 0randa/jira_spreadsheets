@@ -2,13 +2,13 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
 import type { RefreshSheetResponse } from '../../../../shared/api'
 import { refreshSheet } from '@/api/sync'
+import { noSubscription } from '@/utils'
 import { cellReferenceToPosition } from './grid'
 import { cellKey } from './types'
 import type { SpreadsheetGridHandle } from './types'
 import type { CellState } from './cellState'
 
 const idle = { isRefreshing: false, refreshMessage: '' }
-const noSubscription = () => () => {}
 
 /**
  * Retain refresh state and revision tickets with their originating worksheet.

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Frontend API and local definitions: fetch choices using each field's search rules
 import { getFilterOptions } from '@/api/filters'
+import { errorMessage } from '@/utils'
 import { FIELD_CONFIG } from './fields'
 import type { FilterField, FilterOption } from './types'
 
@@ -52,7 +53,7 @@ export const useFilterOptions = (field: FilterField | null, search: string) => {
           },
           (err: unknown) => {
             if (cancelled) return
-            const message = err instanceof Error ? err.message : String(err)
+            const message = errorMessage(err)
             setLoaded({ key, state: 'error', message })
           },
         )

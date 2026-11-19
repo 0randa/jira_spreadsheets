@@ -1,5 +1,6 @@
 // Local grid definitions: queued cell writes, save responses, and coordinate keys
 import { positionToReference } from './grid'
+import { errorMessage } from '@/utils'
 import { cellKey } from './types'
 import type { CellInput, SaveCellsResponse } from './types'
 
@@ -25,10 +26,6 @@ export type SaveQueue = {
   retry: () => void
   onChange: (listener: (status: SaveStatus) => void) => () => void
 }
-
-/** Turns whatever was thrown into text for the user. */
-const toMessage = (err: unknown) =>
-  err instanceof Error ? err.message : String(err)
 
 /**
  * Combines two unsaved changes to one cell, the newer one winning.
@@ -126,7 +123,7 @@ export const createSaveQueue = (
       ok = recordResults(batch, results)
     } catch (err) {
       // put the batch back, under any newer edit to the same cell
-      const message = toMessage(err)
+      const message = errorMessage(err)
       for (const input of batch) {
         const key = cellKey(input.rowIdx, input.colIdx)
         const newer = pending.get(key)

@@ -5,7 +5,7 @@ import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
 import { subscribeSheetEvents } from '@/api/realtime'
-import { saveRowInputs } from '@/api/capacity'
+import { saveRowInputs } from '@/api/jiraSheets'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SaveRowInputsResponse, SheetSummary, SprintCapacityRow } from '../../shared/api'
 
 vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), markSheetSeen: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn(), deleteRows: vi.fn(), deleteColumns: vi.fn(), insertRows: vi.fn(), insertColumns: vi.fn() }))
@@ -13,7 +13,8 @@ vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 vi.mock('@/api/realtime', () => ({ subscribeSheetEvents: vi.fn() }))
-vi.mock('@/api/capacity', () => ({ saveRowInputs: vi.fn(), listSprints: vi.fn(), addCustomColumn: vi.fn(), renameCustomColumn: vi.fn(), deleteCustomColumn: vi.fn() }))
+vi.mock('@/api/capacity', () => ({ listSprints: vi.fn() }))
+vi.mock('@/api/jiraSheets', () => ({ saveRowInputs: vi.fn(), setFromJiraFilter: vi.fn(), addCustomColumn: vi.fn(), renameCustomColumn: vi.fn(), deleteCustomColumn: vi.fn() }))
 const sheets: SheetSummary[] = [1, 2].map(n => ({ id: `s${n}`, name: `Sheet ${n}`, type: 'blank', order: n - 1 }))
 const stores: ReturnType<typeof createWorkbookState>[] = []
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }

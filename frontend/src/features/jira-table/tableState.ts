@@ -6,6 +6,7 @@ import { refreshSheet } from '@/api/sync'
 import { SAVED_STATUS } from '@/features/grid/saveQueue'
 import type { SaveStatus } from '@/features/grid/saveQueue'
 import { createRowInputQueue } from '@/features/capacity/capacityQueue'
+import { errorMessage, noSubscription } from '@/utils'
 import { nextColumnName, rowsToData, uniqueColumnName } from './table'
 
 export type TableSnapshot = {
@@ -22,8 +23,6 @@ export type TableSnapshot = {
 
 // the backend's wording when a filter change would clear custom values
 export const CONFIRM_NEEDED = 'Confirm filter replacement'
-
-const toMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 const fromResponse = (response: GetSheetResponse) => {
   const config = (response.config ?? {}) as FromJiraConfig
@@ -80,7 +79,7 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     } catch (error) {
       // filter errors show in the filter panel, not the header
       if (busy === 'filter') update({ busy: '' })
-      else update({ busy: '', message: toMessage(error) })
+      else update({ busy: '', message: errorMessage(error) })
       throw error
     }
   }
@@ -177,7 +176,6 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
 }
 export type TableState = ReturnType<typeof createTableState>
 
-const noSubscription = () => () => {}
 const empty = () => null
 
 /** The active table's snapshot for React, or null on a blank-grid sheet. */

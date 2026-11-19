@@ -1,5 +1,6 @@
 import type { RowInput, SaveRowInputsResponse } from '../../../../shared/api'
 import type { SaveHandle, SaveStatus } from '@/features/grid/saveQueue'
+import { errorMessage } from '@/utils'
 
 const SEP = '\u0000'
 const keyOf = ({ rowKey, columnKey }: RowInput) => `${rowKey}${SEP}${columnKey}`
@@ -13,7 +14,7 @@ export type RowInputQueue = SaveHandle & {
   prune: (liveRowKeys: ReadonlySet<string>) => void
   unsaved: () => RowInput[]
   dispose: () => void
-  dropColumns: (columnKeys: ReadonlySet<string>) => void
+  dropColumn: (columnKey: string) => void
 }
 
 // older then newer: a left-out part keeps the older one
@@ -70,7 +71,7 @@ export const createRowInputQueue = (
           return true
         },
         (err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err)
+          const message = errorMessage(err)
           for (const input of batch) {
             if (live && !live.has(input.rowKey)) continue // the row is gone, drop the edit
             if (deadColumns.has(input.columnKey)) continue
@@ -115,8 +116,8 @@ export const createRowInputQueue = (
     },
     // edits the server hasn't confirmed yet, oldest first
     unsaved: () => [...(inFlight ? batch : []), ...pending.values()].filter(input => !deadColumns.has(input.columnKey)),
-    dropColumns: columnKeys => {
-      for (const key of columnKeys) deadColumns.add(key)
+    dropColumn: columnKey => {
+      deadColumns.add(columnKey)
       for (const [key, input] of pending) if (deadColumns.has(input.columnKey)) pending.delete(key)
       for (const key of failed.keys()) if (deadColumns.has(key.split(SEP)[1])) failed.delete(key)
       notify()

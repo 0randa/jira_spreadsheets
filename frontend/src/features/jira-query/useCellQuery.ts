@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
 import type { RunQueryResponse } from '../../../../shared/api'
 import { runQuery } from '@/api/queries'
+import { errorMessage, noSubscription } from '@/utils'
 import { cellKey } from '@/features/grid/types'
 import type { CellPosition, SpreadsheetGridHandle } from '@/features/grid/types'
 import type { CellState, CellTicket } from '@/features/grid/cellState'
@@ -18,8 +19,6 @@ type FilterResult =
   | null
 /** The query state before any cell is selected. */
 const emptyQuery = { filter: EMPTY_FILTER, jql: '', filterResult: null as FilterResult, rawError: null as string | null }
-/** A subscribe that does nothing, for when there's no controller yet. */
-const noSubscription = () => () => {}
 
 /**
  * Runs Jira queries for a worksheet's cells.
@@ -63,19 +62,24 @@ export function createQueryController(cells: CellState) {
       if (selectedCell?.key === key && selectedCell.input === input) return
       selectedCell = { key, input }
       let filter = EMPTY_FILTER
+      let jql = ''
       if (input?.kind === 'jql') {
+        jql = input.value.jql
         const saved = applied.get(key)
-        filter = saved?.jql === input.value.jql
-          ? { ...saved.filter, metric: input.value.metric }
-          : parseFilterJql(input.value.jql, input.value.metric) ?? { ...EMPTY_FILTER, metric: input.value.metric }
+        if (saved?.jql === jql) {
+          filter = { ...saved.filter, metric: input.value.metric }
+        } else {
+          filter = parseFilterJql(jql, input.value.metric) ?? { ...EMPTY_FILTER, metric: input.value.metric }
+        }
       }
-      update({ ...state, filter, jql: input?.kind === 'jql' ? input.value.jql : '' })
+      update({ ...state, filter, jql })
     },
     async run(position: CellPosition, raw?: string, rawMetric?: Metric) {
       const basic = raw === undefined
       const jql = raw ?? buildFilterJql(state.filter) // made into JQL
       const filter = state.filter
-      const metric = basic ? filter.metric : rawMetric
+      let metric: Metric | null | undefined = rawMetric
+      if (basic) metric = filter.metric
       if (!basic && !metric) throw new Error(METRIC_REQUIRED)
       if (!metric) { error(METRIC_REQUIRED); return }
 
@@ -84,10 +88,14 @@ export function createQueryController(cells: CellState) {
       const ticket = cells.beginQuery(position)
       pending.add(ticket)
 
-      const id = basic ? ++requestId : requestId
-      if (basic) basicTicket = ticket
-      if (basic) update({ ...state, filterResult: { state: 'loading' } })
-      else update({ ...state, rawError: null })
+      let id = requestId
+      if (basic) id = ++requestId
+      if (basic) {
+        basicTicket = ticket
+        update({ ...state, filterResult: { state: 'loading' } })
+      } else {
+        update({ ...state, rawError: null })
+      }
 
       try {
         const result = await runQuery({ metric, jql })
@@ -100,7 +108,7 @@ export function createQueryController(cells: CellState) {
         if (basic) update({ ...state, filterResult: inserted ? { state: 'success', result } : null })
       } catch (cause) {
         if (alive && cells.current(ticket)) {
-          const text = cause instanceof Error ? cause.message : String(cause)
+          const text = errorMessage(cause)
           if (basic && id === requestId) error(text)
           if (!basic) { update({ ...state, rawError: text }); throw cause }
         } else if (basic && id === requestId) update({ ...state, filterResult: null })
