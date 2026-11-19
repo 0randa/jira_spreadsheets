@@ -2,11 +2,13 @@ import type { FromJiraRow } from "../../shared/api";
 import type { CapacityIssue } from "../services/sprint";
 import { isObject } from "../utils/helper";
 
+/** The error shapes jira puts in a failed reply. */
 type JiraErrorBody = {
   errorMessages?: string[];
   errors?: Record<string, string>;
 };
 
+/** The parts of a search/jql reply we read. */
 export type JiraSearchBody = {
   issues?: { fields?: Record<string, unknown> }[];
   nextPageToken?: string;
@@ -23,9 +25,16 @@ export const MAX_SEARCH_ISSUES = 5000;
 /** A Jira field's id and name, e.g. "customfield_10016" and "Story Points". */
 export type JiraField = { id: string; name: string };
 
-// one page of a search, with one field's value per issue
+/** One page of a search, with one field's value per issue. */
 export type IssuePage = { values: number[]; nextPageToken: string | null };
 
+/**
+ * Turns a failed jira reply into an Error with jira's own message.
+ *
+ * @param status the http status jira sent back
+ * @param body jira's error body
+ * @returns an Error carrying the status, so callers can tell failures apart
+ */
 const errorFromResponse = (status: number, body: JiraErrorBody): Error => {
   const messages = [
     ...(body.errorMessages ?? []),
@@ -159,7 +168,13 @@ export const parseCapacityIssue = (value: unknown): CapacityIssue => {
   };
 };
 
-// a named jira field, e.g. { "name": "In Progress", "id": "3", ... }
+/**
+ * Reads the name off a named jira field, e.g. { "name": "In Progress", "id": "3" }.
+ *
+ * @param value the field from an issue
+ * @returns its name
+ * @throws if it isn't an object with a string name
+ */
 const nameOf = (value: unknown): string => {
   if (!isObject(value) || typeof value.name !== "string") {
     throw new Error("Jira returned an invalid issue field.");

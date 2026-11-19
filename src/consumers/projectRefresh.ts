@@ -18,8 +18,11 @@ import type { IssueRow } from "../services/fromJira";
 import { isPermanentJiraError, refreshProject } from "../services/refresh";
 import type { SheetRepo } from "../services/sheet";
 
+/** Repo for refreshing Blank Grid and Import CSV sheets. */
 const repo: SheetRepo = { ...sheets, ...cells };
+/** Repo for refreshing Sprint Capacity sheets. */
 const capacityRepo = { ...sheets, ...jiraRows };
+/** Repo for refreshing From Jira sheets. */
 const fromJiraRepo = {
   ...sheets,
   ...jiraRows,

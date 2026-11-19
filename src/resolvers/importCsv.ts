@@ -7,7 +7,13 @@ import { ensureMigrated } from "../repositories/migrations";
 import { importProjectCsv } from "../services/importCsv";
 import { getProjectContext } from "../utils/context";
 
-/** Persist a frontend-parsed CSV as a new independent worksheet. */
+/**
+ * Saves a frontend-parsed CSV as a new independent worksheet.
+ *
+ * @param req the request forge passes in
+ * @returns the new sheet, or an IMPORT_* error if saving failed
+ * @throws if the payload isn't a valid csv import
+ */
 export const importCsv = async (req: Request): Promise<ImportCsvResponse> => {
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();

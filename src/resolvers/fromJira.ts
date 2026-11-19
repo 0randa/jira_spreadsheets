@@ -10,6 +10,7 @@ import { getProjectContext } from "../utils/context";
 import { readSheetId } from "../utils/payload";
 import { isObject } from "../utils/helper";
 
+/** Repo the From Jira services read and write through. */
 const fromJiraRepo = {
   ...sheets,
   ...jiraRows,

@@ -37,7 +37,9 @@ import {
 import { getProjectContext } from "../utils/context";
 import { readSheetId } from "../utils/payload";
 
+/** Repo the sheet and cell services read and write through. */
 const repo: SheetRepo = { ...sheets, ...cells };
+/** Same repo plus the Jira row calls, for sheet types that keep Jira rows. */
 const repoWithJiraRows = { ...repo, ...jiraRows };
 
 /**
@@ -296,6 +298,14 @@ export const insertRows = async (
   return response;
 };
 
+/**
+ * Renames one tab.
+ * frontend calls: invoke("renameSheet", { sheetId, name })
+ *
+ * @param req the request forge passes in
+ * @returns { sheet } or an error code like NAME_CONFLICT
+ * @throws if sheetId is missing
+ */
 export const renameSheet = async (req: Request): Promise<RenameSheetResponse> => {
   const { projectId } = getProjectContext(req);
   const sheetId = readSheetId(req.payload);
@@ -304,6 +314,14 @@ export const renameSheet = async (req: Request): Promise<RenameSheetResponse> =>
   return renameProjectSheet(projectId, sheetId, name, repo);
 };
 
+/**
+ * Deletes one tab and its data.
+ * frontend calls: invoke("deleteSheet", { sheetId })
+ *
+ * @param req the request forge passes in
+ * @returns { deletedSheetId } or an error code like DELETE_INCOMPLETE
+ * @throws if sheetId is missing
+ */
 export const deleteSheet = async (req: Request): Promise<DeleteSheetResponse> => {
   const { projectId } = getProjectContext(req);
   const sheetId = readSheetId(req.payload);

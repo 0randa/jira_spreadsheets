@@ -3,14 +3,23 @@ import { readStoredConfig, type SheetRow } from "../services/sheet";
 import { toSqlTime } from "./cells";
 import { LEASE_LENGTH } from "./jiraRows";
 
+/** The sheets columns we select, aliased to SheetRow's field names. */
 const SHEET_COLUMNS = `id, project_id AS projectId, name,
   sheet_type AS type, sheet_order AS \`order\`, config_json AS configJson,
   last_synced_at AS lastSyncedAt, jira_changed_at AS jiraChangedAt`;
 
+/** A sheet row as stored, with its config still as json text. */
 type StoredSheetRow = Omit<SheetRow, "config"> & {
   configJson: string | null;
 };
 
+/**
+ * Turns a stored sheet row into a SheetRow, parsing its config json.
+ *
+ * @param row the row as selected with SHEET_COLUMNS
+ * @returns the sheet with its config fields filled in
+ * @throws if the stored config json is invalid
+ */
 const rowToSheet = ({ configJson, ...sheet }: StoredSheetRow): SheetRow => ({
   ...sheet,
   ...(configJson == null
@@ -265,7 +274,15 @@ export const markSeen = async (
     .execute();
 };
 
-/** Rename only metadata. The unique index arbitrates competing writes. */
+/**
+ * Renames only metadata. The unique index arbitrates competing writes.
+ *
+ * @param projectId the trusted project
+ * @param sheetId the sheet to rename
+ * @param name the new name
+ * @returns false if another sheet in the project already has that name
+ * @throws any sql error that isn't a name clash
+ */
 export const updateSheetName = async (
   projectId: string,
   sheetId: string,
@@ -283,7 +300,13 @@ export const updateSheetName = async (
   }
 };
 
-/** No transaction/cascade: keep the parent until every child cleanup succeeds. */
+/**
+ * Deletes a sheet and its child rows.
+ * no transaction/cascade: keep the parent until every child cleanup succeeds
+ *
+ * @param projectId the trusted project
+ * @param sheetId the sheet to delete
+ */
 export const removeSheetData = async (
   projectId: string,
   sheetId: string,

@@ -1,9 +1,9 @@
 import { Queue } from "@forge/events";
 
-// the queue the trigger fills and the project-refresh consumer reads
+/** The queue the trigger fills and the project-refresh consumer reads. */
 const queue = new Queue({ key: "project-refresh" });
 
-// gives jira's search time to catch up with the change
+/** Seconds to wait so jira's search can catch up with the change. */
 const DELAY_SECONDS = 10;
 
 /**

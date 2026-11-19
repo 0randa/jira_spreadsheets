@@ -28,8 +28,10 @@ import {
 import { isObject } from "../utils/helper";
 import { isCustomColumnKey, parseColumnName } from "./capacityConfig";
 
+/** A Jira row of either template sheet, Sprint Capacity or From Jira. */
 export type JiraRow = CapacityRow | Omit<FromJiraRow, "inputs">;
 
+/** Most tries to take a busy lease before giving up. */
 const ACQUIRE_ATTEMPTS = 6;
 
 /** First wait before retrying a busy lease, doubled after each try. */
@@ -41,19 +43,28 @@ const MAX_ROW_INPUTS = 1000;
 /** Most custom columns a sheet can have. */
 const MAX_CUSTOM_COLUMNS = 100;
 
+/**
+ * Waits before the next lease try.
+ *
+ * @param ms how many milliseconds to wait
+ * @returns a promise that resolves after the wait
+ */
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** The read-only repo calls a template sheet needs. */
 export type CapacityReadRepo<R extends JiraRow = CapacityRow> = {
   listJiraRows: (sheetId: string) => Promise<R[]>;
   listRowInputs: (sheetId: string) => Promise<RowInput[]>;
 };
 
+/** Proof of holding a sheet's template lease, the token fences every write. */
 export type CapacityLease = {
   projectId: string;
   sheetId: string;
   token: string;
 };
 
+/** Every repo call the template services need, including the lease and row writes. */
 export type CapacityRepo<R extends JiraRow = CapacityRow> = CapacityReadRepo<R> & {
   findSheet: (sheetId: string) => Promise<SheetRow | null>;
   acquireCapacityLease: (lease: CapacityLease) => Promise<boolean>;
@@ -152,12 +163,20 @@ export const mutateTemplate = async <T, R extends JiraRow>(
   }
 };
 
+/** What a row rebuild gives back, the new row count and whether anything changed. */
 export type RebuildResult = {
   rowCount: number;
   changed: boolean;
 };
 
-// the five values stored per row, nothing else is compared
+/**
+ * Checks if two capacity rows hold the same Jira values.
+ * the five values stored per row, nothing else is compared
+ *
+ * @param a one row's jira values
+ * @param b the other row's jira values
+ * @returns true if all five match
+ */
 const sameCapacity = (
   a: CapacityRow["jiraValues"],
   b: CapacityRow["jiraValues"],
@@ -306,6 +325,13 @@ export const addCapacitySheet = async (
   return created;
 };
 
+/**
+ * Checks the format sent with a row input.
+ *
+ * @param input the format as sent, not yet checked
+ * @returns the parts that were sent
+ * @throws if it isn't an object or a part is invalid
+ */
 const parseRowFormat = (input: unknown): RowInputFormat => {
   if (!isObject(input)) throw new Error("Format must be an object.");
   const parsed = parseCellFormat(input);
@@ -314,7 +340,14 @@ const parseRowFormat = (input: unknown): RowInputFormat => {
   return parsed.format;
 };
 
-// two inputs for the same cell in one save: later parts win, earlier ones stay
+/**
+ * Merges two inputs for the same cell in one save.
+ * later parts win, earlier ones stay
+ *
+ * @param older the input seen first, if any
+ * @param newer the input seen later
+ * @returns one input with both sets of parts
+ */
 const mergeRowInput = (older: RowInput | undefined, newer: RowInput): RowInput => {
   const value = newer.value !== undefined ? newer.value : older?.value;
   const format =

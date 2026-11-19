@@ -11,6 +11,10 @@ import { isObject } from "../utils/helper";
 /**
  * Gets the choices for one field of the filter builder, e.g. the project's statuses.
  * frontend calls: invoke("getFilterOptions", { field, query })
+ *
+ * @param req the request forge passes in
+ * @returns { options } for that field
+ * @throws if field isn't a known filter field
  */
 export const getFilterOptions = async (
   req: Request,
