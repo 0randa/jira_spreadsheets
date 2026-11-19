@@ -42,8 +42,8 @@ export const listProjectSprints = async (
 ): Promise<SprintOption[]> => {
   const boards = await tools.listProjectBoards(projectId);
   const results = new Map<number, SprintOption>();
-  for (const each of boards) {
-    const sprints = await tools.listBoardSprints(each.id);
+  for (const board of boards) {
+    const sprints = await tools.listBoardSprints(board.id);
     for (const sprint of sprints) {
       results.set(sprint.id, sprint);
     }
@@ -82,7 +82,6 @@ export const UNASSIGNED_ROW_KEY = "unassigned";
  * @param issues the sprint's issues, duplicates allowed
  * @returns the rows, allocated time in hours, with each person's issue counts
  */
-
 export const aggregateCapacityByAssignee = (
   issues: CapacityIssue[],
 ): CapacityRow[] => {

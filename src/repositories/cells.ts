@@ -265,9 +265,9 @@ export const deleteLines = async (
   count: number,
 ): Promise<void> => {
   const end = start + count;
-  // the column name only ever comes from the type above
-  // finishes a move that failed half way
+  // finish a move that failed half way
   await unparkLines(sheetId, column);
+  // the column name only ever comes from the type above, never from a user
   await sql
     .prepare(
       `DELETE FROM cells
@@ -309,9 +309,9 @@ export const insertLines = async (
   count: number,
   size: number,
 ): Promise<void> => {
-  // the column name only ever comes from the type above
-  // finishes a move that failed half way
+  // finish a move that failed half way
   await unparkLines(sheetId, column);
+  // the column name only ever comes from the type above, never from a user
   await sql
     .prepare(`DELETE FROM cells WHERE sheet_id = ? AND ${column} >= ?`)
     .bindParams(sheetId, size - count)
@@ -435,6 +435,9 @@ export const formatCells = async (
   }
 };
 
+/** Columns in the imported cells INSERT, one ? each. */
+const IMPORT_COLUMN_COUNT = 18;
+
 /** Bulk insert fully validated imported cells using the same cells/format columns. */
 export const insertImportedCells = async (
   sheetId: string,
@@ -443,7 +446,7 @@ export const insertImportedCells = async (
 ): Promise<void> => {
   for (const chunk of chunks(cells)) {
     const placeholders = chunk
-      .map(() => `(${Array(18).fill("?").join(", ")})`)
+      .map(() => `(${Array(IMPORT_COLUMN_COUNT).fill("?").join(", ")})`)
       .join(", ");
     const params = chunk.flatMap((cell) => [
       sheetId,
@@ -462,12 +465,13 @@ export const insertImportedCells = async (
       cell.hAlign ?? null,
       cell.fontFamily ?? null,
       cell.borders == null ? null : JSON.stringify(cell.borders),
-      null,
-      null,
+      null, // jql_last_synced_at
+      null, // jql_changed_at
     ]);
 
-    // A new import has neither cached Jira data nor Jira sync metadata. Plain
-    // INSERT also makes an unexpected duplicate fail instead of overwriting data.
+    // Both jql_* columns are listed (and bound null) to keep the ? count at
+    // IMPORT_COLUMN_COUNT. Plain INSERT makes an unexpected duplicate fail
+    // instead of overwriting data.
     await sql
       .prepare(
         `INSERT INTO cells

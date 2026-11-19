@@ -13,6 +13,9 @@ import {
 } from "./sheet";
 import { isObject } from "../utils/helper";
 
+/** Plain decimal or scientific number text, no leading zeros, so 00123 stays text. */
+const NUMBER_TEXT_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
 export type ImportedCellWrite = CellFormat & {
   rowIdx: number;
   colIdx: number;
@@ -37,7 +40,7 @@ export const parseImportCsv = (payload: unknown): ImportedCellWrite[] => {
     typeof payload.fileName !== "string" ||
     !payload.fileName.trim() ||
     payload.fileName.length > 255 ||
-    !/\.csv$/i.test(payload.fileName)
+    !payload.fileName.toLowerCase().endsWith(".csv")
   ) {
     throw new Error("Choose a .csv file. XLSX import is not supported.");
   }
@@ -56,7 +59,7 @@ export const parseImportCsv = (payload: unknown): ImportedCellWrite[] => {
     MAX_IMPORT_BYTES
   ) {
     throw new Error(
-      "Parsed CSV exceeds the 400 KiB import limit. Use a smaller file.",
+      `Parsed CSV exceeds the ${MAX_IMPORT_BYTES / 1024} KiB import limit. Use a smaller file.`,
     );
   }
 
@@ -102,7 +105,7 @@ export const parseImportCsv = (payload: unknown): ImportedCellWrite[] => {
     if (
       cell.kind === "manual" &&
       valueType === "number" &&
-      (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(cell.value) ||
+      (!NUMBER_TEXT_PATTERN.test(cell.value) ||
         !Number.isFinite(Number(cell.value)))
     ) {
       throw new Error(
@@ -156,6 +159,8 @@ export const importProjectCsv = async (
   try {
     const response = await addSheet(projectId, "import_csv", {
       ...repo,
+      // addSheet inserts the sheet last, so stage the cells first and clean
+      // them up if the sheet row can't be published
       insertSheet: async (sheet) => {
         // A fresh server-generated ID must never overwrite a pre-existing sheet.
         if (await repo.findSheet(sheet.id)) {

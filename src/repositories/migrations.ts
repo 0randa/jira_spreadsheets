@@ -208,7 +208,8 @@ migrationRunner
     "v3_013_cells_borders",
     "ALTER TABLE cells ADD COLUMN borders VARCHAR(256) NULL",
   )
-  // BE2's reserved range. Leases fence concurrent template writes; pending keeps
+  // v3_015 on was reserved for the capacity backend (BE2) to avoid id clashes
+  // between branches. v3_014 was never used and the gap is fine. Leases fence concurrent template writes; pending keeps
   // change notification correct when a multi-statement refresh needs a retry.
   .enqueue("v3_015_capacity_operations", `ALTER TABLE sheets
     ADD COLUMN capacity_token VARCHAR(36) NULL,

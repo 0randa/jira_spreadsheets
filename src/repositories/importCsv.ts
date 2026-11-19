@@ -5,6 +5,8 @@ export const removeImportData = async (
   projectId: string,
   sheetId: string,
 ): Promise<void> => {
+  // "NOT EXISTS a wrong sheet" reads as: delete when the sheet is missing
+  // (never published) or is this project's import sheet
   await sql
     .prepare(
       `DELETE FROM cells WHERE sheet_id = ? AND NOT EXISTS

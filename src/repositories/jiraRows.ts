@@ -10,13 +10,22 @@ import type {
 import type { JiraRow, CapacityLease } from "../services/capacity";
 import type { CapacityRow } from "../services/sprint";
 import { chunks, toSqlTime } from "./cells";
+
+/** How long a lease lasts before another writer may take over. */
+export const LEASE_LENGTH = "INTERVAL 5 MINUTE";
+
 // Every write is fenced by a short-lived token. Expired invocations cannot write
 // over a newer refresh or recreate inputs after another operation removed a row.
-
 const ACTIVE = `id = ? AND project_id = ? AND sheet_type IN ('sprint_capacity', 'from_jira')
   AND capacity_token = ? AND capacity_expires_at > CURRENT_TIMESTAMP(3)`;
 
-const params = (lease: CapacityLease): [string, string, string] => [
+/**
+ * Lists the values that fill the ? slots in ACTIVE.
+ *
+ * @param lease the lease to fence the write by
+ * @returns sheet id, project id and token, in ACTIVE's order
+ */
+const leaseParams = (lease: CapacityLease): [string, string, string] => [
   lease.sheetId,
   lease.projectId,
   lease.token,
@@ -37,7 +46,7 @@ export const acquireCapacityLease = async (
   const { rows } = await sql
     .prepare<UpdateQueryResponse>(
       `UPDATE sheets SET capacity_token = ?,
-    capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 5 MINUTE)
+    capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), ${LEASE_LENGTH})
     WHERE id = ? AND project_id = ? AND sheet_type IN ('sprint_capacity', 'from_jira')
     AND (capacity_token IS NULL OR capacity_expires_at <= CURRENT_TIMESTAMP(3))`,
     )
@@ -50,7 +59,6 @@ export const acquireCapacityLease = async (
  * Gives the lease back, if it's still ours.
  *
  * @param lease the lease to release
- * @returns nothing
  */
 export const releaseCapacityLease = async (
   lease: CapacityLease,
@@ -60,7 +68,7 @@ export const releaseCapacityLease = async (
       `UPDATE sheets SET capacity_token = NULL, capacity_expires_at = NULL
     WHERE id = ? AND project_id = ? AND capacity_token = ?`,
     )
-    .bindParams(...params(lease))
+    .bindParams(...leaseParams(lease))
     .execute();
 };
 
@@ -68,7 +76,6 @@ export const releaseCapacityLease = async (
  * Checks we still hold a live lease.
  *
  * @param lease the lease to check
- * @returns nothing
  * @throws if it expired or the sheet was removed
  */
 export const assertCapacityLease = async (
@@ -78,7 +85,7 @@ export const assertCapacityLease = async (
     .prepare<{
       id: string;
     }>(`SELECT id FROM sheets WHERE ${ACTIVE}`)
-    .bindParams(...params(lease))
+    .bindParams(...leaseParams(lease))
     .execute();
   if (rows.length !== 1) {
     throw new Error(
@@ -175,7 +182,6 @@ export const listRowInputs = async (sheetId: string): Promise<RowInput[]> => {
  * if the refresh dies part way, the retry still reports the change
  *
  * @param lease the lease the write is fenced by
- * @returns nothing
  * @throws if the lease expired
  */
 export const markCapacityPending = async (
@@ -183,7 +189,7 @@ export const markCapacityPending = async (
 ): Promise<void> => {
   await sql
     .prepare(`UPDATE sheets SET capacity_pending = TRUE WHERE ${ACTIVE}`)
-    .bindParams(...params(lease))
+    .bindParams(...leaseParams(lease))
     .execute();
   await assertCapacityLease(lease);
 };
@@ -194,7 +200,6 @@ export const markCapacityPending = async (
  *
  * @param lease the lease the writes are fenced by
  * @param rows the rows to store, each with its position in the sheet
- * @returns nothing
  */
 export const upsertJiraRows = async (
   lease: CapacityLease,
@@ -211,7 +216,7 @@ export const upsertJiraRows = async (
         row.rowKey,
         order,
         JSON.stringify(row.jiraValues),
-        ...params(lease),
+        ...leaseParams(lease),
       )
       .execute();
   }
@@ -223,7 +228,6 @@ export const upsertJiraRows = async (
  *
  * @param lease the lease the deletes are fenced by
  * @param keepKeys the row keys still in the sprint
- * @returns nothing
  */
 export const deleteStaleJiraRows = async (
   lease: CapacityLease,
@@ -242,7 +246,7 @@ export const deleteStaleJiraRows = async (
         .prepare(
           `DELETE FROM ${table} WHERE sheet_id = ? AND row_key IN (${placeholders}) AND ${EXISTS}`,
         )
-        .bindParams(lease.sheetId, ...chunk, ...params(lease))
+        .bindParams(lease.sheetId, ...chunk, ...leaseParams(lease))
         .execute();
     }
   }
@@ -254,7 +258,6 @@ export const deleteStaleJiraRows = async (
  *
  * @param lease the lease the write is fenced by
  * @param startedAt when the Jira fetch began, so a later one can tell it's newer
- * @returns nothing
  * @throws if the lease expired
  */
 export const completeCapacityRefresh = async (
@@ -268,7 +271,7 @@ export const completeCapacityRefresh = async (
     jira_changed_at = CASE WHEN capacity_pending THEN CURRENT_TIMESTAMP(3) ELSE jira_changed_at END,
     capacity_pending = FALSE WHERE ${ACTIVE}`,
     )
-    .bindParams(toSqlTime(startedAt), ...params(lease))
+    .bindParams(toSqlTime(startedAt), ...leaseParams(lease))
     .execute();
   // An unchanged millisecond can report zero affected rows; verify ownership separately.
   if (rows.affectedRows === 0) {
@@ -301,13 +304,12 @@ export const hasSyncedSince = async (
  * used when a From Jira filter is replaced, the columns themselves stay
  *
  * @param lease the lease the delete is fenced by
- * @returns nothing
  * @throws if the lease expired
  */
 export const clearRowInputs = async (lease: CapacityLease): Promise<void> => {
   await sql
     .prepare(`DELETE FROM jira_row_inputs WHERE sheet_id = ? AND ${EXISTS}`)
-    .bindParams(lease.sheetId, ...params(lease))
+    .bindParams(lease.sheetId, ...leaseParams(lease))
     .execute();
   await assertCapacityLease(lease);
 };
@@ -351,7 +353,6 @@ const toColumnValue = (
  * @param lease the lease the writes are fenced by
  * @param inputs the inputs to save
  * @param accountId who made the edit, null if unknown
- * @returns nothing
  */
 export const writeRowInputs = async (
   lease: CapacityLease,
@@ -392,7 +393,7 @@ export const writeRowInputs = async (
         input.columnKey,
         accountId,
         ...values,
-        ...params(lease),
+        ...leaseParams(lease),
         lease.sheetId,
         input.rowKey,
       )
@@ -407,7 +408,7 @@ export const writeRowInputs = async (
         AND font_size IS NULL AND font_color IS NULL AND fill_color IS NULL
         AND h_align IS NULL AND borders IS NULL AND ${EXISTS}`,
       )
-      .bindParams(lease.sheetId, input.rowKey, input.columnKey, ...params(lease))
+      .bindParams(lease.sheetId, input.rowKey, input.columnKey, ...leaseParams(lease))
       .execute();
   }
 };
@@ -418,7 +419,6 @@ export const writeRowInputs = async (
  *
  * @param lease the lease the write is fenced by
  * @param columns the full list of custom columns
- * @returns nothing
  */
 export const writeCustomColumns = async (
   lease: CapacityLease,
@@ -429,7 +429,7 @@ export const writeCustomColumns = async (
       `UPDATE sheets SET config_json = JSON_SET(config_json, '$.customColumns',
     JSON_EXTRACT(?, '$')) WHERE ${ACTIVE}`,
     )
-    .bindParams(JSON.stringify(columns), ...params(lease))
+    .bindParams(JSON.stringify(columns), ...leaseParams(lease))
     .execute();
 };
 
@@ -438,7 +438,6 @@ export const writeCustomColumns = async (
  *
  * @param lease the lease the delete is fenced by
  * @param columnKey the column's id
- * @returns nothing
  */
 export const deleteColumnInputs = async (
   lease: CapacityLease,
@@ -448,7 +447,7 @@ export const deleteColumnInputs = async (
     .prepare(
       `DELETE FROM jira_row_inputs WHERE sheet_id = ? AND column_key = ? AND ${EXISTS}`,
     )
-    .bindParams(lease.sheetId, columnKey, ...params(lease))
+    .bindParams(lease.sheetId, columnKey, ...leaseParams(lease))
     .execute();
 };
 
@@ -458,7 +457,6 @@ export const deleteColumnInputs = async (
  *
  * @param lease the lease the write is fenced by
  * @param config the parsed filter and columns
- * @returns nothing
  * @throws if the lease expired
  */
 export const writeFromJiraFilter = async (
@@ -470,7 +468,7 @@ export const writeFromJiraFilter = async (
       `UPDATE sheets SET config_json = ?
        WHERE ${ACTIVE} AND sheet_type = 'from_jira'`,
     )
-    .bindParams(JSON.stringify(config), ...params(lease))
+    .bindParams(JSON.stringify(config), ...leaseParams(lease))
     .execute();
   await assertCapacityLease(lease);
 };
