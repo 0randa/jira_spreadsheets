@@ -2,11 +2,13 @@ import type { CustomColumn, GetSheetResponse, RowInput, RowInputFormat, SprintCa
 import { addCustomColumn, deleteCustomColumn, renameCustomColumn, saveRowInputs } from '@/api/jiraSheets'
 import { createRowInputQueue } from './capacityQueue'
 
-// must match UNASSIGNED_ROW_KEY in src/services/sprint.ts
+/** Row key the backend gives unassigned work, must match UNASSIGNED_ROW_KEY in src/services/sprint.ts. */
 const UNASSIGNED_ROW_KEY = 'unassigned'
 
+/** Totals for work with no assignee, shown as a note under the table. */
 export type UnassignedWork = { tickets: number; hours: number; missing: number }
 
+/** Everything the capacity table shows right now, as one immutable snapshot. */
 export type CapacitySnapshot = {
   rows: SprintCapacityRow[]
   unassigned: UnassignedWork | null
@@ -15,7 +17,13 @@ export type CapacitySnapshot = {
   notice: string
 }
 
-// the backend sends unassigned work as one reserved row. It isn't a person, so it never reaches the table
+/**
+ * Pulls the unassigned-work row out of the backend's rows.
+ * the backend sends it as one reserved row. It isn't a person, so it never reaches the table
+ *
+ * @param all every row the backend sent
+ * @returns the people rows, and the unassigned totals or null when there are none
+ */
 const splitRows = (all: SprintCapacityRow[]) => {
   const reserved = all.find(row => row.rowKey === UNASSIGNED_ROW_KEY)
   const unassigned: UnassignedWork | null = reserved
@@ -28,10 +36,23 @@ const splitRows = (all: SprintCapacityRow[]) => {
   return { rows: all.filter(row => row.rowKey !== UNASSIGNED_ROW_KEY), unassigned }
 }
 
+/**
+ * Whether two unassigned-work notes show the same numbers.
+ *
+ * @param a one note, or null for none
+ * @param b the other note, or null for none
+ * @returns true when they match
+ */
 const sameUnassigned = (a: UnassignedWork | null, b: UnassignedWork | null) =>
   a?.tickets === b?.tickets && a?.hours === b?.hours && a?.missing === b?.missing
 
-// non-default parts only, same shape and key order the server returns
+/**
+ * Strips a format down to its non-default parts.
+ * same shape and key order the server returns, so the two compare equal
+ *
+ * @param format the format to clean up
+ * @returns a new format with only the parts that are set
+ */
 const pruneFormat = (format: RowInputFormat): RowInputFormat => {
   const next: RowInputFormat = {}
   if (format.isBold) next.isBold = true
@@ -46,12 +67,26 @@ const pruneFormat = (format: RowInputFormat): RowInputFormat => {
   return next
 }
 
+/**
+ * A row's cell formats as a sorted list, so rows can be compared.
+ *
+ * @param row the row to read
+ * @returns [column key, cleaned format] pairs, empty formats left out
+ */
 const formatEntries = (row: SprintCapacityRow) =>
   Object.entries(row.formats ?? {})
     .map(([key, format]) => [key, pruneFormat(format)] as const)
     .filter(([, format]) => Object.keys(format).length > 0)
     .sort(([a], [b]) => a.localeCompare(b))
 
+/**
+ * A string that changes whenever something the table shows changes.
+ * applyServer compares two of these to skip a rebuild when nothing is different
+ *
+ * @param rows the table rows
+ * @param columns the custom columns
+ * @returns the fingerprint
+ */
 const fingerprint = (rows: SprintCapacityRow[], columns: CustomColumn[]) => JSON.stringify([
   rows.map(row => [
     row.rowKey,
@@ -62,7 +97,13 @@ const fingerprint = (rows: SprintCapacityRow[], columns: CustomColumn[]) => JSON
   columns,
 ])
 
-// oldest first, later inputs win
+/**
+ * Lays unconfirmed edits over a row, oldest first so later edits win.
+ *
+ * @param row the row as it stands
+ * @param inputs edits to apply, any rows, only this row's are used
+ * @returns the row with its edits applied, or the same row when none apply
+ */
 const withInputs = (row: SprintCapacityRow, inputs: RowInput[]): SprintCapacityRow => {
   const mine = inputs.filter(input => input.rowKey === row.rowKey)
   if (!mine.length) return row
@@ -83,9 +124,26 @@ const withInputs = (row: SprintCapacityRow, inputs: RowInput[]): SprintCapacityR
 /** How often a server reply held back by an open editor is tried again. */
 const HELD_RETRY_MS = 500
 
+/**
+ * Picks the message to show for a failed column change.
+ *
+ * @param error whatever was thrown
+ * @param fallback what to say when the error has no message
+ * @returns the error's message or the fallback
+ */
 const failureMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback
 
+/**
+ * Holds one Sprint Capacity sheet's rows, edits and column changes.
+ * the grid reads snapshots from it and gives it edits, which show at once and
+ * go out through the save queue. server replies wait while a cell editor is open
+ * so rows can't shift under it and save hours to the wrong person
+ *
+ * @param sheetId the capacity sheet
+ * @param response the sheet as first loaded
+ * @returns the state: snapshot, subscribe, setInputs, applyServer, column changes and dispose
+ */
 export function createCapacityState(sheetId: string, response: GetSheetResponse) {
   const queue = createRowInputQueue(inputs => saveRowInputs({ sheetId, inputs }))
   const initial = splitRows((response.rows ?? []) as SprintCapacityRow[])
@@ -190,4 +248,5 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
   }
   return state
 }
+/** What createCapacityState gives back. */
 export type CapacityState = ReturnType<typeof createCapacityState>

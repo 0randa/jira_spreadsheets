@@ -17,8 +17,10 @@ export type {
 } from '../../../../shared/api'
 import type { BorderStyle, CellBorders, HAlign, RowInputFormat } from '../../../../shared/api'
 
-// must match ROW_COUNT / COL_COUNT in src/services/sheet.ts
+/** Rows in a grid, must match ROW_COUNT in src/services/sheet.ts. */
 export const ROW_COUNT = 200
+
+/** Columns in a grid, must match COL_COUNT in src/services/sheet.ts. */
 export const COL_COUNT = 26
 
 /**
@@ -27,8 +29,16 @@ export const COL_COUNT = 26
  */
 export const ROW_HEADER_WIDTH = 60
 
+/**
+ * Names a cell for the maps that track cells, e.g. row 2 column 3 is "2:3".
+ *
+ * @param rowIdx the zero-based row
+ * @param colIdx the zero-based column
+ * @returns the key
+ */
 export const cellKey =(rowIdx: number, colIdx: number) => `${rowIdx}:${colIdx}`
 
+/** A cell's zero-based row and column. */
 export type CellPosition = { rowIdx: number; colIdx: number }
 
 /** A block of selected cells, 0-based, first to last inclusive. */
@@ -71,8 +81,11 @@ export type BorderLines = {
  */
 export type FontProperty = 'isBold' | 'isItalic' | 'isStrikethrough' | 'fontFamily' | 'fontSize' | 'fontColor'
 
-// 'edit' is a person's edit from outside the grid, e.g. the formula bar,
-// so the grid saves it and it can be undone like typing in the cell
+/**
+ * Why the grid is being written to.
+ * 'edit' is a person's edit from outside the grid, e.g. the formula bar,
+ * so the grid saves it and it can be undone like typing in the cell
+ */
 export type GridWriteSource = 'jql-result' | 'refresh' | 'edit'
 
 /** The only imperative grid operations exposed outside the Handsontable wrapper. */

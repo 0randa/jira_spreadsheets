@@ -1,7 +1,15 @@
 import type Handsontable from 'handsontable'
 import type { CellAction, CellState } from './cellState'
 
-/** Use the public history API, never maintain a second stack alongside Handsontable. */
+/**
+ * Records one cell-state action as a single undo step.
+ * uses the public history API, never maintains a second stack alongside Handsontable.
+ * undo and redo re-apply the action's cells and put the selection back
+ *
+ * @param hot the grid
+ * @param state the cell state that applies the action
+ * @param action the cells before and after the user's change
+ */
 export function recordCellAction(hot: Handsontable, state: CellState, action: CellAction) {
   const selection = hot.getSelected()?.map(range => [...range])
   hot.getPlugin('undoRedo').done(() => ({
@@ -19,8 +27,11 @@ export function recordCellAction(hot: Handsontable, state: CellState, action: Ce
   }), 'cell-state-history')
 }
 
-// Native DataChangeAction records display values only. Suppress it before it
-// pushes/clears redo; the semantic action above records each user batch once.
+/**
+ * Change sources whose native undo entry is suppressed.
+ * the native DataChangeAction records display values only, so it's stopped
+ * before it pushes or clears redo, and the action above records each user batch once
+ */
 export const managedHistorySources = new Set([
   'edit', 'CopyPaste.paste', 'CopyPaste.cut', 'Autofill.fill',
   'cell-state', 'jql-result', 'refresh',

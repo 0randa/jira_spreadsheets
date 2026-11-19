@@ -72,8 +72,10 @@ type Props = {
 /** Change source for cells the grid fills in itself, kept out of undo. */
 const DERIVED_SOURCE = 'capacity-derived'
 
-// Last in-app copy, used by the Paste button when the browser blocks reading
-// the clipboard. Module-level so it also works between capacity sheets.
+/**
+ * Last in-app copy, used by the Paste button when the browser blocks reading the clipboard.
+ * module-level so it also works between capacity sheets
+ */
 let copiedValues: string[][] | null = null
 
 /**
@@ -116,10 +118,13 @@ const nonNegative = (
   done: (valid: boolean) => void,
 ) => done(isValidAvailableHours(value))
 
-// over OVER_PERCENT is overloaded, FULL_PERCENT up to that is full, below has room
+/** Utilisation above this is overloaded. */
 const OVER_PERCENT = 100
+
+/** Utilisation from this up to OVER_PERCENT is full, below it the person has room. */
 const FULL_PERCENT = 90
 
+/** Cell colours for overloaded, full and has-room Utilisation. */
 const TONES = {
   danger: { background: 'var(--ds-background-accent-red-subtler, #ffd5d2)', text: 'var(--ds-text-danger, #ae2e24)' },
   warning: { background: 'var(--ds-background-accent-yellow-subtler, #f8e6a0)', text: 'var(--ds-text, #172b4d)' },
@@ -164,11 +169,23 @@ const BUILT_IN_WIDTHS = [180, 130, 150, 170, 120]
 /** Pixel width of each custom column. */
 const CUSTOM_WIDTH = 160
 
+/**
+ * Counts something in words, e.g. "1 ticket" or "3 tickets".
+ *
+ * @param n how many
+ * @param one the word for exactly one
+ * @param many the word for any other count, defaults to one plus s
+ * @returns the count and the right word
+ */
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /**
  * The Sprint Capacity table: one row per person, then custom columns.
  * row 1 names the columns; only Available (hrs) and custom columns are editable
+ *
+ * @param props the capacity state, the remembered cell and a selection callback
+ * @param ref the handle the toolbar uses for undo, copy, paste and formatting
+ * @returns the table with its delete-column confirm
  */
 export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
   function CapacityGrid({ capacity, selectedCell = null, onSelection }, ref) {

@@ -4,6 +4,7 @@ import { refreshSheet } from '@/api/sync'
 import type { RefreshController } from '@/features/grid/useSheetSync'
 import type { CapacityState } from './capacityState'
 
+/** Refresh state when nothing is running. */
 const idle = { isRefreshing: false, refreshMessage: '' }
 
 /**

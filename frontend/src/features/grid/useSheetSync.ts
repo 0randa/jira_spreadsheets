@@ -8,6 +8,7 @@ import { cellKey } from './types'
 import type { SpreadsheetGridHandle } from './types'
 import type { CellState } from './cellState'
 
+/** Refresh state when nothing is running. */
 const idle = { isRefreshing: false, refreshMessage: '' }
 
 /**
@@ -64,8 +65,21 @@ export function createRefreshController(sheetId: string, cells: CellState, onRef
     dispose: () => { alive = false; listeners.clear() },
   }
 }
+/** What createRefreshController gives back. */
 export type RefreshController = ReturnType<typeof createRefreshController>
 
+/**
+ * Runs a worksheet's Jira refresh and reports its state.
+ * uses the retained controller when the session has one, otherwise makes its own
+ * and disposes it on unmount. the first refresh starts on its own
+ *
+ * @param sheetId the worksheet, null before one is open
+ * @param data the grid's text, null before it has loaded
+ * @param gridRef the grid, so an open editor is committed before a refresh
+ * @param cells the worksheet's cell state, null before it has loaded
+ * @param retained the session's own controller, if it has one
+ * @returns the refresh state and a refresh function
+ */
 export const useSheetSync = (
   sheetId: string | null,
   data: string[][] | null,

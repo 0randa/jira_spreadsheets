@@ -58,6 +58,10 @@ const layoutOf = (rows: FromJiraRow[], customColumns: CustomColumn[]): Layout =>
  * Saves a typed formula's refs by issue and column instead of position, e.g.
  * =C2*2 → ={{jira:status@issue:7}}*2, so they follow the cell when Jira reorders rows.
  * refs outside the table stay as typed
+ *
+ * @param text the formula as typed, with A1 refs
+ * @param layout where each column and issue sits now
+ * @returns the formula with refs by issue and column
  */
 const toSavedFormula = (text: string, layout: Layout) => {
   const save = (d1: string, col: string, d2: string, row: string) => {
@@ -73,7 +77,13 @@ const toSavedFormula = (text: string, layout: Layout) => {
   })
 }
 
-/** Turns saved refs back into A1 refs for where things sit now. A deleted column or departed issue is #REF!. */
+/**
+ * Turns saved refs back into A1 refs for where things sit now. A deleted column or departed issue is #REF!.
+ *
+ * @param saved the saved formula, with refs by issue and column
+ * @param layout where each column and issue sits now
+ * @returns the formula with A1 refs
+ */
 const toShownFormula = (saved: string, layout: Layout) => {
   const show = (d1: string, columnKey: string, d2: string, rowKey: string) => {
     const colIdx = layout.columnAt.get(columnKey)
@@ -89,10 +99,22 @@ const toShownFormula = (saved: string, layout: Layout) => {
   })
 }
 
-/** Whether a saved or typed value is a formula. */
+/**
+ * Whether a saved or typed value is a formula.
+ *
+ * @param value the value to check
+ * @returns true for text that starts with =
+ */
 const isFormula = (value: unknown): value is string => typeof value === 'string' && value.startsWith('=')
 
-/** Row 0 names the columns; then one row per issue: the Jira fields, then each custom value. */
+/**
+ * Row 0 names the columns; then one row per issue: the Jira fields, then each custom value.
+ * saved formulas are shown with A1 refs for where things sit now
+ *
+ * @param rows the issue rows, in display order
+ * @param customColumns the table's custom columns, left to right
+ * @returns the text grid Handsontable shows
+ */
 export const rowsToData = (rows: FromJiraRow[], customColumns: CustomColumn[]): string[][] => {
   const layout = layoutOf(rows, customColumns)
   return [columnHeaders(customColumns), ...rows.map(row => [
@@ -104,7 +126,12 @@ export const rowsToData = (rows: FromJiraRow[], customColumns: CustomColumn[]): 
   ])]
 }
 
-/** The first free "Column1", "Column2"… name, like a new column in an Excel table. */
+/**
+ * The first free "Column1", "Column2"… name, like a new column in an Excel table.
+ *
+ * @param customColumns the table's custom columns
+ * @returns a name no custom column has
+ */
 export const nextColumnName = (customColumns: CustomColumn[]) => {
   const taken = new Set(customColumns.map(column => column.name))
   let n = 1
@@ -115,6 +142,11 @@ export const nextColumnName = (customColumns: CustomColumn[]) => {
 /**
  * The name a rename saves: trimmed, and like Excel a name another column already
  * has (any case) gets the next free number, e.g. Notes → Notes2
+ *
+ * @param name the name that was typed
+ * @param customColumns the table's custom columns
+ * @param columnKey the column being renamed, so its own name doesn't clash
+ * @returns the name to save
  */
 export const uniqueColumnName = (name: string, customColumns: CustomColumn[], columnKey: string) => {
   const taken = new Set([...JIRA_COLUMNS.map(column => column.title), ...customColumns
@@ -126,7 +158,14 @@ export const uniqueColumnName = (name: string, customColumns: CustomColumn[], co
   return `${base}${n}`
 }
 
-/** User edits to the name row: the custom columns to rename, and what to. */
+/**
+ * User edits to the name row: the custom columns to rename, and what to.
+ *
+ * @param changes the batch from Handsontable, null when there is none
+ * @param source what caused the change
+ * @param customColumns the table's custom columns
+ * @returns each column's key and new name, empty for programmatic writes
+ */
 export const changesToRenames = (
   changes: CellChange[] | null,
   source: ChangeSource | string,
@@ -144,13 +183,25 @@ export const changesToRenames = (
   return renames
 }
 
-/** The custom column a display column holds, or null for a Jira column. */
+/**
+ * The custom column a display column holds, or null for a Jira column.
+ *
+ * @param customColumns the table's custom columns, left to right
+ * @param colIdx the display column
+ * @returns the custom column, or null
+ */
 export const customColumnAt = (customColumns: CustomColumn[], colIdx: number) =>
   customColumns[colIdx - JIRA_COLUMNS.length] ?? null
 
 /**
  * Turns one Handsontable afterChange batch into row inputs to save.
  * rows are matched by issue, not position. The name row and Jira columns never save
+ *
+ * @param changes the batch from Handsontable, null when there is none
+ * @param source what caused the change
+ * @param rows the issue rows, in display order
+ * @param customColumns the table's custom columns
+ * @returns the edits to save, formulas stored by issue and column, empty for programmatic writes
  */
 export const changesToRowInputs = (
   changes: CellChange[] | null,
@@ -194,7 +245,12 @@ export const rowCellAt = (rows: FromJiraRow[], customColumns: CustomColumn[], po
   return { rowKey: row.rowKey, columnKey: column.id }
 }
 
-/** Whether any issue has a custom value that a filter change would clear. */
+/**
+ * Whether any issue has a custom value that a filter change would clear.
+ *
+ * @param rows the issue rows
+ * @returns true when a custom value is filled in
+ */
 export const hasCustomValues = (rows: FromJiraRow[]) =>
   rows.some(row => Object.values(row.inputs).some(value => value !== null && value !== ''))
 

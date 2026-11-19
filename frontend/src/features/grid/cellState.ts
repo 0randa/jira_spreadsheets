@@ -40,7 +40,12 @@ const toSnapshot = (rowIdx: number, colIdx: number, display: string, query?: Jql
   return { display, input: { rowIdx, colIdx, kind: 'empty', value: null } }
 }
 
-/** Every grid cell as the server has it now. JQL cells show their saved result. */
+/**
+ * Every grid cell as the server has it now. JQL cells show their saved result.
+ *
+ * @param saved the cells the server returned
+ * @returns one snapshot for each grid cell, empty ones included
+ */
 export const cellsToSnapshots = (saved: Cell[]): CellSnapshot[] => {
   const { data, jql, results } = cellsToGrid(saved)
   return data.flatMap((row, rowIdx) => row.map((display, colIdx) => {
@@ -49,7 +54,13 @@ export const cellsToSnapshots = (saved: Cell[]): CellSnapshot[] => {
   }))
 }
 
-/** Whether two snapshots hold the same text and the same input. */
+/**
+ * Whether two snapshots hold the same text and the same input.
+ *
+ * @param a one snapshot
+ * @param b the other snapshot
+ * @returns true when both match
+ */
 const sameCell = (a: CellSnapshot, b: CellSnapshot) =>
   a.display === b.display && JSON.stringify(a.input) === JSON.stringify(b.input)
 

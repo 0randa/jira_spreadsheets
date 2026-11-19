@@ -2,13 +2,28 @@ import type { RowInput, SaveRowInputsResponse } from '../../../../shared/api'
 import type { SaveHandle, SaveStatus } from '@/features/grid/saveQueue'
 import { errorMessage } from '@/utils'
 
+/** Splits the row key from the column key inside a queue key, a character that can't be in either. */
 const SEP = '\u0000'
+/**
+ * Builds the key that names one cell in the queue's maps.
+ *
+ * @param input the edit to name
+ * @returns the row key and column key joined by SEP
+ */
 const keyOf = ({ rowKey, columnKey }: RowInput) => `${rowKey}${SEP}${columnKey}`
 
-// transient failures (sheet busy, network) retry by themselves;
-// after the last delay the error is shown with a manual Retry button
+/**
+ * Waits in ms before each automatic retry of a failed save.
+ * transient failures (sheet busy, network) retry by themselves,
+ * after the last delay the error is shown with a manual Retry button
+ */
 const RETRY_DELAYS = [1000, 2000, 4000, 8000]
 
+/**
+ * The Sprint Capacity save queue: the shared save handle plus its row edits.
+ * enqueue adds edits, prune drops edits for rows that are gone, unsaved lists
+ * edits the server hasn't confirmed, dropColumn forgets a deleted column
+ */
 export type RowInputQueue = SaveHandle & {
   enqueue: (inputs: RowInput[]) => void
   prune: (liveRowKeys: ReadonlySet<string>) => void
@@ -17,7 +32,15 @@ export type RowInputQueue = SaveHandle & {
   dropColumn: (columnKey: string) => void
 }
 
-// older then newer: a left-out part keeps the older one
+/**
+ * Merges two edits of the same cell, the newer one winning.
+ * a part the newer edit leaves out (value or format) keeps the older one,
+ * e.g. a bold toggle doesn't lose the typed value
+ *
+ * @param older the edit already queued, if any
+ * @param newer the edit that just came in
+ * @returns the combined edit
+ */
 const merge = (older: RowInput | undefined, newer: RowInput): RowInput => {
   const value = newer.value !== undefined ? newer.value : older?.value
   const format = older?.format || newer.format ? { ...older?.format, ...newer.format } : undefined
@@ -29,6 +52,15 @@ const merge = (older: RowInput | undefined, newer: RowInput): RowInput => {
   }
 }
 
+/**
+ * Sends Sprint Capacity edits to the backend one save at a time.
+ * a failed save is put back (under any newer edit) and retried with a growing
+ * delay, so an edit is never reported saved before the server confirms it.
+ * edits for rows or columns that were removed meanwhile are dropped
+ *
+ * @param save sends a batch of edits to the backend
+ * @returns the queue: enqueue, prune, unsaved, dropColumn, whenSaved, retry, onChange and dispose
+ */
 export const createRowInputQueue = (
   save: (inputs: RowInput[]) => Promise<SaveRowInputsResponse>,
 ): RowInputQueue => {

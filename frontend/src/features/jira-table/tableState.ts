@@ -9,6 +9,7 @@ import { createRowInputQueue } from '@/features/capacity/capacityQueue'
 import { errorMessage, noSubscription } from '@/utils'
 import { nextColumnName, rowsToData, uniqueColumnName } from './table'
 
+/** Everything the From Jira table shows right now, as one snapshot. */
 export type TableSnapshot = {
   rows: FromJiraRow[]
   customColumns: CustomColumn[]
@@ -21,9 +22,15 @@ export type TableSnapshot = {
   message: string
 }
 
-// the backend's wording when a filter change would clear custom values
+/** The backend's wording when a filter change would clear custom values. */
 export const CONFIRM_NEEDED = 'Confirm filter replacement'
 
+/**
+ * Reads a getSheet response into the table's rows, columns, text and filter.
+ *
+ * @param response the sheet response
+ * @returns the rows, custom columns, text grid, JQL and editor mode
+ */
 const fromResponse = (response: GetSheetResponse) => {
   const config = (response.config ?? {}) as FromJiraConfig
   const rows = (response.rows ?? []) as FromJiraRow[]
@@ -174,10 +181,17 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     dispose() { alive = false; queue.dispose(); listeners.clear() },
   }
 }
+/** What createTableState gives back. */
 export type TableState = ReturnType<typeof createTableState>
 
+/** The snapshot to give when there is no table. */
 const empty = () => null
 
-/** The active table's snapshot for React, or null on a blank-grid sheet. */
+/**
+ * The active table's snapshot for React, or null on a blank-grid sheet.
+ *
+ * @param table the table state, null when the sheet isn't a From Jira sheet
+ * @returns the latest snapshot, which re-renders the component when it changes
+ */
 export const useTable = (table: TableState | null) =>
   useSyncExternalStore(table?.subscribe ?? noSubscription, table?.getSnapshot ?? empty)

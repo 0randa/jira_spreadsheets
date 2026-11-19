@@ -11,14 +11,21 @@ import { hasCustomValues } from './table'
 import type { TableSnapshot, TableState } from './tableState'
 import { CONFIRM_NEEDED } from './tableState'
 
+/** The filter control's props. */
 type Props = {
   table: TableState
   snapshot: TableSnapshot
 }
 
+/** A filter waiting on the confirm modal, because applying it would clear custom values. */
 type Replacement = { jql: string; editorMode: EditorMode }
 
-/** The toolbar's Filter for a From Jira sheet. No Metric: the filter picks the whole issue set. */
+/**
+ * The toolbar's Filter for a From Jira sheet. No Metric: the filter picks the whole issue set.
+ *
+ * @param props the table state and its latest snapshot
+ * @returns the filter button and popup, with the replace confirm
+ */
 export function SheetFilterControl({ table, snapshot }: Props) {
   const [filter, setFilter] = useState(EMPTY_FILTER)
   // the JQL box starts from the sheet's saved Raw filter

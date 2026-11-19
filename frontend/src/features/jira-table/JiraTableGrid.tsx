@@ -34,7 +34,12 @@ type Props = {
 /** How many leading columns are read-only Jira fields. */
 const JIRA_COUNT = JIRA_COLUMNS.length
 
-/** Summary is wide, every other column the same. Module-level so it never changes. */
+/**
+ * Summary is wide, every other column the same. Module-level so it never changes.
+ *
+ * @param colIdx the grid column
+ * @returns its width in px
+ */
 const columnWidth = (colIdx: number) => colIdx === 1 ? 320 : 140
 
 /** What the toolbar and formula bar can ask the From Jira table to do. */
@@ -55,6 +60,10 @@ const selectedColumnsOf = (instance: Handsontable | null | undefined) => {
 /**
  * The From Jira table. Lettered like a normal sheet; row 1 names the columns.
  * Jira columns are read-only, custom columns take values and formulas
+ *
+ * @param props the table state, its text, rows, custom columns, remembered cell and selection callback
+ * @param ref the handle the toolbar and formula bar use for undo, copy, paste and formatting
+ * @returns the Handsontable grid
  */
 export const JiraTableGrid = memo(forwardRef<TableGridHandle, Props>(
   function JiraTableGrid({ table, data, rows, customColumns, selectedCell, onSelection }, ref) {

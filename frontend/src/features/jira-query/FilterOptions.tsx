@@ -13,12 +13,31 @@ import { FilterIcon } from './FilterIcon'
 // Local styles: option lists, checkboxes, and status labels
 import styles from './QueryBuilder.module.css'
 
+/**
+ * Whether an option's label contains what was typed, ignoring case.
+ *
+ * @param option the option to check
+ * @param search what was typed
+ * @returns true when it matches
+ */
 const matches = (option: FilterOption, search: string) =>
   option.label.toLowerCase().includes(search.trim().toLowerCase())
 
+/**
+ * Whether a field's options are people, which get an avatar.
+ *
+ * @param field the filter field
+ * @returns true for assignee and reporter
+ */
 const isPerson = (field: FilterField) =>
   field === 'assignee' || field === 'reporter'
 
+/**
+ * One option's label: a lozenge for a status, an avatar and name for people, plain text otherwise.
+ *
+ * @param props the field, the option and whether it's a pinned choice
+ * @returns the label
+ */
 const OptionLabel = ({
   field,
   option,
@@ -48,6 +67,14 @@ const OptionLabel = ({
   )
 }
 
+/**
+ * A search box and the tickable options of one field.
+ * ticked options stay listed even when a search hides them from the loaded list,
+ * so they can still be unticked
+ *
+ * @param props the filter state, how to change it and the field to show
+ * @returns the options list
+ */
 export const FilterOptions = ({
   field,
   value,

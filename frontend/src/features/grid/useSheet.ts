@@ -4,9 +4,16 @@ import { SAVED_STATUS } from './saveQueue'
 import type { CellInput } from './types'
 import type { SheetLoad, WorkbookState, WorksheetSession } from '@/features/workbook/workbookState'
 
+/** The load state when no worksheet is open. */
 const idle: { state: 'idle' } = { state: 'idle' }
 
-/** Adapt the active retained session to the existing grid/status components. */
+/**
+ * Adapt the active retained session to the existing grid/status components.
+ *
+ * @param session the open worksheet's session, null when none is open
+ * @param workbook the workbook state, used to retry a failed load
+ * @returns the load state, cells, save status, retry functions and edit handlers
+ */
 export const useSheet = (session: WorksheetSession | null, workbook: WorkbookState) => {
   const enqueue = (inputs: CellInput[]) => {
     const edits = inputs.map(input => {

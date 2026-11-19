@@ -8,6 +8,7 @@ import type {
   BorderSide, Cell, CellBorders, CellFormatting, CellInput, CellPosition, CellRange, JqlValue, RowInputFormat,
 } from './types'
 
+/** The saved cells laid out for the grid: text, queries and saved counts. */
 export type LoadedGrid = {
   data: string[][]
   jql: Map<string, JqlValue>
@@ -33,6 +34,9 @@ export const USER_SOURCES: ReadonlySet<string> = new Set([
  * Turns the saved cells into the 200 x 26 grid Handsontable shows.
  * jql cells show their saved result, or their query as text until one is
  * saved. the query itself goes in the map
+ *
+ * @param cells the saved cells, cells outside the grid are skipped
+ * @returns the text grid, each query by cell key and each saved count by cell key
  */
 export const cellsToGrid = (cells: Cell[]): LoadedGrid => {
   const data = Array.from({ length: ROW_COUNT }, () =>
@@ -65,12 +69,22 @@ export const cellsToGrid = (cells: Cell[]): LoadedGrid => {
   return { data, jql, results }
 }
 
+/**
+ * Whether a value counts as empty, so clearing a cell isn't an edit of text.
+ *
+ * @param value a cell value
+ * @returns true for null, undefined or an empty string
+ */
 const isBlank = (value: unknown) =>
   value === null || value === undefined || value === ''
 
 /**
  * Turns one Handsontable afterChange batch into the cells to save.
  * User edits replace a query cell with manual text; programmatic writes are ignored.
+ *
+ * @param changes the batch from Handsontable, null when there is none
+ * @param source what caused the change
+ * @returns the cells to save, empty for programmatic writes
  */
 export const changesToInputs = (
   changes: CellChange[] | null,
@@ -97,7 +111,12 @@ export const changesToInputs = (
   return inputs
 }
 
-/** Convert a spreadsheet address (A1, Z200, AA1) into zero-based coordinates. */
+/**
+ * Convert a spreadsheet address (A1, Z200, AA1) into zero-based coordinates.
+ *
+ * @param reference the address, capital letters then a row from 1
+ * @returns the row and column, or null when it isn't an address
+ */
 export const cellReferenceToPosition = (reference: string): CellPosition | null => {
   const match = /^([A-Z]+)([1-9]\d*)$/.exec(reference)
   if (!match) return null
@@ -127,7 +146,12 @@ export const columnLabel = (colIdx: number): string => {
   return letters
 }
 
-/** Convert zero-based coordinates into a spreadsheet address, e.g. row 3 column 2 is C4. */
+/**
+ * Convert zero-based coordinates into a spreadsheet address, e.g. row 3 column 2 is C4.
+ *
+ * @param position the zero-based row and column
+ * @returns the address
+ */
 export const positionToReference = ({ rowIdx, colIdx }: CellPosition): string =>
   `${columnLabel(colIdx)}${rowIdx + 1}`
 
@@ -144,7 +168,14 @@ export const selectOnOpen = (hot: Pick<Handsontable, 'selectCell'> | null | unde
   hot.selectCell(position.rowIdx, position.colIdx, position.rowIdx, position.colIdx, true, false)
 }
 
-/** One inset shadow along a cell side, `width` pixels in from the edge. */
+/**
+ * One inset shadow along a cell side, `width` pixels in from the edge.
+ *
+ * @param side which side of the cell
+ * @param width how far in from the edge, in px
+ * @param colour the line colour
+ * @returns the box-shadow part
+ */
 const insetLine = (side: keyof CellBorders, width: number, colour: string) => {
   if (side === 'top') return `inset 0 ${width}px 0 ${colour}`
   if (side === 'bottom') return `inset 0 -${width}px 0 ${colour}`
@@ -156,6 +187,11 @@ const insetLine = (side: keyof CellBorders, width: number, colour: string) => {
  * The shadows that draw one border side.
  * earlier shadows paint over later ones, so a double line is
  * a line at 1px, a gap in the cell's background at 2px, and a line at 3px
+ *
+ * @param side which side of the cell
+ * @param line the line's style and colour
+ * @param gapColour the colour of the gap in a double line
+ * @returns the box-shadow parts for that side
  */
 const sideShadows = (side: keyof CellBorders, line: BorderSide, gapColour: string) => {
   if (line.style === 'double') {

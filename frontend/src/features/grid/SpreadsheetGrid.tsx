@@ -29,12 +29,20 @@ import { HyperFormula } from 'hyperformula'
 /** A copied or cut range, as Handsontable reports it. */
 type CopyRange = { startRow: number; startCol: number; endRow: number; endCol: number }
 
-// Real cell state for the last copy/cut, so JQL cells survive a paste.
-// Module-level (not a ref) because the grid remounts per worksheet,
-// so this also lets you paste across worksheets.
+/**
+ * Real cell state for the last copy/cut, so JQL cells survive a paste.
+ * module-level (not a ref) because the grid remounts per worksheet,
+ * so this also lets you paste across worksheets
+ */
 let internalClip: { values: string[][]; cells: CellSnapshot[][] } | null = null
 
-/** Whether two grids of values are the same, cell for cell. */
+/**
+ * Whether two grids of values are the same, cell for cell.
+ *
+ * @param a one grid, row by row
+ * @param b the other grid
+ * @returns true when every cell matches
+ */
 const sameValues = (a: unknown[][], b: unknown[][]) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
@@ -159,6 +167,10 @@ const buildFormulaEngine = () => {
 /**
  * The Blank Grid and Import CSV grid.
  * shows cell state's text, and sends edits, selections and menu actions to its owner
+ *
+ * @param props the cells, formatting, data, remembered cell, callbacks and whether it's locked
+ * @param ref the handle the toolbar uses for undo, copy, paste and writing cells
+ * @returns the Handsontable grid
  */
 export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange, onChangeLines, isLocked = false }, ref) {

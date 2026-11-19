@@ -10,10 +10,19 @@ import { MetricSelect } from './MetricSelect'
 // Local styles: the Basic filter panel
 import styles from './QueryBuilder.module.css'
 
+/** Which side pane is open: a field's options, the Add field list, or none. */
 type Pane = FilterField | 'add' | null
 
+/** The Basic filter's props: its state, plus the metric picker settings. */
 type Props = FilterProps & { metricError?: string; showMetric?: boolean }
 
+/**
+ * The Basic filter: a list of fields on the left, and the open field's options on the right.
+ * fields can be added from the extra list and removed again, which clears what was ticked
+ *
+ * @param props the filter state, how to change it, the metric error and whether to show the metric picker
+ * @returns the filter body
+ */
 export const BasicFilter = ({ value, onChange, metricError, showMetric = true }: Props) => {
   const [pane, setPane] = useState<Pane>(null)
   const addable = EXTRA_FIELDS.filter((field) => !value.fields.includes(field))
