@@ -5,7 +5,7 @@ import type { ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // Shared API contracts: saved cells and the save reply
-import type { Cell, SaveCellsResponse } from '../../shared/api'
+import type { Cell } from '../../shared/api'
 
 // Frontend: the formatting hook, its pure helpers and the types it reads
 import { saveCells } from '@/api/cells'
@@ -60,6 +60,10 @@ const makeSession = (overrides: Partial<WorksheetSession> = {}): WorksheetSessio
 /** Stand-ins for a From Jira table and a capacity store; the hook only checks they're there. */
 const someTable = {} as TableState
 const someCapacity = {} as CapacityState
+/** A Blank Grid's cell state; the hook only queues formatting on it. */
+const queueFormatting = vi.fn()
+const isWaiting = vi.fn<(key: string) => boolean>(() => false)
+const someCells = { queueFormatting, isWaiting } as unknown as NonNullable<WorksheetSession['cells']>
 
 /**
  * A formatting lookup for clearNeighbourBorders, from just the cells' borders.
@@ -209,6 +213,7 @@ describe('useCellFormatting', () => {
   }
 
   beforeEach(() => {
+    queueFormatting.mockClear()
     ranges = []
     keptCount = 1
     vi.clearAllMocks()
@@ -222,12 +227,13 @@ describe('useCellFormatting', () => {
     renderer = undefined
   })
 
-  test('saves and shows formatting on a loaded Blank Grid', async () => {
-    mount(makeSession())
+  test('queues and shows formatting on a loaded Blank Grid', async () => {
+    mount(makeSession({ cells: someCells }))
 
     await act(async () => { formatting.setAlign({ rowIdx: 0, colIdx: 0 }, 'center') })
 
-    expect(saveCells).toHaveBeenCalledExactlyOnceWith('sheet-1', [{ rowIdx: 0, colIdx: 0, hAlign: 'center' }])
+    expect(queueFormatting).toHaveBeenCalledExactlyOnceWith([{ rowIdx: 0, colIdx: 0, hAlign: 'center' }])
+    expect(saveCells).not.toHaveBeenCalled()
     expect(formatting.cellFormatting.get('0:0')?.hAlign).toBe('center')
   })
 
@@ -275,20 +281,38 @@ describe('useCellFormatting', () => {
     expect(saveCells).not.toHaveBeenCalled()
   })
 
-  test('only takes back the cells that failed to save', async () => {
-    ranges = [{ firstRow: 0, lastRow: 0, firstCol: 0, lastCol: 1 }]
-    const reply: SaveCellsResponse = { results: [
-      { rowIdx: 0, colIdx: 0, ok: true },
-      { rowIdx: 0, colIdx: 1, ok: false, error: 'Cell locked' },
-    ] }
-    vi.mocked(saveCells).mockResolvedValueOnce(reply)
-    mount(makeSession())
+  /**
+   * Mounts the hook once, then shows it a refetched copy of the session's saved cells.
+   * the same Probe both times, so React keeps the hook's state like it does in the app
+   *
+   * @param cells what the refetch returned
+   */
+  const refetchAfterBold = async (cells: Cell[]) => {
+    let current = makeSession({ cells: someCells })
+    function Probe() {
+      formatting = useCellFormatting(current, gridRef, capacityRef, tableRef)
+      return null
+    }
+    act(() => { renderer = create(createElement(Probe)) })
+    await act(async () => { formatting.toggleFormatting({ rowIdx: 0, colIdx: 0 }, 'isBold', null, null, null) })
+    expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(true)
 
-    await act(async () => { formatting.setFillColor({ rowIdx: 0, colIdx: 0 }, '#ABCDEF') })
+    current = { ...current, load: { ...current.load, cells } as WorksheetSession['load'] }
+    act(() => renderer?.update(createElement(Probe)))
+  }
 
-    expect(formatting.cellFormatting.get('0:0')?.fillColor).toBe('#ABCDEF')
-    expect(formatting.cellFormatting.has('0:1')).toBe(false)
-    expect(formatting.formatError).toBe("Couldn't save formatting: Cell locked")
+  test('refetched cells replace earlier unsaved formatting, so other viewers\' changes show', async () => {
+    isWaiting.mockReturnValue(false)
+    // someone else un-bolded A1 after ours saved; the refetch holds their cell
+    await refetchAfterBold([{ ...savedCell(0, 0, null), isBold: false }])
+    expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(false)
+  })
+
+  test('formatting still waiting to save stays on top of a refetch', async () => {
+    isWaiting.mockReturnValue(true)
+    // the refetch started before our bold was sent, so it doesn't have it yet
+    await refetchAfterBold([savedCell(0, 0, null)])
+    expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(true)
   })
 
   test('No Border on a saved sheet also clears a neighbour\'s line', async () => {
@@ -296,11 +320,11 @@ describe('useCellFormatting', () => {
       state: 'ready' as const, grid: [], sheet: { id: 'sheet-1', name: 'Sheet', type: 'blank' as const, order: 0 },
       cells: [savedCell(0, 0, { bottom: line }), savedCell(1, 0, { top: line })],
     }
-    mount(makeSession({ load }))
+    mount(makeSession({ load, cells: someCells }))
 
     await act(async () => { formatting.setBorder({ rowIdx: 1, colIdx: 0 }, null, false) })
 
-    expect(saveCells).toHaveBeenCalledExactlyOnceWith('sheet-1', [
+    expect(queueFormatting).toHaveBeenCalledExactlyOnceWith([
       { rowIdx: 1, colIdx: 0, borders: null },
       { rowIdx: 0, colIdx: 0, borders: null },
     ])

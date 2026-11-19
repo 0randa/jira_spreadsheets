@@ -333,7 +333,8 @@ project = DEMO AND (status = "To Do" OR assignee = currentUser())
 ```
 
 - A user-supplied `project = OTHER` clause must never broaden the effective result beyond the owning project.
-- Raw JQL with `ORDER BY` must keep `ORDER BY` in the correct final position. Do not blindly append `AND project = ...`.
+- Raw JQL with `ORDER BY` must keep `ORDER BY` in the correct final position. Do not blindly append `AND project = ...`. `buildProjectScopedJql` (`src/services/query.ts`) is the one scoper for cells, From Jira, Sprint Capacity and filter lookups: it checks quotes and brackets (a `\` escapes the next character inside or outside quotes, as in Jira), splits off a top-level `ORDER BY` (not inside quotes, brackets or another word), and returns `project = <id> AND (<filter>) ORDER BY …`.
+- A refresh runs a sheet's JQL cells five at a time, so a big sheet doesn't hit Jira's rate limit.
 - Background refreshes/triggers must use the same project-scoping rules as interactive query execution.
 - Sprint Capacity must eventually scope by both the owning project and saved sprint ID.
 - Project access checks and project-scoped JQL are separate protections. Both are required.
@@ -346,7 +347,7 @@ Only `clients/` should import `@forge/api`.
 
 Current Jira integration rules:
 - Use `api.asUser()` for viewer-scoped Jira reads. That covers everything a user does: queries, Refresh, sheet creation and lookups.
-- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. Nothing calls them until the trigger lands.
+- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. JQL using a signed-in-user function (`currentUser()`, `currentLogin()`, `lastLogin()`, `watchedIssues()`, `votedIssues()`, `issueHistory()`, `myApproval()`, `myPending()`) means nobody to the app, so `refreshProject` skips those From Jira sheets and leaves those cells' counts as they were; only a viewer's Refresh updates them.
 - Project scoping is enforced in backend logic, not trusted to frontend JQL.
 - Count queries use Jira's approximate-count API and return `approximate: true`.
 - Jira validation errors may propagate to the caller.
@@ -431,7 +432,7 @@ Shared strategy:
 
 This applies to deletion, future Jira-row reconciliation, background sync and other multi-statement workflows.
 
-Column and row deletes move cells by parking them at a negative `col_idx` or `row_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. A failed delete must not be retried as-is, because retrying deletes another column or row.
+Column and row deletes move cells by parking them at a negative `col_idx` or `row_idx` and then unparking them, so no two rows share a primary key mid-update. Each delete first unparks leftovers, which finishes an interrupted delete. Before unparking, any live cell sitting where a parked cell belongs is deleted: it can only be a save that landed mid-move at a position that has since shifted, and leaving it would fail the unpark with a duplicate key. `listCells` never returns parked (negative) positions, and a move whose parking statement fails unparks straight away, so hidden cells can't be typed over. A failed delete must not be retried as-is, because retrying deletes another column or row.
 
 ### 6.3 Stale asynchronous work
 
@@ -513,9 +514,9 @@ Implemented backend rules:
   - preserve custom column definitions in `sheets.config_json`.
 - `searchFromJiraIssues` fetches every enhanced-search page as the viewing user before any destructive write, sharing one pager with Sprint Capacity. A filter matching more than 5000 issues is rejected with a message asking the user to narrow it. `ORDER BY` remains outside the project-scoped filter parentheses.
 - `getSheet` returns `rows` with read-only `jiraValues` (issue ID/key, summary, status, assignee, issue type and priority) and editable `inputs`; `cells` is empty. `saveCells` rejects template writes.
-- Both template types reuse the existing `capacity_token`, expiry and pending fields; no new migration is required. The lease serializes refresh, filter replacement, custom column mutations and row-input saves, and fences expired writers. The filter is reloaded after acquiring the lease and held through search and reconciliation.
+- Both template types reuse the existing `capacity_token`, expiry and pending fields; no new migration is required. The lease serializes refresh, filter replacement, custom column mutations and row-input saves, and fences expired writers. Jira is searched before the lease, so row-input saves never wait on a search. Inside the lease the sheet is reloaded; a refresh whose saved filter changed meanwhile, or that a later refresh beat (`last_synced_at` holds each refresh's fetch start), writes nothing. Filter replacement always applies, built on the latest config.
 - Replacement marks the sheet pending, clears all custom inputs in one statement, reconciles rows through the shared `writeJiraRows`, then saves the new filter and completes sync metadata. These SQL steps are non-atomic: a SQL failure may leave partial changes; retry replacement or Refresh to reconcile. Jira validation/API failures happen before these writes.
-- Normal refresh upserts Jira values/order without touching continuing custom inputs. Custom definitions live in `config_json.customColumns` and survive refresh and filter replacement.
+- Normal refresh upserts only new, changed or moved Jira rows (one statement each) without touching continuing custom inputs, and deletes departed rows and their inputs in chunks of 500 keys. Custom definitions live in `config_json.customColumns` and survive refresh and filter replacement.
 
 The confirmation wording and user-visible behaviour belong in `WORKBOOK_BEHAVIOUR.md`.
 
@@ -782,9 +783,9 @@ Target backend/frontend pieces:
 
 What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 
-- **Trigger** (`jira-changes` in `manifest.yml`, `src/triggers/jiraEvents.ts`): issue created/updated/deleted, worklog created/updated/deleted, and sprint updated/closed/deleted. `projectsForEvent` (`src/services/refresh.ts`) reads the project from issue and worklog events; sprint events use `findSprintSheetProjects`. Assigning an issue also sends `updated:issue`, so `assigned:issue` isn't needed.
-- **Queue** (`src/clients/queue.ts`): pushes `{ projectId }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap.
-- **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message, and rethrows so the queue retries with backoff.
+- **Trigger** (`jira-changes` in `manifest.yml`, `src/triggers/jiraEvents.ts`): issue created/updated/deleted, worklog created/updated/deleted, and sprint updated/closed/deleted. `projectsForEvent` (`src/services/refresh.ts`) reads the project from issue and worklog events, plus the old project of a moved issue (the changelog's `project` item); sprint events use `findSprintSheetProjects`. Assigning an issue also sends `updated:issue`, so `assigned:issue` isn't needed.
+- **Queue** (`src/clients/queue.ts`): pushes `{ projectId, coveredFrom }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap. `coveredFrom` is when the run is due; `refreshProject` skips a sheet whose `last_synced_at` is later, since a run that started after it already saw the change. A burst of events costs one real refresh per sheet.
+- **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message. A Jira 4xx other than 429 (e.g. a deleted sprint) is dropped after logging, since every retry gets the same answer; anything else is rethrown so the queue retries with backoff. Jira errors carry their HTTP `status` for this.
 - Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
 - Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns`, `deleteRows`, `insertColumns` and `insertRows` announce `cell_changed`. `saveRowInputs` (when any input saved) and the custom-column calls announce `cell_changed`; a template refresh that changed rows and a `setFromJiraFilter` that changed anything announce `jira_changed`. Tab changes and column widths aren't announced.
 - Not built yet: sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).

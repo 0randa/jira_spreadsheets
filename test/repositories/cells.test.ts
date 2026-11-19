@@ -101,45 +101,94 @@ test("formatting with no fields sent does nothing", async () => {
   expect(prepare).not.toHaveBeenCalled();
 });
 
+// the first unpark finds nothing parked, the last one finds the moved cells
+const parkedAfterMove = (cells: { rowIdx: number; colIdx: number }[]) => {
+  execute
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: { affectedRows: 1 } })
+    .mockResolvedValueOnce({ rows: { affectedRows: 1 } })
+    .mockResolvedValueOnce({ rows: cells });
+};
+
 test("deleting columns drops them, then parks and unparks the rest", async () => {
+  parkedAfterMove([{ rowIdx: 0, colIdx: -3 }]);
   await deleteLines("s1", "col_idx", 2, 3);
 
-  expect(prepare).toHaveBeenCalledTimes(4);
-  expect(query(0)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
-  expect(bindParams).toHaveBeenNthCalledWith(1, "s1");
+  expect(prepare).toHaveBeenCalledTimes(6);
+  expect(query(0)).toContain("SELECT row_idx AS rowIdx, col_idx AS colIdx FROM cells WHERE sheet_id = ? AND col_idx < 0");
   expect(query(1)).toContain("DELETE FROM cells WHERE sheet_id = ? AND col_idx >= ? AND col_idx < ?");
   expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 2, 5);
   expect(query(2)).toContain("UPDATE cells SET col_idx = -(col_idx - ?) - 1 WHERE sheet_id = ? AND col_idx >= ?");
   expect(bindParams).toHaveBeenNthCalledWith(3, 3, "s1", 5);
-  expect(query(3)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
-  expect(bindParams).toHaveBeenNthCalledWith(4, "s1");
+  // a save that landed at the moved cell's spot mid-move is dropped first
+  expect(query(4)).toContain("DELETE FROM cells WHERE sheet_id = ? AND ((row_idx = ? AND col_idx = ?))");
+  expect(bindParams).toHaveBeenNthCalledWith(5, "s1", 0, 2);
+  expect(query(5)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
+  expect(bindParams).toHaveBeenNthCalledWith(6, "s1");
 });
 
 test("deleting rows runs the same statements on row_idx", async () => {
+  parkedAfterMove([{ rowIdx: -11, colIdx: 4 }]);
   await deleteLines("s1", "row_idx", 10, 2);
 
-  expect(prepare).toHaveBeenCalledTimes(4);
-  expect(query(0)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
+  expect(prepare).toHaveBeenCalledTimes(6);
   expect(query(1)).toContain("DELETE FROM cells WHERE sheet_id = ? AND row_idx >= ? AND row_idx < ?");
   expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 10, 12);
   expect(query(2)).toContain("UPDATE cells SET row_idx = -(row_idx - ?) - 1 WHERE sheet_id = ? AND row_idx >= ?");
   expect(bindParams).toHaveBeenNthCalledWith(3, 2, "s1", 12);
-  expect(query(3)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
-  expect(query(0)).not.toContain("col_idx");
+  expect(bindParams).toHaveBeenNthCalledWith(5, "s1", 10, 4);
+  expect(query(5)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
+  expect(query(2)).not.toContain("col_idx");
 });
 
 test("inserting rows drops the ones pushed off the end, then parks and unparks the rest", async () => {
+  parkedAfterMove([{ rowIdx: -13, colIdx: 0 }]);
   await insertLines("s1", "row_idx", 10, 2, 200);
 
-  expect(prepare).toHaveBeenCalledTimes(4);
-  expect(query(0)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
-  expect(bindParams).toHaveBeenNthCalledWith(1, "s1");
+  expect(prepare).toHaveBeenCalledTimes(6);
   expect(query(1)).toContain("DELETE FROM cells WHERE sheet_id = ? AND row_idx >= ?");
   expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 198);
   expect(query(2)).toContain("UPDATE cells SET row_idx = -(row_idx + ?) - 1 WHERE sheet_id = ? AND row_idx >= ?");
   expect(bindParams).toHaveBeenNthCalledWith(3, 2, "s1", 10);
-  expect(query(3)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
-  expect(bindParams).toHaveBeenNthCalledWith(4, "s1");
+  expect(bindParams).toHaveBeenNthCalledWith(5, "s1", 12, 0);
+  expect(query(5)).toContain("UPDATE cells SET row_idx = -row_idx - 1 WHERE sheet_id = ? AND row_idx < 0");
+});
+
+test("a move whose parking fails puts the cells back straight away", async () => {
+  const done = { rows: { affectedRows: 1 } };
+  execute
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce(done)
+    .mockRejectedValueOnce(new Error("SQL timeout"))
+    .mockResolvedValueOnce({ rows: [{ rowIdx: 0, colIdx: -2 }] })
+    .mockResolvedValue(done);
+
+  await expect(deleteLines("s1", "col_idx", 0, 1)).rejects.toThrow("SQL timeout");
+
+  expect(query(3)).toContain("SELECT row_idx AS rowIdx, col_idx AS colIdx FROM cells WHERE sheet_id = ? AND col_idx < 0");
+  expect(query(5)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
+});
+
+test("a move that stopped half way is finished before the next one", async () => {
+  const done = { rows: { affectedRows: 1 } };
+  execute
+    .mockResolvedValueOnce({ rows: [{ rowIdx: 1, colIdx: -1 }] })
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce({ rows: [] });
+  await deleteLines("s1", "col_idx", 5, 1);
+
+  expect(query(1)).toContain("DELETE FROM cells WHERE sheet_id = ? AND ((row_idx = ? AND col_idx = ?))");
+  expect(bindParams).toHaveBeenNthCalledWith(2, "s1", 1, 0);
+  expect(query(2)).toContain("UPDATE cells SET col_idx = -col_idx - 1 WHERE sheet_id = ? AND col_idx < 0");
+});
+
+test("reading a sheet hides cells parked by an unfinished move", async () => {
+  execute.mockResolvedValueOnce({ rows: [] });
+  await listCells("s1");
+  expect(query(0)).toContain("WHERE sheet_id = ? AND row_idx >= 0 AND col_idx >= 0");
 });
 
 const startedAt = new Date("2026-11-02T10:00:09.123Z");
@@ -192,6 +241,7 @@ test("saving results counts only changed results the database wrote", async () =
 });
 
 test("deleting columns only moves col_idx, so a moved jql cell keeps its result", async () => {
+  parkedAfterMove([{ rowIdx: 0, colIdx: -1 }]);
   await deleteLines("s1", "col_idx", 0, 1);
 
   for (let call = 0; call < prepare.mock.calls.length; call++) {

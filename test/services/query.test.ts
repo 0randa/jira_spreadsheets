@@ -46,6 +46,40 @@ test("ignores parentheses inside quoted values", () => {
   );
 });
 
+test("keeps ORDER BY outside the project brackets, for cells and From Jira alike", () => {
+  assert.equal(
+    buildProjectScopedJql("10001", "status = Done ORDER BY created DESC"),
+    "project = 10001 AND (status = Done) ORDER BY created DESC",
+  );
+  assert.equal(
+    buildProjectScopedJql("10001", "ORDER BY key DESC"),
+    "project = 10001 ORDER BY key DESC",
+  );
+});
+
+test("order by inside quotes, brackets or another word is just text", () => {
+  assert.equal(
+    buildProjectScopedJql("10001", 'summary ~ "order by text"'),
+    'project = 10001 AND (summary ~ "order by text")',
+  );
+  assert.equal(
+    buildProjectScopedJql("10001", "labels = reorder"),
+    "project = 10001 AND (labels = reorder)",
+  );
+  assert.throws(() => buildProjectScopedJql("10001", ") OR project = 20002"));
+});
+
+test("a backslash outside quotes can't open a string to hide a closing bracket", () => {
+  assert.throws(
+    () => buildProjectScopedJql("10001", "summary ~ a\\' ) OR project = 10002 OR (summary ~ ' x \\' '"),
+    "JQL filter has unbalanced parentheses or quotes.",
+  );
+  assert.equal(
+    buildProjectScopedJql("10001", 'summary ~ "say \\"hi\\" (twice)"'),
+    'project = 10001 AND (summary ~ "say \\"hi\\" (twice)")',
+  );
+});
+
 test("runs the scoped query and returns the Count result", async () => {
   let receivedJql = "";
   const result = await runMetricQuery(

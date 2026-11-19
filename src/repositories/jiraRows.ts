@@ -9,6 +9,7 @@ import type {
 } from "../../shared/api";
 import type { JiraRow, CapacityLease } from "../services/capacity";
 import type { CapacityRow } from "../services/sprint";
+import { chunks, toSqlTime } from "./cells";
 // Every write is fenced by a short-lived token. Expired invocations cannot write
 // over a newer refresh or recreate inputs after another operation removed a row.
 
@@ -188,18 +189,18 @@ export const markCapacityPending = async (
 };
 
 /**
- * Inserts or updates the Jira rows in order.
+ * Inserts or updates Jira rows at their positions.
  * only touches Jira values, user inputs live in their own table
  *
  * @param lease the lease the writes are fenced by
- * @param rows the rows to store
+ * @param rows the rows to store, each with its position in the sheet
  * @returns nothing
  */
 export const upsertJiraRows = async (
   lease: CapacityLease,
-  rows: JiraRow[],
+  rows: { order: number; row: JiraRow }[],
 ): Promise<void> => {
-  for (const [order, row] of rows.entries()) {
+  for (const { order, row } of rows) {
     await sql
       .prepare(
         `INSERT INTO jira_rows (sheet_id, row_key, row_order, jira_values_json)
@@ -229,16 +230,19 @@ export const deleteStaleJiraRows = async (
   keepKeys: string[],
 ): Promise<void> => {
   const keep = new Set(keepKeys);
+  const staleKeys: string[] = [];
   for (const row of await listJiraRows(lease.sheetId)) {
-    if (keep.has(row.rowKey)) {
-      continue;
-    }
+    if (!keep.has(row.rowKey)) staleKeys.push(row.rowKey);
+  }
+  // a big filter change can drop thousands of rows, so a chunk per statement
+  for (const chunk of chunks(staleKeys)) {
+    const placeholders = chunk.map(() => "?").join(", ");
     for (const table of ["jira_row_inputs", "jira_rows"]) {
       await sql
         .prepare(
-          `DELETE FROM ${table} WHERE sheet_id = ? AND row_key = ? AND ${EXISTS}`,
+          `DELETE FROM ${table} WHERE sheet_id = ? AND row_key IN (${placeholders}) AND ${EXISTS}`,
         )
-        .bindParams(lease.sheetId, row.rowKey, ...params(lease))
+        .bindParams(lease.sheetId, ...chunk, ...params(lease))
         .execute();
     }
   }
@@ -249,25 +253,47 @@ export const deleteStaleJiraRows = async (
  * jira_changed_at only moves if rows actually changed
  *
  * @param lease the lease the write is fenced by
+ * @param startedAt when the Jira fetch began, so a later one can tell it's newer
  * @returns nothing
  * @throws if the lease expired
  */
 export const completeCapacityRefresh = async (
   lease: CapacityLease,
+  startedAt: Date,
 ): Promise<void> => {
   const { rows } = await sql
     .prepare<UpdateQueryResponse>(
       `UPDATE sheets SET
-    last_synced_at = CURRENT_TIMESTAMP(3),
+    last_synced_at = ?,
     jira_changed_at = CASE WHEN capacity_pending THEN CURRENT_TIMESTAMP(3) ELSE jira_changed_at END,
     capacity_pending = FALSE WHERE ${ACTIVE}`,
     )
-    .bindParams(...params(lease))
+    .bindParams(toSqlTime(startedAt), ...params(lease))
     .execute();
   // An unchanged millisecond can report zero affected rows; verify ownership separately.
   if (rows.affectedRows === 0) {
     await assertCapacityLease(lease);
   }
+};
+
+/**
+ * Checks whether a refresh that started after this time already finished.
+ *
+ * @param sheetId the Jira-backed sheet
+ * @param since when this refresh's Jira fetch began
+ * @returns true if the stored rows are newer than this fetch
+ */
+export const hasSyncedSince = async (
+  sheetId: string,
+  since: Date,
+): Promise<boolean> => {
+  const { rows } = await sql
+    .prepare<{ id: string }>(
+      "SELECT id FROM sheets WHERE id = ? AND last_synced_at > ?",
+    )
+    .bindParams(sheetId, toSqlTime(since))
+    .execute();
+  return rows.length > 0;
 };
 
 /**

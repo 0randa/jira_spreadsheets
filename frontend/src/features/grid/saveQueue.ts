@@ -19,7 +19,9 @@ export const SAVED_STATUS: SaveStatus = { pending: false, saving: false, unsaved
 /** Queues cell edits and saves them in order. */
 export type SaveQueue = {
   enqueue: (inputs: CellInput[]) => void
-  whenSaved: () => Promise<void>
+  whenSaved: (ignoreRejected?: boolean) => Promise<void>
+  isRejected: (key: string) => boolean
+  isWaiting: (key: string) => boolean
   retry: () => void
   onChange: (listener: (status: SaveStatus) => void) => () => void
 }
@@ -27,6 +29,26 @@ export type SaveQueue = {
 /** Turns whatever was thrown into text for the user. */
 const toMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err)
+
+/**
+ * Combines two unsaved changes to one cell, the newer one winning.
+ * formatting from both is kept, so bold then typing saves both.
+ * only one value is kept, so an old Jira count can't stick to new text
+ *
+ * @param older the change already waiting, if any
+ * @param newer the change that came after it
+ * @returns the one change to send
+ */
+const mergeInput = (older: CellInput | undefined, newer: CellInput): CellInput => {
+  if (!older) return newer
+  if (newer.kind === undefined) return { ...older, ...newer } as CellInput
+  // the newer value replaces the older one whole; only the older formatting stays
+  const olderFormat: Record<string, unknown> = { ...older }
+  delete olderFormat.kind
+  delete olderFormat.value
+  delete olderFormat.result
+  return { ...olderFormat, ...newer } as CellInput
+}
 
 /**
  * Sends cell edits to the backend one save at a time.
@@ -42,6 +64,8 @@ export const createSaveQueue = (
   const failed = new Map<string, string>()
   const listeners = new Set<(status: SaveStatus) => void>()
   let inFlight = false
+  // the cells of the batch being sent right now
+  let sending = new Set<string>()
 
   /** Tells every listener the queue's current status. */
   const notify = () => {
@@ -65,12 +89,15 @@ export const createSaveQueue = (
    */
   const recordResults = (batch: CellInput[], results: SaveCellsResponse['results']) => {
     let allAcknowledged = true
+    // looked up by cell, since a full-sheet paste is thousands of cells
+    const resultByCell = new Map(results.map(item => [cellKey(item.rowIdx, item.colIdx), item]))
     for (const input of batch) {
       const key = cellKey(input.rowIdx, input.colIdx)
-      const result = results.find(item => item.rowIdx === input.rowIdx && item.colIdx === input.colIdx)
+      const result = resultByCell.get(key)
       if (!result) {
         allAcknowledged = false
-        if (!pending.has(key)) pending.set(key, input)
+        const newer = pending.get(key)
+        pending.set(key, newer ? mergeInput(input, newer) : input)
         failed.set(key, `No save acknowledgement for ${positionToReference(input)}.`)
       } else if (result.ok) {
         failed.delete(key)
@@ -88,6 +115,7 @@ export const createSaveQueue = (
     if (inFlight || pending.size === 0) return
 
     const batch = [...pending.values()]
+    sending = new Set(batch.map(input => cellKey(input.rowIdx, input.colIdx)))
     pending.clear()
     inFlight = true
     notify()
@@ -97,15 +125,17 @@ export const createSaveQueue = (
       const { results } = await save(batch)
       ok = recordResults(batch, results)
     } catch (err) {
-      // put the batch back, unless the cell was edited again meanwhile
+      // put the batch back, under any newer edit to the same cell
       const message = toMessage(err)
       for (const input of batch) {
         const key = cellKey(input.rowIdx, input.colIdx)
-        if (!pending.has(key)) pending.set(key, input)
+        const newer = pending.get(key)
+        pending.set(key, newer ? mergeInput(input, newer) : input)
         failed.set(key, message)
       }
     } finally {
       inFlight = false
+      sending = new Set()
       notify()
     }
     // after a failure wait for the next edit or retry, don't hammer it
@@ -115,19 +145,24 @@ export const createSaveQueue = (
   return {
     enqueue: (inputs) => {
       for (const input of inputs) {
-        pending.set(cellKey(input.rowIdx, input.colIdx), input)
+        const key = cellKey(input.rowIdx, input.colIdx)
+        pending.set(key, mergeInput(pending.get(key), input))
       }
       if (inputs.length > 0) void flush()
     },
-    whenSaved: () => new Promise<void>((resolve, reject) => {
+    whenSaved: (ignoreRejected = false) => new Promise<void>((resolve, reject) => {
       const check = () => {
         if (inFlight) return
-        if (failed.size) { listeners.delete(check); reject(new Error('Save changes successfully before refreshing.')); return }
+        // a rejected cell never resends, so live updates shouldn't wait on it
+        const blocking = ignoreRejected ? [...failed.keys()].some(key => pending.has(key)) : failed.size > 0
+        if (blocking) { listeners.delete(check); reject(new Error('Save changes successfully before refreshing.')); return }
         if (pending.size === 0) { listeners.delete(check); resolve() }
       }
       listeners.add(check)
       check()
     }),
+    isRejected: (key) => failed.has(key) && !pending.has(key),
+    isWaiting: (key) => pending.has(key) || sending.has(key),
     retry: () => void flush(),
     onChange: (listener) => {
       listeners.add(listener)

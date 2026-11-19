@@ -43,3 +43,47 @@ test('colour, fill, align and borders show at once and a matching reload keeps t
   capacity.applyServer(response({ available_hours: format }))
   expect(capacity.getSnapshot().version).toBe(0)
 })
+
+test('a live update waits while a cell is being edited, so rows cannot shift under it', () => {
+  const capacity = createCapacityState('s1', response())
+  let editing = true
+  capacity.attach(() => editing)
+  const bob: SprintCapacityRow = {
+    rowKey: 'assignee:bob',
+    jiraValues: { name: 'Bob', allocatedHours: 2, hasMissingEstimates: false },
+    inputs: {},
+  }
+  const withBob = { ...response(), rows: [bob, ...(response().rows ?? [])] }
+
+  capacity.applyServer(withBob)
+  expect(capacity.getSnapshot().rows.map(row => row.rowKey)).toEqual(['assignee:alice'])
+
+  editing = false
+  capacity.applyServer(withBob)
+  expect(capacity.getSnapshot().rows.map(row => row.rowKey)).toEqual(['assignee:bob', 'assignee:alice'])
+})
+
+test('an update held back by an open editor shows once the editor closes', () => {
+  vi.useFakeTimers()
+  try {
+    const capacity = createCapacityState('s1', response())
+    let editing = true
+    capacity.attach(() => editing)
+    const bob: SprintCapacityRow = {
+      rowKey: 'assignee:bob',
+      jiraValues: { name: 'Bob', allocatedHours: 2, hasMissingEstimates: false },
+      inputs: {},
+    }
+
+    capacity.applyServer({ ...response(), rows: [bob, ...(response().rows ?? [])] })
+    vi.advanceTimersByTime(500)
+    expect(capacity.getSnapshot().rows).toHaveLength(1)
+
+    editing = false
+    vi.advanceTimersByTime(500)
+    expect(capacity.getSnapshot().rows.map(row => row.rowKey)).toEqual(['assignee:bob', 'assignee:alice'])
+    capacity.dispose()
+  } finally {
+    vi.useRealTimers()
+  }
+})

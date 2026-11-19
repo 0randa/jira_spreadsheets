@@ -112,6 +112,19 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
   }
   return {
     suspend(value: boolean) { suspended = value },
+    /** Saves toolbar formatting through the same queue as edits, so the two can't land out of order. */
+    queueFormatting(inputs: CellInput[]) {
+      if (!alive || suspended || !inputs.length) return
+      // a rejected cell sends its value again with the format, so it stays rejected:
+      // a format-only save would pass and show text the server never took as saved
+      queue.enqueue(inputs.map(input => {
+        const rejected = queue.isRejected(keyOf(input))
+        const shown = snapshot(input)
+        return rejected && shown ? { ...shown.input, ...input } as CellInput : input
+      }))
+    },
+    /** Whether a cell (by cellKey) has a change still waiting to save, e.g. formatting made during a refetch. */
+    isWaiting: (key: string) => queue.isWaiting(key),
     snapshot,
     hasDraft: () => adapter?.hasDraft?.() ?? false,
     current,
@@ -152,9 +165,9 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       cells.set(keyOf(ticket), next)
       write([next], 'refresh')
     },
-    /** Waits for our own saves, then notes each cell's revision before a refetch. */
+    /** Waits for our own saves (not rejected ones), then notes each cell's revision before a refetch. */
     async prepareRemote() {
-      await queue.whenSaved()
+      await queue.whenSaved(true)
       return new Map(revisions)
     },
     /** Shows another viewer's saved cells. Skips anything touched here since prepareRemote. */
@@ -163,8 +176,9 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       const changed = next.filter(cell => {
         const key = keyOf(cell.input)
         const previous = cells.get(key)
+        // a rejected cell keeps the user's value next to its error until they fix it
         return previous && (revisions.get(key) ?? 0) === (seen.get(key) ?? 0) && !isBusy(cell.input) &&
-          !sameCell(previous, cell)
+          !queue.isRejected(key) && !sameCell(previous, cell)
       })
       for (const cell of changed) {
         invalidate(cell.input)

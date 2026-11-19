@@ -48,12 +48,19 @@ export type CapacityRepo<R extends JiraRow = CapacityRow> = CapacityReadRepo<R> 
   releaseCapacityLease: (lease: CapacityLease) => Promise<void>;
   assertCapacityLease: (lease: CapacityLease) => Promise<void>;
   markCapacityPending: (lease: CapacityLease) => Promise<void>;
-  upsertJiraRows: (lease: CapacityLease, rows: R[]) => Promise<void>;
+  upsertJiraRows: (
+    lease: CapacityLease,
+    rows: { order: number; row: R }[],
+  ) => Promise<void>;
   deleteStaleJiraRows: (
     lease: CapacityLease,
     keepKeys: string[],
   ) => Promise<void>;
-  completeCapacityRefresh: (lease: CapacityLease) => Promise<void>;
+  completeCapacityRefresh: (
+    lease: CapacityLease,
+    startedAt: Date,
+  ) => Promise<void>;
+  hasSyncedSince: (sheetId: string, since: Date) => Promise<boolean>;
   clearRowInputs: (lease: CapacityLease) => Promise<void>;
   writeRowInputs: (
     lease: CapacityLease,
@@ -162,6 +169,7 @@ const sameCapacity = (
  * @param lease the lease the writes are fenced by
  * @param repo where the rows live
  * @param sameValues tells whether a stored row still matches a fetched one
+ * @param startedAt when the Jira fetch began, saved as the sheet's sync time
  * @returns how many rows there are and whether any changed
  * @throws if the lease expired or a write fails
  */
@@ -171,29 +179,30 @@ export const writeJiraRows = async <R extends JiraRow>(
   lease: CapacityLease,
   repo: CapacityRepo<R>,
   sameValues: (a: R["jiraValues"], b: R["jiraValues"]) => boolean,
+  startedAt: Date,
 ): Promise<RebuildResult> => {
   const previous = await repo.listJiraRows(sheetId);
   const before = new Map(previous.map((row) => [row.rowKey, row.jiraValues]));
-  const changed =
-    previous.length !== rows.length ||
-    rows.some((row, index) => {
-      const old = before.get(row.rowKey);
-      return (
-        !old ||
-        previous[index].rowKey !== row.rowKey ||
-        !sameValues(old, row.jiraValues)
-      );
-    });
+  // only new, edited or moved rows get written, so one issue edit is one write
+  const toWrite: { order: number; row: R }[] = [];
+  for (const [order, row] of rows.entries()) {
+    const old = before.get(row.rowKey);
+    const moved = previous[order]?.rowKey !== row.rowKey;
+    if (!old || moved || !sameValues(old, row.jiraValues)) {
+      toWrite.push({ order, row });
+    }
+  }
+  const changed = previous.length !== rows.length || toWrite.length > 0;
   // the pending flag keeps the change notice if SQL fails part way through
   if (changed) {
     await repo.markCapacityPending(lease);
-    await repo.upsertJiraRows(lease, rows);
+    await repo.upsertJiraRows(lease, toWrite);
     await repo.deleteStaleJiraRows(
       lease,
       rows.map((row) => row.rowKey),
     );
   }
-  await repo.completeCapacityRefresh(lease);
+  await repo.completeCapacityRefresh(lease, startedAt);
   return {
     rowCount: rows.length,
     changed,
@@ -218,6 +227,8 @@ export const rebuildJiraRows = async (
   repo: CapacityRepo,
   searchIssues: (jql: string) => Promise<CapacityIssue[]>,
 ): Promise<RebuildResult> => {
+  // noted before anything else, so a refresh that started later always wins
+  const startedAt = new Date();
   const sheet = await repo.findSheet(sheetId);
   if (!sheet || sheet.projectId !== projectId) {
     throw new Error("Sheet not found.");
@@ -229,9 +240,14 @@ export const rebuildJiraRows = async (
   // Jira can take seconds, so fetch first: saves must not wait on it.
   // Every Jira page succeeds before the first write.
   const rows = await fetchSprintCapacityRows(projectId, config.sprintId, searchIssues);
-  return mutateTemplate(projectId, sheetId, repo, (_sheet, _config, lease) =>
-    writeJiraRows(sheetId, rows, lease, repo, sameCapacity),
-  );
+  return mutateTemplate(projectId, sheetId, repo, async (_sheet, _config, lease) => {
+    // a later refresh already wrote newer numbers, so these would undo them
+    if (await repo.hasSyncedSince(sheetId, startedAt)) {
+      const stored = await repo.listJiraRows(sheetId);
+      return { rowCount: stored.length, changed: false };
+    }
+    return writeJiraRows(sheetId, rows, lease, repo, sameCapacity, startedAt);
+  });
 };
 /**
  * Creates a Sprint Capacity sheet with its rows already filled.
@@ -263,6 +279,7 @@ export const addCapacitySheet = async (
   if (usedSprintIds.includes(parsed.sprintId)) {
     throw new Error("This sprint already has a Sprint Capacity sheet.");
   }
+  const startedAt = new Date();
   const rows = await fetchSprintCapacityRows(
     projectId,
     parsed.sprintId,
@@ -277,7 +294,7 @@ export const addCapacitySheet = async (
   );
   const sheetId = created.sheet.id;
   await mutateTemplate(projectId, sheetId, repo, (_sheet, _config, lease) =>
-    writeJiraRows(sheetId, rows, lease, repo, sameCapacity),
+    writeJiraRows(sheetId, rows, lease, repo, sameCapacity, startedAt),
   );
   return created;
 };

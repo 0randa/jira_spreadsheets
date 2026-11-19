@@ -22,8 +22,12 @@ export type RefreshCell = {
   value?: unknown;
 };
 
+/** How many cell queries a refresh sends to Jira at once. */
+const QUERIES_AT_ONCE = 5;
+
 /**
  * Reruns every Jira-backed cell and returns the new values.
+ * five at a time, so a big sheet doesn't hit Jira's rate limit
  *
  * @param cells all cells in the sheet
  * @param runQuery returns the value for a JQL query and metric
@@ -41,17 +45,23 @@ export const refreshCells = async (
     (cell): cell is RefreshCell & { jql: string } => typeof cell.jql === "string",
   );
 
-  // run every query at the same time with Promise.allSettled,
-  // so one failing query doesn't stop the others
-  const settled = await Promise.allSettled(
-    jiraCells.map((cell) => runQuery(cell.jql, cell.metric ?? "count")),
-  );
+  // a few queries at a time: a sheet with 150 jql cells all at once gets
+  // jira's rate limit (429) on most of them. allSettled, so one failing
+  // query doesn't stop the others
+  const settled: PromiseSettledResult<number>[] = [];
+  for (let start = 0; start < jiraCells.length; start += QUERIES_AT_ONCE) {
+    const batch = jiraCells.slice(start, start + QUERIES_AT_ONCE);
+    const results = await Promise.allSettled(
+      batch.map((cell) => runQuery(cell.jql, cell.metric ?? "count")),
+    );
 
-  // e.g. forge's consent error must reach forge, not become a cell error
-  for (const result of settled) {
-    if (result.status === "rejected" && rethrow(result.reason)) {
-      throw result.reason;
+    // e.g. forge's consent error must reach forge, not become a cell error
+    for (const result of results) {
+      if (result.status === "rejected" && rethrow(result.reason)) {
+        throw result.reason;
+      }
     }
+    settled.push(...results);
   }
 
   // turn each settled result into
@@ -244,6 +254,14 @@ export const addSheetTimes = async (
 };
 
 /**
+ * JQL that only means something for a signed-in user.
+ * the background run searches as the app, so currentUser(), watchedIssues()
+ * and the like match nobody and an empty search would delete every row
+ */
+const NEEDS_VIEWER =
+  /\b(currentUser|currentLogin|lastLogin|watchedIssues|votedIssues|issueHistory|myApproval|myPending)\s*\(/i;
+
+/**
  * Refreshes every sheet in a project, one after another.
  * the #6 trigger calls this as the app, with nobody watching.
  * every type goes through refreshProjectSheet, so imported sheets'
@@ -257,7 +275,9 @@ export const addSheetTimes = async (
  * @param capacity the sprint capacity repo and search, as the app
  * @param fromJira the From Jira repo and search, as the app
  * @param notify tells open viewers when a sheet's saved results changed
- * @throws the first sheet's error, once every sheet has been tried
+ * @param coveredFrom a sheet synced after this already has the event's change
+ * @throws a sheet's error once every sheet has been tried, one worth
+ *   retrying first
  */
 export const refreshProject = async (
   projectId: string,
@@ -269,17 +289,46 @@ export const refreshProject = async (
   },
   fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
   notify?: (sheetId: string) => Promise<void>,
+  coveredFrom?: Date,
 ): Promise<void> => {
   const errors: unknown[] = [];
 
+  // a cell needing a viewer fails on its own and keeps its last count
+  const failIfNeedsViewer = (jql: string) => {
+    if (NEEDS_VIEWER.test(jql)) throw new Error("Needs a signed-in user.");
+  };
+  const appJira: MetricJira = {
+    ...jira,
+    countIssues: async (jql) => {
+      failIfNeedsViewer(jql);
+      return jira.countIssues(jql);
+    },
+    searchPage: async (jql, fieldId, nextPageToken) => {
+      failIfNeedsViewer(jql);
+      return jira.searchPage(jql, fieldId, nextPageToken);
+    },
+  };
+
   // one at a time, so a big project doesn't flood jira
   for (const sheet of await repo.listSheets(projectId)) {
+    // its rows would all go, custom values with them. manual refresh only
+    const savedJql =
+      sheet.config && "jql" in sheet.config ? sheet.config.jql : "";
+    if (NEEDS_VIEWER.test(savedJql)) continue;
+
     try {
+      // a burst of edits queues one run each; the first run covers the rest
+      if (
+        coveredFrom &&
+        (await capacity.repo.hasSyncedSince(sheet.id, coveredFrom))
+      ) {
+        continue;
+      }
       await refreshProjectSheet(
         projectId,
         sheet.id,
         repo,
-        jira,
+        appJira,
         undefined,
         capacity,
         fromJira,
@@ -290,20 +339,42 @@ export const refreshProject = async (
     }
   }
 
-  if (errors.length > 0) throw errors[0];
+  if (errors.length > 0) {
+    // a busy sheet anywhere should still get the queue to try again
+    throw errors.find((err) => !isPermanentJiraError(err)) ?? errors[0];
+  }
+};
+
+/**
+ * Whether Jira turned the request down for good.
+ * a 4xx (bad filter, deleted sprint) gives the same answer on every retry;
+ * 429, 5xx and anything without a status (SQL, busy sheet) might pass later
+ *
+ * @param err whatever a refresh threw
+ * @returns true if retrying can't help
+ */
+export const isPermanentJiraError = (err: unknown): boolean => {
+  const status =
+    err instanceof Error && "status" in err ? err.status : undefined;
+  return (
+    typeof status === "number" && status >= 400 && status < 500 && status !== 429
+  );
 };
 
 // the parts of a jira event the trigger reads, the rest is ignored.
 // sprint ids come as strings in the event
 export type JiraEvent = {
   issue?: { fields?: { project?: { id?: string } } };
+  // a moved issue lists its old project id as the "project" item's from
+  changelog?: { items?: { fieldId?: string; from?: string | null }[] };
   worklog?: { projectId?: string };
   sprint?: { id?: string | number };
 };
 
 /**
  * Works out which projects a jira event should refresh.
- * issue and worklog events say their project. sprint events don't,
+ * issue and worklog events say their project, and a moved issue also
+ * refreshes the project it left. sprint events don't say,
  * so those look up which projects have a capacity sheet for the sprint
  *
  * @param event the event forge passed to the trigger
@@ -315,7 +386,14 @@ export const projectsForEvent = async (
   findSprintProjects: (sprintId: number) => Promise<string[]>,
 ): Promise<string[]> => {
   const projectId = event.issue?.fields?.project?.id ?? event.worklog?.projectId;
-  if (projectId) return [projectId];
+  if (projectId) {
+    const move = event.changelog?.items?.find((item) => item.fieldId === "project");
+    const oldProjectId = move?.from;
+    if (oldProjectId && oldProjectId !== projectId) {
+      return [projectId, oldProjectId];
+    }
+    return [projectId];
+  }
 
   const sprintId = Number(event.sprint?.id);
   if (Number.isInteger(sprintId) && sprintId > 0) {

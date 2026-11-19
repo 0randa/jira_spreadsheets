@@ -1,7 +1,7 @@
 import { test, assert, expect } from 'vitest';
 import type { Request } from '@forge/resolver';
 
-import { addSheetTimes, projectsForEvent, refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
+import { addSheetTimes, isPermanentJiraError, projectsForEvent, refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
 import { readSheetId } from '../../src/utils/payload';
 import type { CellRow, ResultSave, SheetRepo, SheetRow } from '../../src/services/sheet';
 import { capacityFixture } from '../helpers/capacity';
@@ -371,6 +371,122 @@ test('refreshProject passes when only a cell fails', async () => {
     }), { repo: project, searchIssues: async () => [] });
 });
 
+test('refreshProject leaves currentUser() filters for a signed-in refresh', async () => {
+    const { project } = projectRepo();
+    const fromJira: SheetRow = {
+        id: 's4', projectId: '10000', name: 'Mine', type: 'from_jira', order: 3,
+        config: { jql: 'assignee = currentUser()', editorMode: 'raw' },
+    };
+    const blank: SheetRow = { id: 's2', projectId: '10000', name: 'Sheet 2', type: 'blank', order: 1 };
+    const saved: string[] = [];
+    const queries: string[] = [];
+    let fromJiraSearches = 0;
+    const mixed: typeof project = {
+        ...project,
+        listSheets: async () => [fromJira, blank],
+        findSheet: async (id) => [fromJira, blank].find((s) => s.id === id) ?? null,
+        listCells: async (id) => repoWith([
+            jqlRow(0, 0, 'assignee = currentUser()'),
+            jqlRow(1, 0, 'status = Done'),
+        ]).listCells(id),
+        saveResults: async (_id, saves) => {
+            saved.push(...saves.map((save) => `${save.rowIdx}:${save.result}`));
+            return saves.length;
+        },
+    };
+
+    await refreshProject('10000', mixed, fakeJira(async (jql) => {
+        queries.push(jql);
+        return 4;
+    }), { repo: project, searchIssues: async () => [] }, {
+        repo: {} as never,
+        searchIssues: async () => { fromJiraSearches++; return []; },
+    });
+
+    // the From Jira sheet is skipped, so its rows and custom values stay
+    assert.equal(fromJiraSearches, 0);
+    // only the cell that doesn't need a viewer asked jira and saved
+    assert.equal(queries.length, 1);
+    assert.ok(queries[0].includes('status = Done'));
+    assert.deepStrictEqual(saved, ['1:4']);
+});
+
+test('refreshProject skips sheets a later run already refreshed', async () => {
+    const { project, saved } = projectRepo();
+    const coveredFrom = new Date('2026-11-19T10:00:10.000Z');
+    const asked: [string, Date][] = [];
+    const capacityRepo = {
+        ...project,
+        hasSyncedSince: async (id: string, since: Date) => {
+            asked.push([id, since]);
+            return id === 's2';
+        },
+    };
+    let searches = 0;
+
+    await refreshProject('10000', project, fakeJira(async () => 1),
+        { repo: capacityRepo, searchIssues: async () => { searches++; return []; } },
+        undefined, undefined, coveredFrom);
+
+    // capacity's own stale-write check asks too, so only count the coverage checks
+    const covered = asked.filter(([, since]) => since === coveredFrom);
+    assert.deepStrictEqual(covered.map(([id]) => id), ['s1', 's2', 's3']);
+    assert.equal(searches, 1);
+    assert.deepStrictEqual(saved, ['s3']);
+});
+
+test('refreshProject leaves watchedIssues() and other user-relative filters alone', async () => {
+    const { project } = projectRepo();
+    const watched: SheetRow = {
+        id: 's4', projectId: '10000', name: 'Watching', type: 'from_jira', order: 3,
+        config: { jql: 'issue in watchedIssues()', editorMode: 'raw' },
+    };
+    let fromJiraSearches = 0;
+
+    await refreshProject('10000', { ...project, listSheets: async () => [watched] }, fakeJira(async () => 1),
+        { repo: project, searchIssues: async () => [] },
+        { repo: {} as never, searchIssues: async () => { fromJiraSearches++; return []; } });
+
+    assert.equal(fromJiraSearches, 0);
+});
+
+test('one sheet failing its already-refreshed check doesn\'t stop the others', async () => {
+    const { project, saved } = projectRepo();
+    const capacityRepo = {
+        ...project,
+        hasSyncedSince: async (id: string) => {
+            if (id === 's1') throw new Error('SQL down');
+            return false;
+        },
+    };
+
+    await expect(refreshProject('10000', project, fakeJira(async () => 1),
+        { repo: capacityRepo, searchIssues: async () => [] },
+        undefined, undefined, new Date('2026-11-19T10:00:10.000Z'))).rejects.toThrow('SQL down');
+
+    assert.deepStrictEqual(saved, ['s2', 's3']);
+});
+
+test('refreshProject throws a retryable error ahead of a permanent one', async () => {
+    const { project } = projectRepo();
+    const deletedSprint = Object.assign(new Error('Sprint does not exist'), { status: 400 });
+    const busy = new Error('Sheet is busy. Please retry.');
+    const failing = { ...project, saveResults: async () => { throw busy; } };
+
+    await expect(refreshProject('10000', failing, fakeJira(async () => 1),
+        { repo: project, searchIssues: async () => { throw deletedSprint; } }))
+        .rejects.toBe(busy);
+});
+
+test('only a 4xx other than 429 counts as permanent', () => {
+    const withStatus = (status: number) => Object.assign(new Error('x'), { status });
+    assert.equal(isPermanentJiraError(withStatus(400)), true);
+    assert.equal(isPermanentJiraError(withStatus(404)), true);
+    assert.equal(isPermanentJiraError(withStatus(429)), false);
+    assert.equal(isPermanentJiraError(withStatus(503)), false);
+    assert.equal(isPermanentJiraError(new Error('Sheet is busy.')), false);
+});
+
 test('projectsForEvent reads the project from issue and worklog events', async () => {
     const noSprints = async () => { throw new Error('should not look up sprints'); };
 
@@ -596,4 +712,22 @@ test('addSheetTimes adds the sheet times after a refresh, null when unset', asyn
     expect(await addSheetTimes('s1', response, { findSheet: async () => null })).toEqual({
         ...response, lastSyncedAt: null, jiraChangedAt: null,
     });
+});
+
+test('refreshCells sends at most five queries to Jira at once', async () => {
+    const cells = Array.from({ length: 12 }, (_, i) => ({ ref: `A${i + 1}`, jql: `id = ${i}` }));
+    let running = 0;
+    let mostAtOnce = 0;
+
+    const { results } = await refreshCells(cells, async () => {
+        running++;
+        mostAtOnce = Math.max(mostAtOnce, running);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        running--;
+        return 1;
+    });
+
+    assert.equal(mostAtOnce, 5);
+    assert.equal(results.length, 12);
+    assert.ok(results.every((result) => result.ok));
 });

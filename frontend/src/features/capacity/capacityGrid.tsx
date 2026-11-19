@@ -176,6 +176,8 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
     // only when the table first shows, not each time the remembered cell changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
     useEffect(() => { if (hasRows) selectOnOpen(hotRef.current?.hotInstance, selectedCell) }, [hasRows])
+    // live updates wait while someone is typing in a cell
+    useEffect(() => capacity.attach(() => Boolean(hotRef.current?.hotInstance?.getActiveEditor()?.isOpened())), [capacity])
 
     // the columns waiting on the delete confirm, null when it's closed
     const [pendingDelete, setPendingDelete] = useState<CustomColumn[] | null>(null)

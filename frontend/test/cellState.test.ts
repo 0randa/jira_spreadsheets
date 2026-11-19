@@ -51,6 +51,22 @@ test('failed and partially rejected saves prevent refresh against stale stored d
   }
 })
 
+test('a rejected cell lets live updates through but keeps the user\'s value', async () => {
+  const queue = createSaveQueue(async () => ({ results: [{ ...position, ok: false as const, error: 'Rejected' }] }))
+  const state = createCellState([['7', 'b']], new Map(), queue)
+  state.attach({ write: vi.fn(), record: vi.fn() })
+  state.apply([{ input: { ...position, kind: 'manual', value: 'too long' }, display: 'too long' }])
+
+  const seen = await state.prepareRemote()
+  state.remote(seen, cellsToSnapshots([
+    manualCell(0, 0, 'server'),
+    manualCell(0, 1, 'theirs'),
+  ]))
+
+  expect(state.snapshot(position)?.display).toBe('too long')
+  expect(state.snapshot({ rowIdx: 0, colIdx: 1 })?.display).toBe('theirs')
+})
+
 test('new queries, edits and disposal invalidate old tickets; refresh never supersedes an explicit query', async () => {
   const { state, write } = setup()
   const refresh = (await state.prepareRefresh()).get('0:0')!
@@ -206,4 +222,22 @@ test('prepareRefresh gives no tickets once cell state is disposed', async () => 
   const { state } = setup()
   state.dispose()
   expect((await state.prepareRefresh()).size).toBe(0)
+})
+
+test('formatting a rejected cell resends its value, so it stays rejected', async () => {
+  const sent: CellInput[][] = []
+  const queue = createSaveQueue(async inputs => {
+    sent.push(inputs)
+    return { results: [{ ...position, ok: false as const, error: 'Too long' }] }
+  })
+  const state = createCellState([['7']], new Map(), queue)
+  state.attach({ write: vi.fn(), record: vi.fn() })
+  state.apply([{ input: { ...position, kind: 'manual', value: 'too long' }, display: 'too long' }])
+  await new Promise(resolve => setTimeout(resolve, 0))
+
+  state.queueFormatting([{ ...position, isBold: true }])
+  await new Promise(resolve => setTimeout(resolve, 0))
+
+  expect(sent[1]).toEqual([{ ...position, kind: 'manual', value: 'too long', isBold: true }])
+  expect(queue.isRejected('0:0')).toBe(true)
 })

@@ -40,7 +40,8 @@ export const toSqlTime = (date: Date) =>
 const CLEAR_RESULT =
   "cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL";
 
-const chunks = <T>(items: T[]): T[][] => {
+/** Splits items into groups small enough for one SQL statement. */
+export const chunks = <T>(items: T[]): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += CHUNK_SIZE) {
     out.push(items.slice(i, i + CHUNK_SIZE));
@@ -65,7 +66,7 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
               cached_result AS cachedResult,
               jql_last_synced_at AS syncedAt,
               updated_by AS updatedBy, updated_at AS updatedAt
-       FROM cells WHERE sheet_id = ?
+       FROM cells WHERE sheet_id = ? AND row_idx >= 0 AND col_idx >= 0
        ORDER BY row_idx, col_idx`,
     )
     .bindParams(sheetId)
@@ -198,6 +199,55 @@ export const clearCells = async (
 };
 
 /**
+ * Moves parked cells back to their real positions.
+ * a save that landed mid-move can sit where a parked cell belongs, which
+ * would fail the whole move with a duplicate key and leave the sheet stuck.
+ * that save already hit a cell that has since shifted, so it's dropped
+ *
+ * @param sheetId the sheet's uuid
+ * @param column "col_idx" or "row_idx", whichever axis was moved
+ */
+const unparkLines = async (
+  sheetId: string,
+  column: "col_idx" | "row_idx",
+): Promise<void> => {
+  const { rows: parked } = await sql
+    .prepare<{ rowIdx: number; colIdx: number }>(
+      `SELECT row_idx AS rowIdx, col_idx AS colIdx FROM cells
+       WHERE sheet_id = ? AND ${column} < 0`,
+    )
+    .bindParams(sheetId)
+    .execute();
+  if (parked.length === 0) return;
+
+  // -1 goes back to 0, -2 to 1, ...
+  const targets = parked.map((cell) => {
+    if (column === "col_idx") {
+      return { rowIdx: cell.rowIdx, colIdx: -cell.colIdx - 1 };
+    }
+    return { rowIdx: -cell.rowIdx - 1, colIdx: cell.colIdx };
+  });
+  for (const chunk of chunks(targets)) {
+    const conditions = chunk
+      .map(() => "(row_idx = ? AND col_idx = ?)")
+      .join(" OR ");
+    const params = chunk.flatMap((cell) => [cell.rowIdx, cell.colIdx]);
+    await sql
+      .prepare(`DELETE FROM cells WHERE sheet_id = ? AND (${conditions})`)
+      .bindParams(sheetId, ...params)
+      .execute();
+  }
+
+  await sql
+    .prepare(
+      `UPDATE cells SET ${column} = -${column} - 1
+       WHERE sheet_id = ? AND ${column} < 0`,
+    )
+    .bindParams(sheetId)
+    .execute();
+};
+
+/**
  * Deletes some columns or rows and moves the cells after them back.
  * moved cells are parked at negative positions first, so no two rows
  * ever share a position whatever order the database updates them in.
@@ -216,11 +266,8 @@ export const deleteLines = async (
 ): Promise<void> => {
   const end = start + count;
   // the column name only ever comes from the type above
-  // unparks cells: -1 back to 0, -2 to 1, ...
-  const unpark = `UPDATE cells SET ${column} = -${column} - 1
-    WHERE sheet_id = ? AND ${column} < 0`;
-
-  await sql.prepare(unpark).bindParams(sheetId).execute();
+  // finishes a move that failed half way
+  await unparkLines(sheetId, column);
   await sql
     .prepare(
       `DELETE FROM cells
@@ -228,15 +275,19 @@ export const deleteLines = async (
     )
     .bindParams(sheetId, start, end)
     .execute();
-  // park each cell at -(its new position) - 1
-  await sql
-    .prepare(
-      `UPDATE cells SET ${column} = -(${column} - ?) - 1
-       WHERE sheet_id = ? AND ${column} >= ?`,
-    )
-    .bindParams(count, sheetId, end)
-    .execute();
-  await sql.prepare(unpark).bindParams(sheetId).execute();
+  // park each cell at -(its new position) - 1. a failure still puts them
+  // back now: hidden parked cells would let a user type over their spots
+  try {
+    await sql
+      .prepare(
+        `UPDATE cells SET ${column} = -(${column} - ?) - 1
+         WHERE sheet_id = ? AND ${column} >= ?`,
+      )
+      .bindParams(count, sheetId, end)
+      .execute();
+  } finally {
+    await unparkLines(sheetId, column);
+  }
 };
 
 /**
@@ -259,24 +310,24 @@ export const insertLines = async (
   size: number,
 ): Promise<void> => {
   // the column name only ever comes from the type above
-  // unparks cells: -1 back to 0, -2 to 1, ...
-  const unpark = `UPDATE cells SET ${column} = -${column} - 1
-    WHERE sheet_id = ? AND ${column} < 0`;
-
-  await sql.prepare(unpark).bindParams(sheetId).execute();
+  // finishes a move that failed half way
+  await unparkLines(sheetId, column);
   await sql
     .prepare(`DELETE FROM cells WHERE sheet_id = ? AND ${column} >= ?`)
     .bindParams(sheetId, size - count)
     .execute();
-  // park each cell at -(its new position) - 1
-  await sql
-    .prepare(
-      `UPDATE cells SET ${column} = -(${column} + ?) - 1
-       WHERE sheet_id = ? AND ${column} >= ?`,
-    )
-    .bindParams(count, sheetId, start)
-    .execute();
-  await sql.prepare(unpark).bindParams(sheetId).execute();
+  // park each cell at -(its new position) - 1, putting them back even on failure
+  try {
+    await sql
+      .prepare(
+        `UPDATE cells SET ${column} = -(${column} + ?) - 1
+         WHERE sheet_id = ? AND ${column} >= ?`,
+      )
+      .bindParams(count, sheetId, start)
+      .execute();
+  } finally {
+    await unparkLines(sheetId, column);
+  }
 };
 
 /**

@@ -100,7 +100,7 @@ export function WorkbookShell() {
     : null
   const {
     cellFormatting, currentFormatting, toggleFormatting, setFillColor, setAlign, setBorder,
-    clearFormatOverrides, formatError, setFormatError,
+    formatError, setFormatError,
   } = useCellFormatting(session, gridRef, capacityRef, tableRef)
 
   /**
@@ -181,8 +181,7 @@ export function WorkbookShell() {
   const onChangeLines = useCallback(async (change: LineChange, axis: 'row' | 'col', start: number, count: number) => {
     if (!sessionId) return
     await workbook.changeLines(sessionId, change, axis, start, count)
-    clearFormatOverrides(sessionId)
-  }, [workbook, sessionId, clearFormatOverrides])
+  }, [workbook, sessionId])
   const isChoosing = workspace.isChoosing
   const blocked = Boolean(session && workspace.deletionErrors[session.id])
   const ready = Boolean(data || session?.capacity)
@@ -439,7 +438,9 @@ export function WorkbookShell() {
                 key={session.id}
                 ref={tableRef}
                 table={table}
-                snapshot={tableSnapshot}
+                data={tableSnapshot.data}
+                rows={tableSnapshot.rows}
+                customColumns={tableSnapshot.customColumns}
                 selectedCell={session.selection}
                 onSelection={onGridSelection}
               />

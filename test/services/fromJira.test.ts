@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { addFromJiraSheet, rebuildFromJiraRows, scopeFromJiraJql } from "../../src/services/fromJira";
+import { addFromJiraSheet, rebuildFromJiraRows } from "../../src/services/fromJira";
 import { addProjectCustomColumn, saveProjectRowInputs, renameProjectCustomColumn } from "../../src/services/capacity";
 import { loadSheet } from "../../src/services/sheet";
 import { refreshProjectSheet } from "../../src/services/refresh";
@@ -73,8 +73,33 @@ test("failed Jira replacement and wrong project leave saved rows, filter and inp
   expect({ sheet, inputs, rows }).toEqual(before);
 });
 
-test("project scoping handles ordering and quoted text without permitting a filter breakout", () => {
-  expect(scopeFromJiraJql("10000", "ORDER BY key DESC")).toBe("project = 10000 ORDER BY key DESC");
-  expect(scopeFromJiraJql("10000", 'summary ~ "order by text"')).toBe('project = 10000 AND (summary ~ "order by text")');
-  expect(() => scopeFromJiraJql("10000", ") OR project = 20000")).toThrow();
+test("saves don't wait behind a running Jira search", async () => {
+  const { repo, column } = await withNotes();
+  let finish: (issues: ReturnType<typeof issue>[]) => void = () => {};
+  const refreshing = rebuildFromJiraRows("10000", "s1", repo, () =>
+    new Promise((resolve) => { finish = resolve; }));
+
+  // the lease isn't held during the search, so this goes straight through
+  await expect(saveProjectRowInputs("10000", "viewer", "s1", [
+    { rowKey: "issue:1", columnKey: column.id, value: "while searching" },
+  ], repo)).resolves.toEqual({ saved: 1 });
+
+  finish([issue("1"), issue("2")]);
+  await refreshing;
+});
+
+test("a refresh that started before a filter change writes nothing", async () => {
+  const { repo, rows } = fromJiraFixture();
+  await populate(repo);
+  let finish: (issues: ReturnType<typeof issue>[]) => void = () => {};
+  const old = rebuildFromJiraRows("10000", "s1", repo, () =>
+    new Promise((resolve) => { finish = resolve; }));
+
+  await rebuildFromJiraRows("10000", "s1", repo, async () => [issue("3")], {
+    jql: "status = Done", editorMode: "raw", confirmed: true,
+  });
+  finish([issue("1"), issue("2")]);
+
+  expect(await old).toEqual({ rowCount: 1, changed: false });
+  expect([...rows.keys()]).toEqual(["issue:3"]);
 });

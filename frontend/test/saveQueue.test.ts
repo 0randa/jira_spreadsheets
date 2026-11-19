@@ -182,6 +182,33 @@ test('a cell the backend rejects keeps its error until it is fixed', async () =>
   expect(statuses.at(-1)).toEqual({ pending: false, saving: false, unsaved: false, retryable: false, error: null })
 })
 
+test('a rejected cell only blocks callers that need every save, not live updates', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'too long')])
+  calls[0].resolve({
+    results: [{ rowIdx: 0, colIdx: 0, ok: false, error: 'Cell value is too long.' }],
+  })
+  await settle()
+
+  expect(queue.isRejected('0:0')).toBe(true)
+  await expect(queue.whenSaved(true)).resolves.toBeUndefined()
+  await expect(queue.whenSaved()).rejects.toThrow('Save changes successfully')
+})
+
+test('a network failure blocks even live updates, since it will be resent', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'a')])
+  calls[0].reject(new Error('offline'))
+  await settle()
+
+  expect(queue.isRejected('0:0')).toBe(false)
+  await expect(queue.whenSaved(true)).rejects.toThrow('Save changes successfully')
+})
+
 test('a response with no results list counts as a failed save, not a stuck one', async () => {
   const { save, calls } = fakeSave()
   const queue = createSaveQueue(save)
@@ -196,4 +223,68 @@ test('a response with no results list counts as a failed save, not a stuck one',
   expect(last?.saving).toBe(false)
   expect(last?.retryable).toBe(true)
   expect(last?.error).not.toBeNull()
+})
+
+test('formatting and an edit to one cell made during a save go out together', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(5, 5, 'first')])
+  queue.enqueue([{ rowIdx: 0, colIdx: 0, isBold: true }])
+  queue.enqueue([manual(0, 0, 'typed')])
+  calls[0].resolve(allOk(calls[0].inputs))
+  await settle()
+
+  expect(calls[1].inputs).toEqual([{ rowIdx: 0, colIdx: 0, isBold: true, kind: 'manual', value: 'typed' }])
+})
+
+test('a new value replaces an old one whole, so a Jira count does not stick to text', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(5, 5, 'first')])
+  queue.enqueue([{ rowIdx: 0, colIdx: 0, kind: 'jql', value: { jql: '', metric: 'count' }, result: 4 }])
+  queue.enqueue([manual(0, 0, 'text')])
+  calls[0].resolve(allOk(calls[0].inputs))
+  await settle()
+
+  expect(calls[1].inputs).toEqual([manual(0, 0, 'text')])
+})
+
+test('a failed format batch goes back under a newer edit to the same cell', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([{ rowIdx: 0, colIdx: 0, fillColor: '#ABCDEF' }])
+  queue.enqueue([manual(0, 0, 'typed')])
+  calls[0].reject(new Error('offline'))
+  await settle()
+  queue.retry()
+
+  expect(calls[1].inputs).toEqual([{ rowIdx: 0, colIdx: 0, fillColor: '#ABCDEF', kind: 'manual', value: 'typed' }])
+})
+
+test('bold then two quick edits during a save keeps the bold', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(5, 5, 'first')])
+  queue.enqueue([{ rowIdx: 0, colIdx: 0, isBold: true }])
+  queue.enqueue([manual(0, 0, 'x')])
+  queue.enqueue([manual(0, 0, 'y')])
+  calls[0].resolve(allOk(calls[0].inputs))
+  await settle()
+
+  expect(calls[1].inputs).toEqual([{ rowIdx: 0, colIdx: 0, isBold: true, kind: 'manual', value: 'y' }])
+})
+
+test('isWaiting covers queued and in-flight cells, not saved ones', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'a')])
+  expect(queue.isWaiting('0:0')).toBe(true)
+  calls[0].resolve(allOk(calls[0].inputs))
+  await settle()
+  expect(queue.isWaiting('0:0')).toBe(false)
 })
