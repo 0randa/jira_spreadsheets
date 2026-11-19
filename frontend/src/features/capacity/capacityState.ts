@@ -94,12 +94,15 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
     notice: '',
   }
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
+  // the grid tells us when its cell editor is open
+  let isEditing = () => false
   const listeners = new Set<() => void>()
   const emit = () => listeners.forEach(listener => listener())
   return {
     queue,
     getSnapshot: () => snapshot,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    attach: (editing: () => boolean) => { isEditing = editing; return () => { isEditing = () => false } },
     setInputs(inputs: RowInput[]) {
       if (!inputs.length) return
       snapshot = { ...snapshot, rows: snapshot.rows.map(row => withInputs(row, inputs)) }
@@ -107,6 +110,9 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
       queue.enqueue(inputs)
     },
     applyServer(next: GetSheetResponse) {
+      // rows could shift under the open editor and save the hours to someone else.
+      // skipped like From Jira does; the next live update or refresh catches up
+      if (isEditing()) return
       const customColumns = next.config?.customColumns ?? []
       // keep edits the server hasn't confirmed yet, so a refresh can't revert them on screen
       const unsaved = queue.unsaved()

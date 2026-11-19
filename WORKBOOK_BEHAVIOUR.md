@@ -182,6 +182,7 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira and Sprint Capacity sessions reload their rows. Formatting, column widths and tab changes still need a reload.
+    - From Jira and Sprint Capacity skip a live update while a cell editor is open, so rows can't move under the edit; the next update or Refresh catches up.
     - A cell the backend rejected doesn't stop live edits; it keeps the user's value and error until they fix it. A save that failed to send still holds them back until it's resent.
     - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid or Sprint Capacity update; From Jira live updates don't move it.
     - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
