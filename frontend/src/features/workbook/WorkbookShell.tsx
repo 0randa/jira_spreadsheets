@@ -438,7 +438,9 @@ export function WorkbookShell() {
                 key={session.id}
                 ref={tableRef}
                 table={table}
-                snapshot={tableSnapshot}
+                data={tableSnapshot.data}
+                rows={tableSnapshot.rows}
+                customColumns={tableSnapshot.customColumns}
                 selectedCell={session.selection}
                 onSelection={onGridSelection}
               />

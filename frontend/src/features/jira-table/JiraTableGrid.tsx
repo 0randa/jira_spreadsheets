@@ -4,8 +4,8 @@ import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
 import type Handsontable from 'handsontable'
 import { HyperFormula } from 'hyperformula'
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
-import type { RowInput } from '../../../../shared/api'
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
+import type { CustomColumn, FromJiraRow, RowInput } from '../../../../shared/api'
 import type { CellPosition, RowFormatHandle, SpreadsheetGridHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
 import { applyStyle, rowFormatToFormatting, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
@@ -14,12 +14,18 @@ import 'handsontable/styles/ht-theme-main.min.css'
 import '@/features/grid/SpreadsheetGrid.css'
 import '@/features/grid/registerHandsontable'
 import { JIRA_COLUMNS, changesToRenames, changesToRowInputs, rowCellAt } from './table'
-import type { TableSnapshot, TableState } from './tableState'
+import type { TableState } from './tableState'
 
-/** What the table needs from its owner: table state, a snapshot, and the remembered cell. */
+/**
+ * What the table needs from its owner: table state, its rows, and the remembered cell.
+ * just the parts of the snapshot the grid draws, so a save-status change
+ * doesn't redraw the whole table
+ */
 type Props = {
   table: TableState
-  snapshot: TableSnapshot
+  data: string[][]
+  rows: FromJiraRow[]
+  customColumns: CustomColumn[]
   // the sheet's remembered cell, selected when the table opens
   selectedCell: CellPosition | null
   onSelection: (position: CellPosition) => void
@@ -27,6 +33,9 @@ type Props = {
 
 /** How many leading columns are read-only Jira fields. */
 const JIRA_COUNT = JIRA_COLUMNS.length
+
+/** Summary is wide, every other column the same. Module-level so it never changes. */
+const columnWidth = (colIdx: number) => colIdx === 1 ? 320 : 140
 
 /** What the toolbar and formula bar can ask the From Jira table to do. */
 export type TableGridHandle = SpreadsheetGridHandle & RowFormatHandle
@@ -58,8 +67,8 @@ const selectedColumnsOf = (instance: Handsontable | null | undefined) => {
  * The From Jira table. Lettered like a normal sheet; row 1 names the columns.
  * Jira columns are read-only, custom columns take values and formulas
  */
-export const JiraTableGrid = forwardRef<TableGridHandle, Props>(
-  function JiraTableGrid({ table, snapshot, selectedCell, onSelection }, ref) {
+export const JiraTableGrid = memo(forwardRef<TableGridHandle, Props>(
+  function JiraTableGrid({ table, data, rows, customColumns, selectedCell, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
     /** The mounted Handsontable instance, if any. */
     const hot = () => hotRef.current?.hotInstance
@@ -129,12 +138,12 @@ export const JiraTableGrid = forwardRef<TableGridHandle, Props>(
           callback: () => {
             const columns = selectedColumnsOf(hot())
             if (!columns) return
-            const ids = snapshot.customColumns.slice(columns.first - JIRA_COUNT, columns.last - JIRA_COUNT + 1).map(column => column.id)
+            const ids = customColumns.slice(columns.first - JIRA_COUNT, columns.last - JIRA_COUNT + 1).map(column => column.id)
             void table.deleteColumns(ids)
           },
         },
       },
-    }), [table, snapshot.customColumns])
+    }), [table, customColumns])
 
     useImperativeHandle(ref, () => ({
       isReady: () => Boolean(hot()),
@@ -169,39 +178,46 @@ export const JiraTableGrid = forwardRef<TableGridHandle, Props>(
     }), [table, formatOf])
 
     // repaint when a format change or reload gives new rows
-    useEffect(() => { hot()?.render() }, [snapshot.rows])
+    useEffect(() => { hot()?.render() }, [rows])
+
+    // stable, so a re-render with the same rows doesn't hand Handsontable new settings
+    const cellSettings = useCallback((row: number, col: number) => ({
+      // custom column names are edited in place, like an Excel table header
+      readOnly: col < JIRA_COUNT,
+      className: row === 0 ? 'jira-name-row' : '',
+    }), [])
+    const afterRenderer = useCallback((td: HTMLTableCellElement, rowIdx: number, colIdx: number) =>
+      applyStyle(td, rowFormatToFormatting(formatOf({ rowIdx, colIdx }))), [formatOf])
+    const afterSelection = useCallback((rowIdx: number, colIdx: number) => {
+      if (rowIdx >= 0 && colIdx >= 0) onSelection({ rowIdx, colIdx })
+    }, [onSelection])
+    const afterChange = useCallback((changes: Handsontable.CellChange[] | null, source: Handsontable.ChangeSource) => {
+      table.edit(changesToRowInputs(changes, source, rows, customColumns))
+      void table.renameColumns(changesToRenames(changes, source, customColumns))
+    }, [table, rows, customColumns])
 
     return (
       <HotTable
         ref={hotRef}
         className="spreadsheet-grid"
-        data={snapshot.data}
+        data={data}
         colHeaders
         rowHeaders
         rowHeaderWidth={ROW_HEADER_WIDTH}
         fixedRowsTop={1}
         width="100%"
         height="100%"
-        colWidths={(colIdx: number) => colIdx === 1 ? 320 : 140}
+        colWidths={columnWidth}
         licenseKey="non-commercial-and-evaluation"
-        cells={(row, col) => ({
-          // custom column names are edited in place, like an Excel table header
-          readOnly: col < JIRA_COUNT,
-          className: row === 0 ? 'jira-name-row' : '',
-        })}
-        afterRenderer={(td, rowIdx, colIdx) => applyStyle(td, rowFormatToFormatting(formatOf({ rowIdx, colIdx })))}
+        cells={cellSettings}
+        afterRenderer={afterRenderer}
         undoRedo
         formulas={{ engine }}
         outsideClickDeselects={false}
-        afterSelection={(rowIdx, colIdx) => {
-          if (rowIdx >= 0 && colIdx >= 0) onSelection({ rowIdx, colIdx })
-        }}
+        afterSelection={afterSelection}
         contextMenu={contextMenu}
-        afterChange={(changes, source) => {
-          table.edit(changesToRowInputs(changes, source, snapshot.rows, snapshot.customColumns))
-          void table.renameColumns(changesToRenames(changes, source, snapshot.customColumns))
-        }}
+        afterChange={afterChange}
       />
     )
   },
-)
+))

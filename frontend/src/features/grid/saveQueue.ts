@@ -82,9 +82,11 @@ export const createSaveQueue = (
    */
   const recordResults = (batch: CellInput[], results: SaveCellsResponse['results']) => {
     let allAcknowledged = true
+    // looked up by cell, since a full-sheet paste is thousands of cells
+    const resultByCell = new Map(results.map(item => [cellKey(item.rowIdx, item.colIdx), item]))
     for (const input of batch) {
       const key = cellKey(input.rowIdx, input.colIdx)
-      const result = results.find(item => item.rowIdx === input.rowIdx && item.colIdx === input.colIdx)
+      const result = resultByCell.get(key)
       if (!result) {
         allAcknowledged = false
         const newer = pending.get(key)

@@ -24,6 +24,7 @@ import type {
   SheetType,
   SprintCapacityConfig,
   FromJiraConfig,
+  RowInput,
   RowInputFormat
 } from "../../shared/api";
 import type { JiraRow, CapacityReadRepo } from "./capacity";
@@ -778,10 +779,17 @@ export const loadSheet = async (
       ...customColumns.map(column => column.id),
     ]);
 
+    // grouped by row once: 3000 rows each filtering 9000 inputs is 27M checks
+    const inputsByRow = new Map<string, RowInput[]>();
+    for (const input of inputs) {
+      if (!allowedColumns.has(input.columnKey)) continue;
+      const rowInputs = inputsByRow.get(input.rowKey) ?? [];
+      rowInputs.push(input);
+      inputsByRow.set(input.rowKey, rowInputs);
+    }
+
     const capacityRows = rows.map(row => {
-      const mine = inputs.filter(input => {
-        return input.rowKey === row.rowKey && allowedColumns.has(input.columnKey);
-      });
+      const mine = inputsByRow.get(row.rowKey) ?? [];
       const formats: Record<string, RowInputFormat> = {};
       for (const input of mine) {
         if (input.format) formats[input.columnKey] = input.format;
