@@ -26,10 +26,8 @@ import {
   COL_COUNT,
   ROW_COUNT,
   addSheet,
-  deleteSheetColumns,
-  deleteSheetRows,
-  insertSheetColumns,
-  insertSheetRows,
+  deleteSheetLines,
+  insertSheetLines,
   listProjectSheets,
   loadSheet,
   markProjectSheetSeen,
@@ -40,6 +38,7 @@ import { getProjectContext } from "../utils/context";
 import { readSheetId } from "../utils/payload";
 
 const repo: SheetRepo = { ...sheets, ...cells };
+const repoWithJiraRows = { ...repo, ...jiraRows };
 
 /**
  * Loads one tab and its cells.
@@ -119,7 +118,7 @@ export const createSheet = async (
     return addCapacitySheet(
       projectId,
       config,
-      { ...repo, ...jiraRows },
+      repoWithJiraRows,
       searchCapacityIssues,
     );
   }
@@ -127,7 +126,7 @@ export const createSheet = async (
     // addSheet rejects a config for this type
     return addFromJiraSheet(
       projectId,
-      { ...repo, ...jiraRows, listJiraRows: jiraRows.listJiraRows<IssueRow> },
+      { ...repoWithJiraRows, listJiraRows: jiraRows.listJiraRows<IssueRow> },
       searchFromJiraIssues,
     );
   }
@@ -195,11 +194,13 @@ export const deleteColumns = async (
   const { startCol, count } = req.payload as Record<string, unknown>;
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  const response = await deleteSheetColumns(
+  const response = await deleteSheetLines(
     projectId,
     accountId,
     sheetId,
-    { startCol, count },
+    "col",
+    startCol,
+    count,
     repo,
   );
   await notifySheet(projectId, sheetId, "cell_changed");
@@ -222,11 +223,13 @@ export const deleteRows = async (
   const { startRow, count } = req.payload as Record<string, unknown>;
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  const response = await deleteSheetRows(
+  const response = await deleteSheetLines(
     projectId,
     accountId,
     sheetId,
-    { startRow, count },
+    "row",
+    startRow,
+    count,
     repo,
   );
   await notifySheet(projectId, sheetId, "cell_changed");
@@ -250,11 +253,13 @@ export const insertColumns = async (
   const { startCol, count } = req.payload as Record<string, unknown>;
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  const response = await insertSheetColumns(
+  const response = await insertSheetLines(
     projectId,
     accountId,
     sheetId,
-    { startCol, count },
+    "col",
+    startCol,
+    count,
     repo,
   );
   await notifySheet(projectId, sheetId, "cell_changed");
@@ -278,11 +283,13 @@ export const insertRows = async (
   const { startRow, count } = req.payload as Record<string, unknown>;
   const { projectId, accountId } = getProjectContext(req);
   await ensureMigrated();
-  const response = await insertSheetRows(
+  const response = await insertSheetLines(
     projectId,
     accountId,
     sheetId,
-    { startRow, count },
+    "row",
+    startRow,
+    count,
     repo,
   );
   await notifySheet(projectId, sheetId, "cell_changed");

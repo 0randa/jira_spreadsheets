@@ -5,11 +5,9 @@ const {
   addSheet,
   addCapacitySheet,
   addFromJiraSheet,
-  deleteSheetColumns,
-  deleteSheetRows,
+  deleteSheetLines,
   ensureMigrated,
-  insertSheetColumns,
-  insertSheetRows,
+  insertSheetLines,
   loadSheet,
   markProjectSheetSeen,
   notifySheet,
@@ -19,11 +17,9 @@ const {
   addSheet: vi.fn(),
   addCapacitySheet: vi.fn(),
   addFromJiraSheet: vi.fn(),
-  deleteSheetColumns: vi.fn(),
-  deleteSheetRows: vi.fn(),
+  deleteSheetLines: vi.fn(),
   ensureMigrated: vi.fn(),
-  insertSheetColumns: vi.fn(),
-  insertSheetRows: vi.fn(),
+  insertSheetLines: vi.fn(),
   loadSheet: vi.fn(),
   markProjectSheetSeen: vi.fn(),
   notifySheet: vi.fn(),
@@ -33,13 +29,11 @@ const {
 vi.mock("../../src/services/sheet", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/services/sheet")>(),
   addSheet,
-  deleteSheetColumns,
+  deleteSheetLines,
   loadSheet,
   markProjectSheetSeen,
   saveSheetCells,
-  deleteSheetRows,
-  insertSheetColumns,
-  insertSheetRows,
+  insertSheetLines,
 }));
 vi.mock("../../src/services/capacity", () => ({ addCapacitySheet }));
 vi.mock("../../src/clients/jira", () => ({ searchCapacityIssues, searchFromJiraIssues: vi.fn() }));
@@ -104,14 +98,14 @@ test.each([undefined, null, [], "blank", 42])("malformed creation payload is rej
 
 test("deleting columns forwards the range with the trusted context", async () => {
   const response = { sheet: { id: "s1" }, cells: [] };
-  deleteSheetColumns.mockResolvedValueOnce(response);
+  deleteSheetLines.mockResolvedValueOnce(response);
 
   expect(await deleteColumns(request({
     sheetId: "s1", startCol: 2, count: 1, projectId: "other",
   }))).toEqual(response);
   expect(ensureMigrated).toHaveBeenCalledOnce();
-  expect(deleteSheetColumns).toHaveBeenCalledWith(
-    "10000", "abc", "s1", { startCol: 2, count: 1 }, expect.any(Object),
+  expect(deleteSheetLines).toHaveBeenCalledWith(
+    "10000", "abc", "s1", "col", 2, 1, expect.any(Object),
   );
 });
 
@@ -146,7 +140,7 @@ test("marking seen needs a sheetId", async () => {
 test("deleting columns needs a sheetId", async () => {
   await expect(deleteColumns(request({ startCol: 2, count: 1 })))
     .rejects.toThrow("sheetId is required.");
-  expect(deleteSheetColumns).not.toHaveBeenCalled();
+  expect(deleteSheetLines).not.toHaveBeenCalled();
 });
 
 test("From Jira creation uses the issue-row workflow in the trusted project", async () => {
@@ -159,21 +153,21 @@ test("From Jira creation uses the issue-row workflow in the trusted project", as
 
 test("deleting rows forwards the range with the trusted context", async () => {
   const response = { sheet: { id: "s1" }, cells: [] };
-  deleteSheetRows.mockResolvedValueOnce(response);
+  deleteSheetLines.mockResolvedValueOnce(response);
 
   expect(await deleteRows(request({
     sheetId: "s1", startRow: 4, count: 2, projectId: "other",
   }))).toEqual(response);
   expect(ensureMigrated).toHaveBeenCalledOnce();
-  expect(deleteSheetRows).toHaveBeenCalledWith(
-    "10000", "abc", "s1", { startRow: 4, count: 2 }, expect.any(Object),
+  expect(deleteSheetLines).toHaveBeenCalledWith(
+    "10000", "abc", "s1", "row", 4, 2, expect.any(Object),
   );
 });
 
 test("deleting rows needs a sheetId", async () => {
   await expect(deleteRows(request({ startRow: 4, count: 2 })))
     .rejects.toThrow("sheetId is required.");
-  expect(deleteSheetRows).not.toHaveBeenCalled();
+  expect(deleteSheetLines).not.toHaveBeenCalled();
 });
 
 test("saving cells tells other viewers after the save", async () => {
@@ -204,14 +198,14 @@ test("saving cells stays quiet when nothing saved", async () => {
 });
 
 test("deleting rows or columns tells other viewers, a failed delete doesn't", async () => {
-  deleteSheetColumns.mockResolvedValueOnce({ sheet: { id: "s1" }, cells: [] });
-  deleteSheetRows.mockResolvedValueOnce({ sheet: { id: "s1" }, cells: [] });
+  deleteSheetLines.mockResolvedValueOnce({ sheet: { id: "s1" }, cells: [] });
+  deleteSheetLines.mockResolvedValueOnce({ sheet: { id: "s1" }, cells: [] });
   await deleteColumns(request({ sheetId: "s1", startCol: 2, count: 1 }));
   await deleteRows(request({ sheetId: "s1", startRow: 4, count: 2 }));
   expect(notifySheet).toHaveBeenCalledTimes(2);
   expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "cell_changed");
 
-  deleteSheetRows.mockRejectedValueOnce(new Error("Bad range"));
+  deleteSheetLines.mockRejectedValueOnce(new Error("Bad range"));
   await expect(deleteRows(request({ sheetId: "s1", startRow: 4, count: 2 })))
     .rejects.toThrow("Bad range");
   expect(notifySheet).toHaveBeenCalledTimes(2);
@@ -219,19 +213,19 @@ test("deleting rows or columns tells other viewers, a failed delete doesn't", as
 
 test("inserting rows or columns forwards the range and tells other viewers", async () => {
   const response = { sheet: { id: "s1" }, cells: [] };
-  insertSheetRows.mockResolvedValueOnce(response);
-  insertSheetColumns.mockResolvedValueOnce(response);
+  insertSheetLines.mockResolvedValueOnce(response);
+  insertSheetLines.mockResolvedValueOnce(response);
 
   expect(await insertRows(request({
     sheetId: "s1", startRow: 4, count: 2, projectId: "other",
   }))).toEqual(response);
   await insertColumns(request({ sheetId: "s1", startCol: 2, count: 1 }));
 
-  expect(insertSheetRows).toHaveBeenCalledWith(
-    "10000", "abc", "s1", { startRow: 4, count: 2 }, expect.any(Object),
+  expect(insertSheetLines).toHaveBeenCalledWith(
+    "10000", "abc", "s1", "row", 4, 2, expect.any(Object),
   );
-  expect(insertSheetColumns).toHaveBeenCalledWith(
-    "10000", "abc", "s1", { startCol: 2, count: 1 }, expect.any(Object),
+  expect(insertSheetLines).toHaveBeenCalledWith(
+    "10000", "abc", "s1", "col", 2, 1, expect.any(Object),
   );
   expect(notifySheet).toHaveBeenCalledTimes(2);
   expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "cell_changed");
