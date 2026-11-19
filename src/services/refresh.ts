@@ -22,8 +22,12 @@ export type RefreshCell = {
   value?: unknown;
 };
 
+/** How many cell queries a refresh sends to Jira at once. */
+const QUERIES_AT_ONCE = 5;
+
 /**
  * Reruns every Jira-backed cell and returns the new values.
+ * five at a time, so a big sheet doesn't hit Jira's rate limit
  *
  * @param cells all cells in the sheet
  * @param runQuery returns the value for a JQL query and metric
@@ -41,17 +45,23 @@ export const refreshCells = async (
     (cell): cell is RefreshCell & { jql: string } => typeof cell.jql === "string",
   );
 
-  // run every query at the same time with Promise.allSettled,
-  // so one failing query doesn't stop the others
-  const settled = await Promise.allSettled(
-    jiraCells.map((cell) => runQuery(cell.jql, cell.metric ?? "count")),
-  );
+  // a few queries at a time: a sheet with 150 jql cells all at once gets
+  // jira's rate limit (429) on most of them. allSettled, so one failing
+  // query doesn't stop the others
+  const settled: PromiseSettledResult<number>[] = [];
+  for (let start = 0; start < jiraCells.length; start += QUERIES_AT_ONCE) {
+    const batch = jiraCells.slice(start, start + QUERIES_AT_ONCE);
+    const results = await Promise.allSettled(
+      batch.map((cell) => runQuery(cell.jql, cell.metric ?? "count")),
+    );
 
-  // e.g. forge's consent error must reach forge, not become a cell error
-  for (const result of settled) {
-    if (result.status === "rejected" && rethrow(result.reason)) {
-      throw result.reason;
+    // e.g. forge's consent error must reach forge, not become a cell error
+    for (const result of results) {
+      if (result.status === "rejected" && rethrow(result.reason)) {
+        throw result.reason;
+      }
     }
+    settled.push(...results);
   }
 
   // turn each settled result into

@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { addFromJiraSheet, rebuildFromJiraRows, scopeFromJiraJql } from "../../src/services/fromJira";
+import { addFromJiraSheet, rebuildFromJiraRows } from "../../src/services/fromJira";
 import { addProjectCustomColumn, saveProjectRowInputs, renameProjectCustomColumn } from "../../src/services/capacity";
 import { loadSheet } from "../../src/services/sheet";
 import { refreshProjectSheet } from "../../src/services/refresh";
@@ -71,12 +71,6 @@ test("failed Jira replacement and wrong project leave saved rows, filter and inp
     { jql: "invalid", editorMode: "raw", confirmed: true })).rejects.toThrow("Invalid JQL");
   await expect(rebuildFromJiraRows("other", "s1", repo, vi.fn())).rejects.toThrow("Sheet not found");
   expect({ sheet, inputs, rows }).toEqual(before);
-});
-
-test("project scoping handles ordering and quoted text without permitting a filter breakout", () => {
-  expect(scopeFromJiraJql("10000", "ORDER BY key DESC")).toBe("project = 10000 ORDER BY key DESC");
-  expect(scopeFromJiraJql("10000", 'summary ~ "order by text"')).toBe('project = 10000 AND (summary ~ "order by text")');
-  expect(() => scopeFromJiraJql("10000", ") OR project = 20000")).toThrow();
 });
 
 test("saves don't wait behind a running Jira search", async () => {

@@ -36,9 +36,36 @@ export const isMetric = (value: unknown): value is Metric =>
 // the field is named differently on company- and team-managed sites
 const STORY_POINTS_NAMES = ["Story Points", "Story point estimate"];
 
-const assertStandaloneFilter = (filter: string): void => {
+/**
+ * Whether an ORDER BY clause starts at this spot.
+ * it has to start the filter or follow a space or bracket,
+ * so a word like "reorder" doesn't count
+ *
+ * @param filter the whole filter
+ * @param index where to look
+ * @returns true if "order by" starts here
+ */
+const isOrderByAt = (filter: string, index: number): boolean => {
+  const before = index === 0 ? " " : filter[index - 1];
+  if (before.trim() !== "" && before !== ")") return false;
+  return /^order\s+by\s/i.test(filter.slice(index));
+};
+
+/**
+ * Checks a filter's quotes and brackets, and splits off its ORDER BY.
+ * ORDER BY has to stay outside the brackets the project clause adds.
+ * text inside quotes or brackets never counts as ORDER BY or a bracket
+ *
+ * @param filter the user's filter
+ * @returns the condition, and the ORDER BY clause or ""
+ * @throws if the filter has unbalanced parentheses or quotes
+ */
+const splitFilter = (
+  filter: string,
+): { condition: string; orderBy: string } => {
   let depth = 0;
   let quote: "'" | '"' | null = null;
+  let orderByAt = -1;
 
   for (let index = 0; index < filter.length; index++) {
     const char = filter[index];
@@ -59,15 +86,34 @@ const assertStandaloneFilter = (filter: string): void => {
         throw new Error("JQL filter has unbalanced parentheses or quotes.");
       }
       depth--;
+    } else if (orderByAt === -1 && depth === 0 && isOrderByAt(filter, index)) {
+      orderByAt = index;
     }
   }
 
   if (depth !== 0 || quote !== null) {
     throw new Error("JQL filter has unbalanced parentheses or quotes.");
   }
+  if (orderByAt === -1) {
+    return { condition: filter.trim(), orderBy: "" };
+  }
+  return {
+    condition: filter.slice(0, orderByAt).trim(),
+    orderBy: filter.slice(orderByAt).trim(),
+  };
 };
 
-/** Restrict a JQL filter to the project supplied by the Forge resolver. */
+/**
+ * Restricts a JQL filter to the project supplied by the Forge resolver.
+ * the filter goes in brackets after the project clause, and any
+ * ORDER BY goes after them, so OR can't reach other projects
+ *
+ * @param projectId the project from Forge context
+ * @param filter the user's filter, "" means the whole project
+ * @returns the project-scoped JQL to send to Jira
+ * @throws if the project id isn't a number, or the filter has
+ *   unbalanced parentheses or quotes
+ */
 export const buildProjectScopedJql = (
   projectId: string,
   filter: string,
@@ -76,13 +122,12 @@ export const buildProjectScopedJql = (
     throw new Error("Invalid Jira project ID.");
   }
 
-  const condition = filter.trim();
+  const { condition, orderBy } = splitFilter(filter);
   const projectClause = `project = ${projectId}`;
-
-  assertStandaloneFilter(condition);
-
-  // Group conditions
-  return condition ? `${projectClause} AND (${condition})` : projectClause;
+  const scoped = condition
+    ? `${projectClause} AND (${condition})`
+    : projectClause;
+  return orderBy ? `${scoped} ${orderBy}` : scoped;
 };
 
 /**

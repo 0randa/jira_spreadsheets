@@ -24,43 +24,6 @@ export type FromJiraRepo = CapacityRepo<IssueRow> & {
   ) => Promise<void>;
 };
 
-/**
- * Adds the project clause to a sheet filter.
- * ORDER BY has to stay outside the parentheses the project clause adds,
- * so it's split off first (ignoring any "order by" inside quotes or brackets)
- *
- * @param projectId the project from Forge context
- * @param jql the user's filter, "" means the whole project
- * @returns the project-scoped JQL to send to Jira
- * @throws if the filter has unbalanced quotes or parentheses
- */
-export const scopeFromJiraJql = (projectId: string, jql: string): string => {
-  let quote: string | null = null;
-  let depth = 0;
-  for (let i = 0; i < jql.length; i++) {
-    const char = jql[i];
-    if (quote) {
-      if (char === "\\") i++;
-      else if (char === quote) quote = null;
-    } else if (char === '"' || char === "'") quote = char;
-    else if (char === "(") depth++;
-    else if (char === ")") depth--;
-    else if (
-      depth === 0 &&
-      /\s/.test(char) &&
-      /^\s+order\s+by\s+/i.test(jql.slice(i))
-    ) {
-      const scoped = buildProjectScopedJql(projectId, jql.slice(0, i));
-      return `${scoped} ${jql.slice(i).trim()}`;
-    }
-  }
-  // a filter that is only an ORDER BY means the whole project, sorted
-  if (/^order\s+by\s+/i.test(jql.trim())) {
-    return `${buildProjectScopedJql(projectId, "")} ${jql.trim()}`;
-  }
-  return buildProjectScopedJql(projectId, jql);
-};
-
 // every display field is a primitive, so a shallow compare is enough
 const sameIssue = (
   a: FromJiraRow["jiraValues"],
@@ -116,7 +79,7 @@ export const rebuildFromJiraRows = async (
 
   // jira can take seconds on a big project, so it runs before the lease:
   // custom-value saves never wait behind the search
-  const issues = await searchIssues(scopeFromJiraJql(projectId, target.jql));
+  const issues = await searchIssues(buildProjectScopedJql(projectId, target.jql));
   const rows: IssueRow[] = issues.map((jiraValues) => ({
     rowKey: `issue:${jiraValues.issueId}`,
     jiraValues,
@@ -181,7 +144,7 @@ export const addFromJiraSheet = async (
   repo: FromJiraRepo & SheetRepo,
   searchIssues: SearchFromJira,
 ): Promise<CreateSheetResponse> => {
-  const issues = await searchIssues(scopeFromJiraJql(projectId, ""));
+  const issues = await searchIssues(buildProjectScopedJql(projectId, ""));
   const created = await addSheet(projectId, "from_jira", repo);
   await rebuildFromJiraRows(
     projectId,

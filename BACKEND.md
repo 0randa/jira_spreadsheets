@@ -333,7 +333,8 @@ project = DEMO AND (status = "To Do" OR assignee = currentUser())
 ```
 
 - A user-supplied `project = OTHER` clause must never broaden the effective result beyond the owning project.
-- Raw JQL with `ORDER BY` must keep `ORDER BY` in the correct final position. Do not blindly append `AND project = ...`.
+- Raw JQL with `ORDER BY` must keep `ORDER BY` in the correct final position. Do not blindly append `AND project = ...`. `buildProjectScopedJql` (`src/services/query.ts`) is the one scoper for cells, From Jira, Sprint Capacity and filter lookups: it checks quotes and brackets, splits off a top-level `ORDER BY` (not inside quotes, brackets or another word), and returns `project = <id> AND (<filter>) ORDER BY …`.
+- A refresh runs a sheet's JQL cells five at a time, so a big sheet doesn't hit Jira's rate limit.
 - Background refreshes/triggers must use the same project-scoping rules as interactive query execution.
 - Sprint Capacity must eventually scope by both the owning project and saved sprint ID.
 - Project access checks and project-scoped JQL are separate protections. Both are required.

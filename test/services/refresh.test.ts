@@ -681,3 +681,21 @@ test('addSheetTimes adds the sheet times after a refresh, null when unset', asyn
         ...response, lastSyncedAt: null, jiraChangedAt: null,
     });
 });
+
+test('refreshCells sends at most five queries to Jira at once', async () => {
+    const cells = Array.from({ length: 12 }, (_, i) => ({ ref: `A${i + 1}`, jql: `id = ${i}` }));
+    let running = 0;
+    let mostAtOnce = 0;
+
+    const { results } = await refreshCells(cells, async () => {
+        running++;
+        mostAtOnce = Math.max(mostAtOnce, running);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        running--;
+        return 1;
+    });
+
+    assert.equal(mostAtOnce, 5);
+    assert.equal(results.length, 12);
+    assert.ok(results.every((result) => result.ok));
+});
