@@ -182,6 +182,33 @@ test('a cell the backend rejects keeps its error until it is fixed', async () =>
   expect(statuses.at(-1)).toEqual({ pending: false, saving: false, unsaved: false, retryable: false, error: null })
 })
 
+test('a rejected cell only blocks callers that need every save, not live updates', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'too long')])
+  calls[0].resolve({
+    results: [{ rowIdx: 0, colIdx: 0, ok: false, error: 'Cell value is too long.' }],
+  })
+  await settle()
+
+  expect(queue.isRejected('0:0')).toBe(true)
+  await expect(queue.whenSaved(true)).resolves.toBeUndefined()
+  await expect(queue.whenSaved()).rejects.toThrow('Save changes successfully')
+})
+
+test('a network failure blocks even live updates, since it will be resent', async () => {
+  const { save, calls } = fakeSave()
+  const queue = createSaveQueue(save)
+
+  queue.enqueue([manual(0, 0, 'a')])
+  calls[0].reject(new Error('offline'))
+  await settle()
+
+  expect(queue.isRejected('0:0')).toBe(false)
+  await expect(queue.whenSaved(true)).rejects.toThrow('Save changes successfully')
+})
+
 test('a response with no results list counts as a failed save, not a stuck one', async () => {
   const { save, calls } = fakeSave()
   const queue = createSaveQueue(save)

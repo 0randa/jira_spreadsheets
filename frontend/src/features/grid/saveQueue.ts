@@ -19,7 +19,8 @@ export const SAVED_STATUS: SaveStatus = { pending: false, saving: false, unsaved
 /** Queues cell edits and saves them in order. */
 export type SaveQueue = {
   enqueue: (inputs: CellInput[]) => void
-  whenSaved: () => Promise<void>
+  whenSaved: (ignoreRejected?: boolean) => Promise<void>
+  isRejected: (key: string) => boolean
   retry: () => void
   onChange: (listener: (status: SaveStatus) => void) => () => void
 }
@@ -119,15 +120,18 @@ export const createSaveQueue = (
       }
       if (inputs.length > 0) void flush()
     },
-    whenSaved: () => new Promise<void>((resolve, reject) => {
+    whenSaved: (ignoreRejected = false) => new Promise<void>((resolve, reject) => {
       const check = () => {
         if (inFlight) return
-        if (failed.size) { listeners.delete(check); reject(new Error('Save changes successfully before refreshing.')); return }
+        // a rejected cell never resends, so live updates shouldn't wait on it
+        const blocking = ignoreRejected ? [...failed.keys()].some(key => pending.has(key)) : failed.size > 0
+        if (blocking) { listeners.delete(check); reject(new Error('Save changes successfully before refreshing.')); return }
         if (pending.size === 0) { listeners.delete(check); resolve() }
       }
       listeners.add(check)
       check()
     }),
+    isRejected: (key) => failed.has(key) && !pending.has(key),
     retry: () => void flush(),
     onChange: (listener) => {
       listeners.add(listener)

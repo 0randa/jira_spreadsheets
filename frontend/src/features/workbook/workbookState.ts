@@ -704,11 +704,22 @@ export function createWorkbookState() {
       const session = sessions.get(id)
       if (!alive || !session?.cells || session.changingLines || state.deletionErrors[id]) return
       const cells = session.cells
+      const lines = axis === 'row' ? 'rows' : 'columns'
       session.changingLines = true
       session.lineError = ''
       publish()
 
       try {
+        // an unsaved or rejected cell would move away from its error, so it comes first
+        try {
+          await session.queue?.whenSaved()
+        } catch {
+          session.lineError = `Save or fix your changes before you ${change} ${lines}.`
+          return
+        }
+        // their cells are about to move, so a late answer would land on the wrong row
+        session.query?.cancelPending()
+        session.sync?.cancelPending()
         const seen = await cells.prepareRemote()
         let response
         if (change === 'insert' && axis === 'row') response = await insertRows(id, start, count)
@@ -721,7 +732,6 @@ export function createWorkbookState() {
         if (session.load.state === 'ready') session.load = { ...session.load, cells: response.cells }
       } catch {
         if (!alive || sessions.get(id) !== session) return
-        const lines = axis === 'row' ? 'rows' : 'columns'
         session.lineError = `Couldn't ${change} the ${lines}. The sheet was reloaded.`
         void syncRemote(id)
       } finally {

@@ -182,6 +182,7 @@
 - Frontend:
   - Status: ❌ Partly implemented.
     - Live edits are merged into loaded Blank Grid and Import CSV sessions; loaded From Jira and Sprint Capacity sessions reload their rows. Formatting, column widths and tab changes still need a reload.
+    - A cell the backend rejected doesn't stop live edits; it keeps the user's value and error until they fix it. A save that failed to send still holds them back until it's resent.
     - Next to Refresh Jira data, every sheet type shows "Last updated HH:MM" (local time) once it has fully refreshed. The time moves after a manual refresh, and after a live Blank Grid or Sprint Capacity update; From Jira live updates don't move it.
     - Checked on `andy-dev`: a cell typed in one browser appears in a second. Live Jira-result updates are not yet checked there.
   - How:
@@ -439,6 +440,8 @@
     - An insert would push the last lines off the grid, so it's disabled while any of them has a value, e.g. "Insert row above (clear row 200 first)". Formatting-only cells there are dropped.
     - The grid is read-only while an insert or delete runs. Neither can be undone, and both clear the undo history.
     - A failure shows e.g. "Couldn't insert the rows. The sheet was reloaded." next to Refresh, and reloads the sheet without retrying.
+    - While a cell is unsaved or rejected, insert and delete show e.g. "Save or fix your changes before you insert rows." and change nothing.
+    - Starting an insert or delete drops any Jira query or refresh still running on the sheet, so its answer can't land on a moved cell.
 
 - Frontend:
   - Status: ❌ Partly implemented.

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createWorkbookState } from '@/features/workbook/workbookState'
-import { listSheets, createSheet, getSheet, importCsv, markSheetSeen, renameSheet, deleteSheet, deleteRows, insertColumns } from '@/api/sheets'
+import { listSheets, createSheet, getSheet, importCsv, markSheetSeen, renameSheet, deleteSheet, deleteRows, insertColumns, insertRows } from '@/api/sheets'
 import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
@@ -386,6 +386,37 @@ test('deleting rows waits for pending saves, then shows the moved cells and thei
   expect(session.cells!.snapshot({ rowIdx: 1, colIdx: 0 })?.display).toBe('')
   expect(session.load).toMatchObject({ state: 'ready', cells: saved.cells })
   expect(session).toMatchObject({ changingLines: false, lineError: '' })
+})
+
+test('inserting rows drops a running query, so its answer cannot land on the moved row', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  const query = deferred<RunQueryResponse>()
+  vi.mocked(runQuery).mockReturnValue(query.promise)
+  const querying = session.query!.run({ rowIdx: 0, colIdx: 0 }, 'status = Done', 'count')
+  await tick()
+  vi.mocked(insertRows).mockResolvedValue(manual('moved down'))
+
+  await store.changeLines('s1', 'insert', 'row', 0, 1)
+  query.resolve({ metric: 'count', value: 9, approximate: true })
+  await querying
+  await tick()
+
+  expect(session.cells!.snapshot({ rowIdx: 0, colIdx: 0 })?.display).toBe('moved down')
+  expect(saveCells).not.toHaveBeenCalled()
+})
+
+test('a rejected cell stops an insert with a message instead of a reload', async () => {
+  const store = await open()
+  const session = store.getSession('s1')!
+  vi.mocked(saveCells).mockResolvedValueOnce({ results: [{ rowIdx: 0, colIdx: 0, ok: false, error: 'Cell value is too long.' }] })
+  session.cells!.apply([{ input: { rowIdx: 0, colIdx: 0, kind: 'manual', value: 'too long' }, display: 'too long' }])
+  await tick()
+
+  await store.changeLines('s1', 'insert', 'row', 0, 1)
+
+  expect(insertRows).not.toHaveBeenCalled()
+  expect(session).toMatchObject({ changingLines: false, lineError: 'Save or fix your changes before you insert rows.' })
 })
 
 test('a failed row delete shows a message and reloads the sheet', async () => {

@@ -152,9 +152,9 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       cells.set(keyOf(ticket), next)
       write([next], 'refresh')
     },
-    /** Waits for our own saves, then notes each cell's revision before a refetch. */
+    /** Waits for our own saves (not rejected ones), then notes each cell's revision before a refetch. */
     async prepareRemote() {
-      await queue.whenSaved()
+      await queue.whenSaved(true)
       return new Map(revisions)
     },
     /** Shows another viewer's saved cells. Skips anything touched here since prepareRemote. */
@@ -163,8 +163,9 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       const changed = next.filter(cell => {
         const key = keyOf(cell.input)
         const previous = cells.get(key)
+        // a rejected cell keeps the user's value next to its error until they fix it
         return previous && (revisions.get(key) ?? 0) === (seen.get(key) ?? 0) && !isBusy(cell.input) &&
-          !sameCell(previous, cell)
+          !queue.isRejected(key) && !sameCell(previous, cell)
       })
       for (const cell of changed) {
         invalidate(cell.input)
