@@ -263,7 +263,9 @@ const NEEDS_VIEWER = /currentUser\s*\(/i;
  * @param capacity the sprint capacity repo and search, as the app
  * @param fromJira the From Jira repo and search, as the app
  * @param notify tells open viewers when a sheet's saved results changed
- * @throws the first sheet's error, once every sheet has been tried
+ * @param coveredFrom a sheet synced after this already has the event's change
+ * @throws a sheet's error once every sheet has been tried, one worth
+ *   retrying first
  */
 export const refreshProject = async (
   projectId: string,
@@ -275,6 +277,7 @@ export const refreshProject = async (
   },
   fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
   notify?: (sheetId: string) => Promise<void>,
+  coveredFrom?: Date,
 ): Promise<void> => {
   const errors: unknown[] = [];
 
@@ -300,6 +303,13 @@ export const refreshProject = async (
     const savedJql =
       sheet.config && "jql" in sheet.config ? sheet.config.jql : "";
     if (NEEDS_VIEWER.test(savedJql)) continue;
+    // a burst of edits queues one run each; the first run covers the rest
+    if (
+      coveredFrom &&
+      (await capacity.repo.hasSyncedSince(sheet.id, coveredFrom))
+    ) {
+      continue;
+    }
 
     try {
       await refreshProjectSheet(
@@ -317,20 +327,42 @@ export const refreshProject = async (
     }
   }
 
-  if (errors.length > 0) throw errors[0];
+  if (errors.length > 0) {
+    // a busy sheet anywhere should still get the queue to try again
+    throw errors.find((err) => !isPermanentJiraError(err)) ?? errors[0];
+  }
+};
+
+/**
+ * Whether Jira turned the request down for good.
+ * a 4xx (bad filter, deleted sprint) gives the same answer on every retry;
+ * 429, 5xx and anything without a status (SQL, busy sheet) might pass later
+ *
+ * @param err whatever a refresh threw
+ * @returns true if retrying can't help
+ */
+export const isPermanentJiraError = (err: unknown): boolean => {
+  const status =
+    err instanceof Error && "status" in err ? err.status : undefined;
+  return (
+    typeof status === "number" && status >= 400 && status < 500 && status !== 429
+  );
 };
 
 // the parts of a jira event the trigger reads, the rest is ignored.
 // sprint ids come as strings in the event
 export type JiraEvent = {
   issue?: { fields?: { project?: { id?: string } } };
+  // a moved issue lists its old project id as the "project" item's from
+  changelog?: { items?: { fieldId?: string; from?: string | null }[] };
   worklog?: { projectId?: string };
   sprint?: { id?: string | number };
 };
 
 /**
  * Works out which projects a jira event should refresh.
- * issue and worklog events say their project. sprint events don't,
+ * issue and worklog events say their project, and a moved issue also
+ * refreshes the project it left. sprint events don't say,
  * so those look up which projects have a capacity sheet for the sprint
  *
  * @param event the event forge passed to the trigger
@@ -342,7 +374,14 @@ export const projectsForEvent = async (
   findSprintProjects: (sprintId: number) => Promise<string[]>,
 ): Promise<string[]> => {
   const projectId = event.issue?.fields?.project?.id ?? event.worklog?.projectId;
-  if (projectId) return [projectId];
+  if (projectId) {
+    const move = event.changelog?.items?.find((item) => item.fieldId === "project");
+    const oldProjectId = move?.from;
+    if (oldProjectId && oldProjectId !== projectId) {
+      return [projectId, oldProjectId];
+    }
+    return [projectId];
+  }
 
   const sprintId = Number(event.sprint?.id);
   if (Number.isInteger(sprintId) && sprintId > 0) {

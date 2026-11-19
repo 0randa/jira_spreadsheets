@@ -25,7 +25,7 @@ test("an issue event queues its project with a delay, one run at a time", async 
   await handler({ issue: { fields: { project: { id: "10000" } } } });
 
   expect(push).toHaveBeenCalledExactlyOnceWith({
-    body: { projectId: "10000" },
+    body: { projectId: "10000", coveredFrom: expect.any(String) },
     delayInSeconds: 10,
     concurrency: { key: "project:10000", limit: 1 },
   });
@@ -46,4 +46,15 @@ test("a sprint event queues every project with a sheet for it", async () => {
 test("an event with no project queues nothing", async () => {
   await handler({});
   expect(push).not.toHaveBeenCalled();
+});
+
+test("a moved issue refreshes its old project too", async () => {
+  await handler({
+    issue: { fields: { project: { id: "10001" } } },
+    changelog: { items: [{ fieldId: "project", from: "10000" }] },
+  });
+  expect(push.mock.calls.map(([event]) => event.body.projectId)).toEqual([
+    "10001",
+    "10000",
+  ]);
 });

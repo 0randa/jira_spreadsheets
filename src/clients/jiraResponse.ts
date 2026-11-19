@@ -26,9 +26,11 @@ const errorFromResponse =(status: number, body: JiraErrorBody): Error => {
     ...Object.values(body.errors ?? {}),
   ];
 
-  return new Error(
+  const error = new Error(
     messages.length > 0 ? messages.join(" ") : `Jira returned ${status}`,
   );
+  // the background refresh reads it to tell a bad filter from a busy jira
+  return Object.assign(error, { status });
 };
 
 /**

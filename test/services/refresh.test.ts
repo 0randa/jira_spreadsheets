@@ -1,7 +1,7 @@
 import { test, assert, expect } from 'vitest';
 import type { Request } from '@forge/resolver';
 
-import { addSheetTimes, projectsForEvent, refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
+import { addSheetTimes, isPermanentJiraError, projectsForEvent, refreshCells, refreshProject, refreshProjectSheet, toRefreshCells } from '../../src/services/refresh';
 import { readSheetId } from '../../src/utils/payload';
 import type { CellRow, ResultSave, SheetRepo, SheetRow } from '../../src/services/sheet';
 import { capacityFixture } from '../helpers/capacity';
@@ -409,6 +409,50 @@ test('refreshProject leaves currentUser() filters for a signed-in refresh', asyn
     assert.equal(queries.length, 1);
     assert.ok(queries[0].includes('status = Done'));
     assert.deepStrictEqual(saved, ['1:4']);
+});
+
+test('refreshProject skips sheets a later run already refreshed', async () => {
+    const { project, saved } = projectRepo();
+    const coveredFrom = new Date('2026-11-19T10:00:10.000Z');
+    const asked: [string, Date][] = [];
+    const capacityRepo = {
+        ...project,
+        hasSyncedSince: async (id: string, since: Date) => {
+            asked.push([id, since]);
+            return id === 's2';
+        },
+    };
+    let searches = 0;
+
+    await refreshProject('10000', project, fakeJira(async () => 1),
+        { repo: capacityRepo, searchIssues: async () => { searches++; return []; } },
+        undefined, undefined, coveredFrom);
+
+    // capacity's own stale-write check asks too, so only count the coverage checks
+    const covered = asked.filter(([, since]) => since === coveredFrom);
+    assert.deepStrictEqual(covered.map(([id]) => id), ['s1', 's2', 's3']);
+    assert.equal(searches, 1);
+    assert.deepStrictEqual(saved, ['s3']);
+});
+
+test('refreshProject throws a retryable error ahead of a permanent one', async () => {
+    const { project } = projectRepo();
+    const deletedSprint = Object.assign(new Error('Sprint does not exist'), { status: 400 });
+    const busy = new Error('Sheet is busy. Please retry.');
+    const failing = { ...project, saveResults: async () => { throw busy; } };
+
+    await expect(refreshProject('10000', failing, fakeJira(async () => 1),
+        { repo: project, searchIssues: async () => { throw deletedSprint; } }))
+        .rejects.toBe(busy);
+});
+
+test('only a 4xx other than 429 counts as permanent', () => {
+    const withStatus = (status: number) => Object.assign(new Error('x'), { status });
+    assert.equal(isPermanentJiraError(withStatus(400)), true);
+    assert.equal(isPermanentJiraError(withStatus(404)), true);
+    assert.equal(isPermanentJiraError(withStatus(429)), false);
+    assert.equal(isPermanentJiraError(withStatus(503)), false);
+    assert.equal(isPermanentJiraError(new Error('Sheet is busy.')), false);
 });
 
 test('projectsForEvent reads the project from issue and worklog events', async () => {
