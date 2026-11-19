@@ -10,7 +10,12 @@ import {
   type CapacityLease,
   type CapacityRepo,
 } from "./capacity";
-import { addSheet, parseSheetConfig, type SheetRepo } from "./sheet";
+import {
+  addSheet,
+  findProjectSheet,
+  parseSheetConfig,
+  type SheetRepo,
+} from "./sheet";
 import { buildProjectScopedJql } from "./query";
 
 export type IssueRow = Omit<FromJiraRow, "inputs">;
@@ -59,10 +64,7 @@ export const rebuildFromJiraRows = async (
 ): Promise<SetFromJiraFilterResponse> => {
   // noted before asking jira, so a refresh that started later always wins
   const startedAt = new Date();
-  const sheet = await repo.findSheet(sheetId);
-  if (!sheet || sheet.projectId !== projectId) {
-    throw new Error("Sheet not found.");
-  }
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
   if (sheet.type !== "from_jira" || !sheet.config || !("jql" in sheet.config)) {
     throw new Error("This operation requires a From Jira sheet.");
   }

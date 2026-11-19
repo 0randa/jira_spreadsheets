@@ -4,46 +4,34 @@
 import { expect, test, assert } from 'vitest'
 
 import {
-  countFromResponse,
+  bodyFromResponse,
   pageFromResponse,
 } from "../../src/clients/jiraResponse";
 
-test("returns the count on success", () => {
-  assert.equal(countFromResponse(200, { count: 42 }), 42);
-});
-
-test("a count of 0 is still a success", () => {
-  assert.equal(countFromResponse(200, { count: 0 }), 0);
+test("hands back the body on success", () => {
+  assert.deepEqual(bodyFromResponse(200, { count: 42 }), { count: 42 });
 });
 
 test("throws Jira's errorMessages on a bad query", () => {
-  expect(
-    () => countFromResponse(400, {
-      errorMessages: [
-        "Error in the JQL Query: Expecting operator but got 'Done'.",
-      ],
+  expect(() =>
+    bodyFromResponse(400, {
+      errorMessages: ["Error in the JQL Query: Expecting operator."],
       errors: {},
     }),
-    "Error in the JQL Query: Expecting operator but got 'Done'."
-  )
+  ).toThrow("Error in the JQL Query: Expecting operator.");
 });
 
 test("falls back to the errors object when errorMessages is empty", () => {
-  assert(
-    () =>
-      countFromResponse(400, {
-        errorMessages: [],
-        errors: { jql: "The JQL is unbounded." },
-      }),
-    "The JQL is unbounded."
-  )
+  expect(() =>
+    bodyFromResponse(400, {
+      errorMessages: [],
+      errors: { jql: "The JQL is unbounded." },
+    }),
+  ).toThrow("The JQL is unbounded.");
 });
 
 test("throws the status code when Jira sends no error body", () => {
-  assert(
-    () => countFromResponse(401, {}),
-    "Jira returned 401"
-  )
+  expect(() => bodyFromResponse(401, {})).toThrow("Jira returned 401");
 });
 
 test("reads one number per issue and the next page token", () => {

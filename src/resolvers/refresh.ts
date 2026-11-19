@@ -18,6 +18,12 @@ import { getProjectContext } from "../utils/context";
 import { readSheetId } from "../utils/payload";
 
 const repo: SheetRepo = { ...sheets, ...cells };
+const capacityRepo = { ...sheets, ...jiraRows };
+const fromJiraRepo = {
+  ...sheets,
+  ...jiraRows,
+  listJiraRows: jiraRows.listJiraRows<IssueRow>,
+};
 
 /**
  * Reruns every jql cell in one tab.
@@ -42,20 +48,12 @@ export const refreshSheet = async (
     sheetId,
     repo,
     metricJira,
-    needsConsent,
     {
-      repo: { ...sheets, ...jiraRows },
-      searchIssues: searchCapacityIssues,
+      rethrow: needsConsent,
+      capacity: { repo: capacityRepo, searchIssues: searchCapacityIssues },
+      fromJira: { repo: fromJiraRepo, searchIssues: searchFromJiraIssues },
+      notify: (id) => notifySheet(projectId, id, "jira_changed"),
     },
-    {
-      repo: {
-        ...sheets,
-        ...jiraRows,
-        listJiraRows: jiraRows.listJiraRows<IssueRow>,
-      },
-      searchIssues: searchFromJiraIssues,
-    },
-    (id) => notifySheet(projectId, id, "jira_changed"),
   );
   return addSheetTimes(sheetId, response, repo);
 };

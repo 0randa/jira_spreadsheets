@@ -19,6 +19,12 @@ import { isPermanentJiraError, refreshProject } from "../services/refresh";
 import type { SheetRepo } from "../services/sheet";
 
 const repo: SheetRepo = { ...sheets, ...cells };
+const capacityRepo = { ...sheets, ...jiraRows };
+const fromJiraRepo = {
+  ...sheets,
+  ...jiraRows,
+  listJiraRows: jiraRows.listJiraRows<IssueRow>,
+};
 
 /**
  * Refreshes every sheet in the queued project.
@@ -39,18 +45,8 @@ export const handler = async (event: AsyncEvent): Promise<void> => {
       projectId,
       repo,
       appMetricJira,
-      {
-        repo: { ...sheets, ...jiraRows },
-        searchIssues: searchCapacityIssuesAsApp,
-      },
-      {
-        repo: {
-          ...sheets,
-          ...jiraRows,
-          listJiraRows: jiraRows.listJiraRows<IssueRow>,
-        },
-        searchIssues: searchFromJiraIssuesAsApp,
-      },
+      { repo: capacityRepo, searchIssues: searchCapacityIssuesAsApp },
+      { repo: fromJiraRepo, searchIssues: searchFromJiraIssuesAsApp },
       (id) => notifySheet(projectId, id, "jira_changed"),
       covered,
     );

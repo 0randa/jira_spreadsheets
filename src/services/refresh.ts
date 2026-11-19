@@ -5,7 +5,12 @@ import type {
   RefreshSheetResponse,
 } from "../../shared/api";
 import { runMetricQuery, type MetricJira } from "./query";
-import { rowToCell, type ResultSave, type SheetRepo } from "./sheet";
+import {
+  findProjectSheet,
+  rowToCell,
+  type ResultSave,
+  type SheetRepo,
+} from "./sheet";
 import { rebuildJiraRows, type CapacityRepo } from "./capacity";
 import {
   rebuildFromJiraRows,
@@ -17,9 +22,29 @@ import type { CapacityIssue } from "./sprint";
 // no metric means count
 export type RefreshCell = {
   ref: string;
-  jql?: string;
+  jql: string;
   metric?: Metric;
-  value?: unknown;
+};
+
+/** The sprint capacity repo and search a refresh needs. */
+type CapacityDeps = {
+  repo: CapacityRepo;
+  searchIssues: (jql: string) => Promise<CapacityIssue[]>;
+};
+
+/** The From Jira repo and search a refresh needs. */
+type FromJiraDeps = { repo: FromJiraRepo; searchIssues: SearchFromJira };
+
+/** The extras a refresh can take, each one is optional. */
+type RefreshOptions = {
+  // errors that should fail the whole refresh, e.g. consent
+  rethrow?: (err: unknown) => boolean;
+  // only sprint capacity sheets need these
+  capacity?: CapacityDeps;
+  // only From Jira sheets need these
+  fromJira?: FromJiraDeps;
+  // tells open viewers, called once the saved results changed
+  notify?: (sheetId: string) => Promise<void>;
 };
 
 /** How many cell queries a refresh sends to Jira at once. */
@@ -29,7 +54,7 @@ const QUERIES_AT_ONCE = 5;
  * Reruns every Jira-backed cell and returns the new values.
  * five at a time, so a big sheet doesn't hit Jira's rate limit
  *
- * @param cells all cells in the sheet
+ * @param cells the jql cells, from toRefreshCells
  * @param runQuery returns the value for a JQL query and metric
  * @param rethrow errors that should fail the whole refresh, not one cell
  * @returns one result per Jira-backed cell, ok or with an error message
@@ -40,17 +65,12 @@ export const refreshCells = async (
   runQuery: (jql: string, metric: Metric) => Promise<number>,
   rethrow: (err: unknown) => boolean = () => false,
 ): Promise<RefreshSheetResponse> => {
-  // keep only the Jira-backed cells (the ones with a jql)
-  const jiraCells = cells.filter(
-    (cell): cell is RefreshCell & { jql: string } => typeof cell.jql === "string",
-  );
-
   // a few queries at a time: a sheet with 150 jql cells all at once gets
   // jira's rate limit (429) on most of them. allSettled, so one failing
   // query doesn't stop the others
   const settled: PromiseSettledResult<number>[] = [];
-  for (let start = 0; start < jiraCells.length; start += QUERIES_AT_ONCE) {
-    const batch = jiraCells.slice(start, start + QUERIES_AT_ONCE);
+  for (let start = 0; start < cells.length; start += QUERIES_AT_ONCE) {
+    const batch = cells.slice(start, start + QUERIES_AT_ONCE);
     const results = await Promise.allSettled(
       batch.map((cell) => runQuery(cell.jql, cell.metric ?? "count")),
     );
@@ -64,12 +84,9 @@ export const refreshCells = async (
     settled.push(...results);
   }
 
-  // turn each settled result into
-  //   { cell, ok: true, count }  if it worked
-  //   { cell, ok: false, error } if it failed
-  // the error might not be an Error object, so handle plain strings too
+  // a rejection might not be an Error object, so handle plain strings too
   const results = settled.map((result, i): RefreshResult => {
-    const cell = jiraCells[i].ref;
+    const cell = cells[i].ref;
 
     if (result.status === "fulfilled") {
       return { cell, ok: true, count: result.value };
@@ -119,8 +136,7 @@ export const toRefreshCells = (cells: Cell[]): RefreshCell[] =>
  * @param sheetId the tab to refresh
  * @param repo where sheets and cells are stored
  * @param jira the jira calls to use, as the viewing user
- * @param rethrow errors that should fail the whole refresh, e.g. consent
- * @param notify tells open viewers, called once the saved results changed
+ * @param options rethrow, notify and the capacity / From Jira deps
  * @returns one result per jql cell, ok or with an error message
  * @throws whatever rethrow says yes to, if saving fails,
  *   or if the sheet isn't this project's
@@ -130,19 +146,10 @@ export const refreshProjectSheet = async (
   sheetId: string,
   repo: SheetRepo,
   jira: MetricJira,
-  rethrow?: (err: unknown) => boolean,
-  capacity?: {
-    repo: CapacityRepo;
-    searchIssues: (jql: string) => Promise<CapacityIssue[]>;
-  },
-  fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
-  notify?: (sheetId: string) => Promise<void>,
+  options: RefreshOptions = {},
 ): Promise<RefreshSheetResponse> => {
-  const sheet = await repo.findSheet(sheetId);
-
-  if (!sheet || sheet.projectId !== projectId) {
-    throw new Error("Sheet not found.");
-  }
+  const { rethrow, capacity, fromJira, notify } = options;
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
 
   if (sheet.type === "from_jira") {
     if (!fromJira) throw new Error("From Jira refresh dependencies are required.");
@@ -283,11 +290,8 @@ export const refreshProject = async (
   projectId: string,
   repo: SheetRepo,
   jira: MetricJira,
-  capacity: {
-    repo: CapacityRepo;
-    searchIssues: (jql: string) => Promise<CapacityIssue[]>;
-  },
-  fromJira?: { repo: FromJiraRepo; searchIssues: SearchFromJira },
+  capacity: CapacityDeps,
+  fromJira?: FromJiraDeps,
   notify?: (sheetId: string) => Promise<void>,
   coveredFrom?: Date,
 ): Promise<void> => {
@@ -317,23 +321,20 @@ export const refreshProject = async (
     if (NEEDS_VIEWER.test(savedJql)) continue;
 
     try {
-      // a burst of edits queues one run each; the first run covers the rest
+      // a burst of edits queues one run each; the first run covers the rest.
+      // hasSyncedSince reads the sheet's own sync time, so it works on
+      // blank and imported sheets too, not just capacity ones
       if (
         coveredFrom &&
         (await capacity.repo.hasSyncedSince(sheet.id, coveredFrom))
       ) {
         continue;
       }
-      await refreshProjectSheet(
-        projectId,
-        sheet.id,
-        repo,
-        appJira,
-        undefined,
+      await refreshProjectSheet(projectId, sheet.id, repo, appJira, {
         capacity,
         fromJira,
         notify,
-      );
+      });
     } catch (err) {
       errors.push(err);
     }

@@ -10,6 +10,12 @@ import { getProjectContext } from "../utils/context";
 import { readSheetId } from "../utils/payload";
 import { isObject } from "../utils/helper";
 
+const fromJiraRepo = {
+  ...sheets,
+  ...jiraRows,
+  listJiraRows: jiraRows.listJiraRows<IssueRow>,
+};
+
 /**
  * Saves a new sheet filter and rebuilds the rows.
  * frontend calls:
@@ -32,11 +38,7 @@ export const setFromJiraFilter = async (
   const response = await rebuildFromJiraRows(
     projectId,
     sheetId,
-    {
-      ...sheets,
-      ...jiraRows,
-      listJiraRows: jiraRows.listJiraRows<IssueRow>,
-    },
+    fromJiraRepo,
     searchFromJiraIssues,
     { jql, editorMode, confirmed },
   );

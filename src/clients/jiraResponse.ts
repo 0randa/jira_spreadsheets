@@ -7,20 +7,26 @@ type JiraErrorBody = {
   errors?: Record<string, string>;
 };
 
-type JiraCountBody = JiraErrorBody & {
-  count?: number;
-};
-
 export type JiraSearchBody = {
   issues?: { fields?: Record<string, unknown> }[];
   nextPageToken?: string;
   isLast?: boolean;
 };
 
+/**
+ * Most issues one search adds up or lists.
+ * jira has no total for a search, so without a cap a filter on a big
+ * project could page on until forge's 25s limit kills the call with no message
+ */
+export const MAX_SEARCH_ISSUES = 5000;
+
+/** A Jira field's id and name, e.g. "customfield_10016" and "Story Points". */
+export type JiraField = { id: string; name: string };
+
 // one page of a search, with one field's value per issue
 export type IssuePage = { values: number[]; nextPageToken: string | null };
 
-const errorFromResponse =(status: number, body: JiraErrorBody): Error => {
+const errorFromResponse = (status: number, body: JiraErrorBody): Error => {
   const messages = [
     ...(body.errorMessages ?? []),
     ...Object.values(body.errors ?? {}),
@@ -31,26 +37,6 @@ const errorFromResponse =(status: number, body: JiraErrorBody): Error => {
   );
   // the background refresh reads it to tell a bad filter from a busy jira
   return Object.assign(error, { status });
-};
-
-/**
- * Turns a Jira approximate-count response into a number.
- * kept separate from jira.ts so we can test it without forge
- *
- * @param status the http status jira sent back
- * @param body the json jira sent back
- * @returns the count
- * @throws jira's own error msg so the frontend can show it
- */
-export const countFromResponse = (
-  status: number,
-  body: JiraCountBody,
-): number => {
-  if (status >= 200 && status < 300 && typeof body.count === "number") {
-    return body.count;
-  }
-
-  throw errorFromResponse(status, body);
 };
 
 /**

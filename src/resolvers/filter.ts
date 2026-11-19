@@ -6,6 +6,7 @@ import {
   getFilterOptions as loadFilterOptions,
 } from "../services/filter";
 import { getProjectContext } from "../utils/context";
+import { isObject } from "../utils/helper";
 
 /**
  * Gets the choices for one field of the filter builder, e.g. the project's statuses.
@@ -17,17 +18,14 @@ export const getFilterOptions = async (
   const payload: unknown = req.payload;
 
   if (
-    typeof payload !== "object" ||
-    payload === null ||
-    !("field" in payload) ||
+    !isObject(payload) ||
     !FILTER_FIELDS.includes(payload.field as FilterField)
   ) {
     throw new Error("getFilterOptions requires a known filter field.");
   }
 
   const field = payload.field as FilterField;
-  const query =
-    "query" in payload && typeof payload.query === "string" ? payload.query : "";
+  const query = typeof payload.query === "string" ? payload.query : "";
 
   // Do not catch Forge authorization errors: asUser needs them to reach Forge.
   return {
