@@ -1,5 +1,6 @@
 import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
+import { HyperFormula } from 'hyperformula'
 import type Handsontable from 'handsontable'
 import type { CellChange, ChangeSource } from 'handsontable'
 import {
@@ -26,6 +27,7 @@ import {
   FIXED,
   UTILISATION_COL,
   availableHoursInput,
+  capacityLayout,
   columnKeyAt,
   customColumnInput,
   formatAt,
@@ -190,6 +192,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
   function CapacityGrid({ capacity, selectedCell = null, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
+    // custom columns take formulas, worked out like the other grids
+    const engine = useMemo(() => HyperFormula.buildEmpty({ licenseKey: 'internal-use-in-handsontable' }), [])
     const snapshot = useSyncExternalStore(
       capacity.subscribe,
       capacity.getSnapshot,
@@ -370,13 +374,14 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
     // All actual capacity data starts at grid row 1.
     const data = useMemo(() => {
       const { rows, customColumns } = capacity.getSnapshot()
+      const layout = capacityLayout(rows, customColumns)
 
       return [
         [
           ...BUILT_IN,
           ...customColumns.map(column => column.name),
         ],
-        ...rows.map(row => rowValues(row, customColumns)),
+        ...rows.map(row => rowValues(row, customColumns, layout)),
       ]
       // version only bumps when the table must be rebuilt, so local edits
       // don't reload the data and wipe undo
@@ -490,6 +495,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       if (!changes || !hot || !USER_SOURCES.has(source)) return
 
       const { rows, customColumns } = capacity.getSnapshot()
+      const layout = capacityLayout(rows, customColumns)
 
       const inputs: RowInput[] = []
       const updates: CellUpdate[] = []
@@ -515,7 +521,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
             updates.push(...change.updates)
           }
         } else if (prop >= FIXED && customColumns[prop - FIXED]) {
-          inputs.push(customColumnInput(row, customColumns[prop - FIXED], next))
+          inputs.push(customColumnInput(row, customColumns[prop - FIXED], next, layout))
         }
       }
 
@@ -600,6 +606,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
               ref={hotRef}
               className="spreadsheet-grid"
               data={data}
+              formulas={{ engine }}
               colHeaders
               fixedRowsTop={1}
               cells={cells}

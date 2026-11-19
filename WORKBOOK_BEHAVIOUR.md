@@ -551,7 +551,7 @@
 - Frontend:
   - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
     - Capacity sheets use the shared toolbar with no Jira Query or Metric control. Refresh Jira data re-reads the sheet's sprint.
-    - Every formatting control works on Available (hrs) and custom-column cells, saved per assignee and column; Jira columns aren't formatted. Sum writes its formula into a custom column only. The capacity grid doesn't evaluate formulas, so the formula shows as text.
+    - Every formatting control works on Available (hrs) and custom-column cells, saved per assignee and column; Jira columns aren't formatted. Sum writes its formula into a custom column only, and the cell shows the total.
   - How: `WorkbookShell` passes no `queryControl` when the session has a capacity store; refresh goes through `createCapacityRefreshController` (`capacity/capacitySync.ts`). Toolbar formatting goes through `useCellFormatting` to the grid's `formatCells`, which saves through `saveRowInputs`.
   - Justification: The sprint fixes the sheet's Jira data, so there is no query for the user to write.
 
@@ -580,17 +580,18 @@
   - Status: ✅ Implemented. Not yet checked on a hosted Forge environment.
     - The chooser's Sprint Capacity card opens a sprint picker grouped Active, Future, Closed, starting on the active sprint. Sprints that already have a sheet are disabled and marked "(already has a sheet)".
     - The sheet shows one row per assignee with Available (hrs), Allocated, Remaining (hrs), Utilisation and custom columns. A missing estimate shows ⚠; hovering it names the person and says how many of their issues have no Original Estimate and what the hours count, e.g. "2 of Cassie's 5 issues in this sprint have no Original Estimate, so 4 hrs only counts the other 3." Rows saved before the counts were stored say "Some of Cassie's issues…" until the next refresh. Custom columns are inserted and deleted from the grid's right-click menu, and renamed by editing their header cell.
+    - Custom cells take text or formulas, worked out like the other grids. A formula's references follow their cell: when a refresh reorders people or a column is inserted, the letters and rows update; a reference to a deleted column or someone no longer in the sprint becomes `#REF!`. Allocated (hrs) with a missing estimate is text (`6 ⚠`), so a formula using it shows `#VALUE!`. Formulas saved before references were keyed stay as typed and work by position.
     - The header shows the sheet's sprint name in a purple lozenge after the sheet-type pill. Sheets made before the name was stored show `Sprint ID <id>`.
-  - How: `features/capacity/` holds the grid, row state and save queue. The picker sends `sprintName` with `createSheet`; `sprintLabel` (`capacityCells.ts`) picks the lozenge text from the sheet's config, and `WorkbookHeader` shows it in its `label` slot.
+  - How: `features/capacity/` holds the grid, row state and save queue. Formulas are saved with references by row key and column key (`grid/savedFormulas.ts`, shared with From Jira) and shown with A1 references for where things sit now. The picker sends `sprintName` with `createSheet`; `sprintLabel` (`capacityCells.ts`) picks the lozenge text from the sheet's config, and `WorkbookHeader` shows it in its `label` slot.
   - Justification: The tab name can be changed by anyone, so the sprint is shown from the sheet's own config.
 
 - Backend:
   - Status: ❌ Partly implemented.
     - Creation/config, paginated sprint selection and issue retrieval, allocation aggregation, row persistence/loading, manual inputs, refresh reconciliation and manual custom columns are implemented and covered by local tests.
-    - Custom formulas remain pending D5. Unattended sync is covered in section 1.4. Hosted Jira/SQL verification is outstanding.
+    - Custom formulas are stored as text like any custom value; the frontend works them out (D5 settled the same way as From Jira). Unattended sync is covered in section 1.4. Hosted Jira/SQL verification is outstanding.
     - The sprint's name is stored with the sheet when the frontend sends it. A second sheet for the same sprint is refused, and `listSprints` returns the sprints that already have one. Sheets made before the name was stored have no name; a sprint renamed in Jira keeps its old name on the sheet.
   - How: `services/sprint.ts`, `services/capacity.ts`, `repositories/jiraRows.ts`, `resolvers/capacity.ts`; the existing createSheet/getSheet/refreshSheet calls dispatch to the template path. `createSheet` fetches the sprint from Jira before inserting the sheet, so a Jira error creates no sheet; if storing the rows fails afterwards, the empty sheet stays and Refresh fills it. Migration `v3_015_capacity_operations` provides retry/concurrency guards. Remaining and Utilisation are worked out in the frontend (`capacityCells.ts`).
-  - Justification: Manual custom values are supported while formula semantics remain unresolved; incomplete estimates are flagged and never presented as confirmed zero-work capacity.
+  - Justification: Formula references are keyed by person and column, so a refresh that reorders people can't point a formula at someone else; incomplete estimates are flagged and never presented as confirmed zero-work capacity.
 
 ### 2.5 Import CSV
 
