@@ -371,6 +371,46 @@ test('refreshProject passes when only a cell fails', async () => {
     }), { repo: project, searchIssues: async () => [] });
 });
 
+test('refreshProject leaves currentUser() filters for a signed-in refresh', async () => {
+    const { project } = projectRepo();
+    const fromJira: SheetRow = {
+        id: 's4', projectId: '10000', name: 'Mine', type: 'from_jira', order: 3,
+        config: { jql: 'assignee = currentUser()', editorMode: 'raw' },
+    };
+    const blank: SheetRow = { id: 's2', projectId: '10000', name: 'Sheet 2', type: 'blank', order: 1 };
+    const saved: string[] = [];
+    const queries: string[] = [];
+    let fromJiraSearches = 0;
+    const mixed: typeof project = {
+        ...project,
+        listSheets: async () => [fromJira, blank],
+        findSheet: async (id) => [fromJira, blank].find((s) => s.id === id) ?? null,
+        listCells: async (id) => repoWith([
+            jqlRow(0, 0, 'assignee = currentUser()'),
+            jqlRow(1, 0, 'status = Done'),
+        ]).listCells(id),
+        saveResults: async (_id, saves) => {
+            saved.push(...saves.map((save) => `${save.rowIdx}:${save.result}`));
+            return saves.length;
+        },
+    };
+
+    await refreshProject('10000', mixed, fakeJira(async (jql) => {
+        queries.push(jql);
+        return 4;
+    }), { repo: project, searchIssues: async () => [] }, {
+        repo: {} as never,
+        searchIssues: async () => { fromJiraSearches++; return []; },
+    });
+
+    // the From Jira sheet is skipped, so its rows and custom values stay
+    assert.equal(fromJiraSearches, 0);
+    // only the cell that doesn't need a viewer asked jira and saved
+    assert.equal(queries.length, 1);
+    assert.ok(queries[0].includes('status = Done'));
+    assert.deepStrictEqual(saved, ['1:4']);
+});
+
 test('projectsForEvent reads the project from issue and worklog events', async () => {
     const noSprints = async () => { throw new Error('should not look up sprints'); };
 

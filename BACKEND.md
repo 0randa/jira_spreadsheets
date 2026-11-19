@@ -346,7 +346,7 @@ Only `clients/` should import `@forge/api`.
 
 Current Jira integration rules:
 - Use `api.asUser()` for viewer-scoped Jira reads. That covers everything a user does: queries, Refresh, sheet creation and lookups.
-- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. Nothing calls them until the trigger lands.
+- The background Jira-event path (#6) has no user, so it uses the `asApp` calls in `src/clients/jira.ts` (`appMetricJira`, `searchCapacityIssuesAsApp`). Its shared result relies on the equal-permissions assumption in §4.2. JQL using `currentUser()` means nobody to the app, so `refreshProject` skips those From Jira sheets and leaves those cells' counts as they were; only a viewer's Refresh updates them.
 - Project scoping is enforced in backend logic, not trusted to frontend JQL.
 - Count queries use Jira's approximate-count API and return `approximate: true`.
 - Jira validation errors may propagate to the caller.

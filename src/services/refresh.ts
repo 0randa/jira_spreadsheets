@@ -244,6 +244,12 @@ export const addSheetTimes = async (
 };
 
 /**
+ * JQL that only means something for a signed-in user.
+ * the background run searches as the app, so currentUser() matches nobody
+ */
+const NEEDS_VIEWER = /currentUser\s*\(/i;
+
+/**
  * Refreshes every sheet in a project, one after another.
  * the #6 trigger calls this as the app, with nobody watching.
  * every type goes through refreshProjectSheet, so imported sheets'
@@ -272,14 +278,35 @@ export const refreshProject = async (
 ): Promise<void> => {
   const errors: unknown[] = [];
 
+  // a cell needing a viewer fails on its own and keeps its last count
+  const failIfNeedsViewer = (jql: string) => {
+    if (NEEDS_VIEWER.test(jql)) throw new Error("Needs a signed-in user.");
+  };
+  const appJira: MetricJira = {
+    ...jira,
+    countIssues: async (jql) => {
+      failIfNeedsViewer(jql);
+      return jira.countIssues(jql);
+    },
+    searchPage: async (jql, fieldId, nextPageToken) => {
+      failIfNeedsViewer(jql);
+      return jira.searchPage(jql, fieldId, nextPageToken);
+    },
+  };
+
   // one at a time, so a big project doesn't flood jira
   for (const sheet of await repo.listSheets(projectId)) {
+    // its rows would all go, custom values with them. manual refresh only
+    const savedJql =
+      sheet.config && "jql" in sheet.config ? sheet.config.jql : "";
+    if (NEEDS_VIEWER.test(savedJql)) continue;
+
     try {
       await refreshProjectSheet(
         projectId,
         sheet.id,
         repo,
-        jira,
+        appJira,
         undefined,
         capacity,
         fromJira,
