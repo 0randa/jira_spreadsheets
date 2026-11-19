@@ -409,6 +409,10 @@
   overflow-wrap: anywhere;
 }
 
+.filterJqlEditor[aria-invalid='true'] {
+  border: 2px solid var(--ds-border-danger, #e2483d);
+}
+
 .filterJqlEditor:focus {
   outline: 2px solid var(--ds-border-focused, #388bff);
   outline-offset: 1px;
