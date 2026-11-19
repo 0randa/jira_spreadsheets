@@ -443,6 +443,7 @@
     - A failure shows e.g. "Couldn't insert the rows. The sheet was reloaded." next to Refresh, and reloads the sheet without retrying.
     - While a cell is unsaved or rejected, insert and delete show e.g. "Save or fix your changes before you insert rows." and change nothing.
     - Starting an insert or delete drops any Jira query or refresh still running on the sheet, so its answer can't land on a moved cell.
+    - Another viewer's save that arrives while an insert or delete is moving cells, and lands where a moved cell belongs, is dropped; that viewer sees the moved cell after the live update.
 
 - Frontend:
   - Status: ❌ Partly implemented.
