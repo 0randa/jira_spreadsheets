@@ -367,6 +367,8 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
           },
         },
       }
+    // the menu helpers are new each render but only read the grid ref and
+    // these two props, so rebuilding the menu on them is enough
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onChangeLines, isLocked])
 
