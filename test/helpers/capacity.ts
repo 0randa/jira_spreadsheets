@@ -103,14 +103,17 @@ export const capacityFixture = <R extends JiraRow = CapacityRow>() => {
         rows.delete(key);
       }
     },
-    completeCapacityRefresh: async (lease) => {
+    completeCapacityRefresh: async (lease, startedAt) => {
       check(lease);
-      sheet.lastSyncedAt = String(++ticks);
+      ++ticks;
+      sheet.lastSyncedAt = startedAt.toISOString();
       if (pending) {
         sheet.jiraChangedAt = String(ticks);
       }
       pending = false;
     },
+    hasSyncedSince: async (_sheetId, since) =>
+      sheet.lastSyncedAt != null && new Date(sheet.lastSyncedAt) > since,
     clearRowInputs: async (lease) => {
       check(lease);
       inputs.clear();

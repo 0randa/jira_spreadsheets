@@ -9,6 +9,7 @@ import type {
 } from "../../shared/api";
 import type { JiraRow, CapacityLease } from "../services/capacity";
 import type { CapacityRow } from "../services/sprint";
+import { toSqlTime } from "./cells";
 // Every write is fenced by a short-lived token. Expired invocations cannot write
 // over a newer refresh or recreate inputs after another operation removed a row.
 
@@ -249,25 +250,47 @@ export const deleteStaleJiraRows = async (
  * jira_changed_at only moves if rows actually changed
  *
  * @param lease the lease the write is fenced by
+ * @param startedAt when the Jira fetch began, so a later one can tell it's newer
  * @returns nothing
  * @throws if the lease expired
  */
 export const completeCapacityRefresh = async (
   lease: CapacityLease,
+  startedAt: Date,
 ): Promise<void> => {
   const { rows } = await sql
     .prepare<UpdateQueryResponse>(
       `UPDATE sheets SET
-    last_synced_at = CURRENT_TIMESTAMP(3),
+    last_synced_at = ?,
     jira_changed_at = CASE WHEN capacity_pending THEN CURRENT_TIMESTAMP(3) ELSE jira_changed_at END,
     capacity_pending = FALSE WHERE ${ACTIVE}`,
     )
-    .bindParams(...params(lease))
+    .bindParams(toSqlTime(startedAt), ...params(lease))
     .execute();
   // An unchanged millisecond can report zero affected rows; verify ownership separately.
   if (rows.affectedRows === 0) {
     await assertCapacityLease(lease);
   }
+};
+
+/**
+ * Checks whether a refresh that started after this time already finished.
+ *
+ * @param sheetId the Jira-backed sheet
+ * @param since when this refresh's Jira fetch began
+ * @returns true if the stored rows are newer than this fetch
+ */
+export const hasSyncedSince = async (
+  sheetId: string,
+  since: Date,
+): Promise<boolean> => {
+  const { rows } = await sql
+    .prepare<{ id: string }>(
+      "SELECT id FROM sheets WHERE id = ? AND last_synced_at > ?",
+    )
+    .bindParams(sheetId, toSqlTime(since))
+    .execute();
+  return rows.length > 0;
 };
 
 /**

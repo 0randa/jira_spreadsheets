@@ -531,3 +531,26 @@ test("a bad custom column position changes nothing", async () => {
   }
   expect(sheet.config?.customColumns).toHaveLength(1);
 });
+
+test("an older capacity fetch can't overwrite a newer refresh", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const { repo, rows } = capacityFixture();
+    vi.setSystemTime(1000);
+    let finishOld: (issues: CapacityIssue[]) => void = () => {};
+    const old = rebuildJiraRows("10000", "s1", repo, () =>
+      new Promise((resolve) => { finishOld = resolve; }));
+
+    // a later refresh lands first with the new estimate
+    vi.setSystemTime(2000);
+    await rebuildJiraRows("10000", "s1", repo, async () => [
+      issue("1", "alice", 16 * 3600),
+    ]);
+    finishOld([issue("1", "alice", 10 * 3600)]);
+
+    expect(await old).toEqual({ rowCount: 1, changed: false });
+    expect(rows.get("assignee:alice")?.jiraValues.allocatedHours).toBe(16);
+  } finally {
+    vi.useRealTimers();
+  }
+});

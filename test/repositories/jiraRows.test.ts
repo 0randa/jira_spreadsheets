@@ -22,7 +22,9 @@ import {
   acquireCapacityLease,
   assertCapacityLease,
   clearRowInputs,
+  completeCapacityRefresh,
   deleteColumnInputs,
+  hasSyncedSince,
   deleteStaleJiraRows,
   listJiraRows,
   listRowInputs,
@@ -257,4 +259,19 @@ test("clearing inputs is one fenced delete for the whole sheet", async () => {
   expect(query).not.toContain("row_key");
   expect(query).toContain("capacity_token = ?");
   expect(bindParams.mock.calls[0]).toEqual(["s1", "s1", "10000", "token"]);
+});
+
+test("a refresh saves its fetch start, and a later one can tell it's newer", async () => {
+  const startedAt = new Date("2026-11-19T10:00:00.123Z");
+  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
+  await completeCapacityRefresh(lease, startedAt);
+  expect(prepare.mock.calls[0][0]).toContain("last_synced_at = ?");
+  expect(bindParams.mock.calls[0]).toEqual([
+    "2026-11-19 10:00:00.123", "s1", "10000", "token",
+  ]);
+
+  execute.mockResolvedValueOnce({ rows: [{ id: "s1" }] });
+  expect(await hasSyncedSince("s1", startedAt)).toBe(true);
+  expect(prepare.mock.calls[1][0]).toContain("last_synced_at > ?");
+  expect(bindParams.mock.calls[1]).toEqual(["s1", "2026-11-19 10:00:00.123"]);
 });

@@ -74,7 +74,8 @@ const sameIssue = (
  * Reruns the sheet filter and reconciles the stored rows by issue id.
  * a normal refresh never touches custom values, replacing the filter
  * clears them all (after the user confirmed) and saves the new filter.
- * Jira runs before any write, so a bad filter changes nothing
+ * Jira runs before the lease and any write, so a bad filter changes nothing.
+ * a refresh whose filter changed, or that a later refresh beat, writes nothing
  *
  * @param projectId the project from Forge context
  * @param sheetId the From Jira sheet
@@ -92,21 +93,53 @@ export const rebuildFromJiraRows = async (
   repo: FromJiraRepo,
   searchIssues: SearchFromJira,
   replacement?: { jql: unknown; editorMode: unknown; confirmed: unknown },
-): Promise<SetFromJiraFilterResponse> =>
-  mutateTemplate(projectId, sheetId, repo, async (sheet, saved, lease) => {
-    if (sheet.type !== "from_jira" || !("jql" in saved)) {
+): Promise<SetFromJiraFilterResponse> => {
+  // noted before asking jira, so a refresh that started later always wins
+  const startedAt = new Date();
+  const sheet = await repo.findSheet(sheetId);
+  if (!sheet || sheet.projectId !== projectId) {
+    throw new Error("Sheet not found.");
+  }
+  if (sheet.type !== "from_jira" || !sheet.config || !("jql" in sheet.config)) {
+    throw new Error("This operation requires a From Jira sheet.");
+  }
+  const target = replacement
+    ? parseSheetConfig("from_jira", {
+        ...sheet.config,
+        jql: replacement.jql,
+        editorMode: replacement.editorMode,
+      })
+    : sheet.config;
+  if (!target || !("jql" in target)) {
+    throw new Error("Missing From Jira configuration.");
+  }
+
+  // jira can take seconds on a big project, so it runs before the lease:
+  // custom-value saves never wait behind the search
+  const issues = await searchIssues(scopeFromJiraJql(projectId, target.jql));
+  const rows: IssueRow[] = issues.map((jiraValues) => ({
+    rowKey: `issue:${jiraValues.issueId}`,
+    jiraValues,
+  }));
+
+  return mutateTemplate(projectId, sheetId, repo, async (current, saved, lease) => {
+    if (current.type !== "from_jira" || !("jql" in saved)) {
       throw new Error("This operation requires a From Jira sheet.");
     }
-    const config = replacement
-      ? parseSheetConfig("from_jira", {
-          ...saved,
-          jql: replacement.jql,
-          editorMode: replacement.editorMode,
-        })
-      : saved;
-    if (!config || !("jql" in config)) {
-      throw new Error("Missing From Jira configuration.");
+    if (!replacement) {
+      // the filter changed or a later refresh landed meanwhile, so theirs is newer
+      const stale =
+        saved.jql !== target.jql ||
+        (await repo.hasSyncedSince(sheetId, startedAt));
+      if (stale) {
+        const stored = await repo.listJiraRows(sheetId);
+        return { rowCount: stored.length, changed: false };
+      }
     }
+    // built from the latest config, so a column added meanwhile isn't lost
+    const config = replacement
+      ? { ...saved, jql: target.jql, editorMode: target.editorMode }
+      : saved;
     const replacing = config.jql !== saved.jql;
     const inputs = replacing ? await repo.listRowInputs(sheetId) : [];
     if (inputs.length && replacement?.confirmed !== true) {
@@ -114,20 +147,23 @@ export const rebuildFromJiraRows = async (
         "Confirm filter replacement to clear custom row values.",
       );
     }
-    const issues = await searchIssues(scopeFromJiraJql(projectId, config.jql));
-    const rows: IssueRow[] = issues.map((jiraValues) => ({
-      rowKey: `issue:${jiraValues.issueId}`,
-      jiraValues,
-    }));
     if (replacing) {
       // pending first so the change notice survives a partial failure
       await repo.markCapacityPending(lease);
       await repo.clearRowInputs(lease);
     }
-    const result = await writeJiraRows(sheetId, rows, lease, repo, sameIssue);
+    const result = await writeJiraRows(
+      sheetId,
+      rows,
+      lease,
+      repo,
+      sameIssue,
+      startedAt,
+    );
     if (replacement) await repo.writeFromJiraFilter(lease, config);
     return { ...result, changed: result.changed || replacing };
   });
+};
 
 /**
  * Creates a From Jira sheet filled with every issue the user can see.
