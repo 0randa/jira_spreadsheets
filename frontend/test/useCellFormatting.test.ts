@@ -60,6 +60,7 @@ const makeSession = (overrides: Partial<WorksheetSession> = {}): WorksheetSessio
 /** Stand-ins for a From Jira table and a capacity store; the hook only checks they're there. */
 const someTable = {} as TableState
 const someCapacity = {} as CapacityState
+
 /** A Blank Grid's cell state; the hook only queues formatting on it. */
 const queueFormatting = vi.fn()
 const isWaiting = vi.fn<(key: string) => boolean>(() => false)

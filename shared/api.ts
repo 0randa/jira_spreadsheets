@@ -252,6 +252,7 @@ export type SetFromJiraFilterRequest = {
   editorMode: EditorMode;
   confirmed?: boolean;
 };
+
 /** How many rows the filter gives, and whether that changed the sheet. */
 export type SetFromJiraFilterResponse = { rowCount: number; changed: boolean };
 
@@ -325,10 +326,13 @@ export type SheetMutationError = {
     message: string;
   };
 };
+
 /** invoke("renameSheet", payload). */
 export type RenameSheetRequest = { sheetId: string; name: string };
+
 /** The renamed tab, or why it failed. */
 export type RenameSheetResponse = { sheet: SheetSummary } | SheetMutationError;
+
 /** The deleted tab's id, or why it failed. */
 export type DeleteSheetResponse = { deletedSheetId: string } | SheetMutationError;
 

@@ -19,8 +19,10 @@ import { readSheetId } from "../utils/payload";
 
 /** Repo for refreshing Blank Grid and Import CSV sheets. */
 const repo: SheetRepo = { ...sheets, ...cells };
+
 /** Repo for refreshing Sprint Capacity sheets. */
 const capacityRepo = { ...sheets, ...jiraRows };
+
 /** Repo for refreshing From Jira sheets. */
 const fromJiraRepo = {
   ...sheets,

@@ -24,6 +24,7 @@ const NAME_ROW_KEY = 'header'
 /** Same A1 pattern as src/services/formulaRefs.ts: a "quoted string", or a ref with an optional :B2 end. */
 const REFERENCE =
   /"(?:[^"]|"")*"|(?<![A-Za-z0-9_.!$])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?(?![A-Za-z0-9_(])/g
+
 /** A saved ref, {{column key@row key}}, with an optional :{{…}} end. */
 const SAVED_REF =
   /"(?:[^"]|"")*"|\{\{(\$?)([^@}]+)@(\$?)([^}]+)\}\}(?::\{\{(\$?)([^@}]+)@(\$?)([^}]+)\}\})?/g
@@ -39,6 +40,7 @@ export const columnHeaders = (customColumns: CustomColumn[]) =>
 
 /** Where each column and row sits right now, by its stable key. */
 type Layout = { columnKeys: string[]; rowKeys: string[]; columnAt: Map<string, number>; rowAt: Map<string, number> }
+
 /**
  * Works out where every column and row sits right now.
  *

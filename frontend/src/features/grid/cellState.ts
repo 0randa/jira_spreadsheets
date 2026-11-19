@@ -5,10 +5,13 @@ import type { SaveQueue } from './saveQueue'
 
 /** One cell's saved input plus the text the grid shows for it. */
 export type CellSnapshot = { input: CellInput; display: string }
+
 /** One undoable user action: the cells before and after it. */
 export type CellAction = { before: CellSnapshot[]; after: CellSnapshot[] }
+
 /** A cell's revision when a query or refresh started, so late results can be dropped. */
 export type CellTicket = CellPosition & { revision: number }
+
 /** What the mounted grid gives cell state, so cell state never touches Handsontable. */
 type GridAdapter = {
   write: (cells: CellSnapshot[], source: 'cell-state' | 'refresh') => void

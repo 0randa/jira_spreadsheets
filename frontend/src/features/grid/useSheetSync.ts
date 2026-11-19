@@ -65,6 +65,7 @@ export function createRefreshController(sheetId: string, cells: CellState, onRef
     dispose: () => { alive = false; listeners.clear() },
   }
 }
+
 /** What createRefreshController gives back. */
 export type RefreshController = ReturnType<typeof createRefreshController>
 

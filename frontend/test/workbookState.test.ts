@@ -563,16 +563,19 @@ test('every sheet opens on A1 and keeps its own last cell across tab switches', 
 // ---- Sprint Capacity live sync ----
 
 const capacitySheet: SheetSummary = { id: 'c1', name: 'Sheet 4', type: 'sprint_capacity', order: 0 }
+
 /** A capacity row for one assignee with their allocated hours and Available Hours. */
 const capacityRow = (name: string, allocatedHours: number, available: number | null = null): SprintCapacityRow => ({
   rowKey: `user:${name}`,
   jiraValues: { name, allocatedHours, hasMissingEstimates: false },
   inputs: available === null ? {} : { available_hours: available },
 })
+
 /** The getSheet response for the capacity sheet. */
 const capacityResponse = (rows: SprintCapacityRow[], lastSyncedAt: string | null = null): GetSheetResponse => ({
   sheet: capacitySheet, cells: [], config: { sprintId: 7, customColumns: [] }, rows, lastSyncedAt,
 })
+
 /** Opens a workbook whose only sheet is the capacity sheet. */
 async function openCapacity(rows: SprintCapacityRow[]) {
   vi.mocked(listSheets).mockResolvedValue({ sheets: [capacitySheet] })

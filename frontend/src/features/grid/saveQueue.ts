@@ -12,8 +12,10 @@ export type SaveStatus = {
   retryable: boolean
   error: string | null
 }
+
 /** The parts of the queue other code may use: wait, retry and listen. */
 export type SaveHandle = Pick<SaveQueue, 'whenSaved' | 'retry' | 'onChange'>
+
 /** The status when nothing is waiting and nothing has failed. */
 export const SAVED_STATUS: SaveStatus = { pending: false, saving: false, unsaved: false, retryable: false, error: null }
 

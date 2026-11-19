@@ -13,6 +13,7 @@ type FieldConfig = {
 
 /** JQL word for a field with no value. */
 const EMPTY = 'EMPTY'
+
 /** JQL function for whoever is viewing. */
 const CURRENT_USER = 'currentUser()'
 

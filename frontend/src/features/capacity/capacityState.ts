@@ -248,5 +248,6 @@ export function createCapacityState(sheetId: string, response: GetSheetResponse)
   }
   return state
 }
+
 /** What createCapacityState gives back. */
 export type CapacityState = ReturnType<typeof createCapacityState>

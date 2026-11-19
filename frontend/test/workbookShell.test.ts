@@ -426,7 +426,6 @@ test('Refresh is disabled until the listed worksheet has loaded', async () => {
   expect(button('Refresh').props.disabled).toBe(false)
 })
 
-
 test('empty startup shows cards without Back or tabs; creation activates the persisted worksheet', async () => {
   vi.mocked(listSheets).mockResolvedValue({ sheets: [] })
   vi.mocked(createSheet).mockResolvedValue({ sheet: emptySheet.sheet })

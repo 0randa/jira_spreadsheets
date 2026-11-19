@@ -181,6 +181,7 @@ export function createTableState(sheetId: string, response: GetSheetResponse, on
     dispose() { alive = false; queue.dispose(); listeners.clear() },
   }
 }
+
 /** What createTableState gives back. */
 export type TableState = ReturnType<typeof createTableState>
 

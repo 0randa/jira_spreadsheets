@@ -62,6 +62,7 @@ const columnsCall = async (
  * @throws if the call fails or the reply is unexpected
  */
 export const addCustomColumn = (payload: AddCustomColumnRequest) => columnsCall('addCustomColumn', payload)
+
 /**
  * Renames a custom column on a From Jira sheet.
  * calls the renameCustomColumn resolver
@@ -71,6 +72,7 @@ export const addCustomColumn = (payload: AddCustomColumnRequest) => columnsCall(
  * @throws if the call fails or the reply is unexpected
  */
 export const renameCustomColumn = (payload: RenameCustomColumnRequest) => columnsCall('renameCustomColumn', payload)
+
 /**
  * Deletes a custom column from a From Jira sheet.
  * calls the deleteCustomColumn resolver

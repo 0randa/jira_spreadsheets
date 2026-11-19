@@ -4,6 +4,7 @@ import { errorMessage } from '@/utils'
 
 /** Splits the row key from the column key inside a queue key, a character that can't be in either. */
 const SEP = '\u0000'
+
 /**
  * Builds the key that names one cell in the queue's maps.
  *
@@ -137,7 +138,7 @@ export const createRowInputQueue = (
   return {
     enqueue: inputs => {
       if (!alive) return
-      for (const input of inputs) pending.set(keyOf(input), merge(pending.get(keyOf(input)), input))      
+      for (const input of inputs) pending.set(keyOf(input), merge(pending.get(keyOf(input)), input))
       if (inputs.length) flush()
     },
     prune: liveRowKeys => {

@@ -1201,7 +1201,6 @@ test("bad borders are rejected one by one, the rest still save", async () => {
   assert.deepStrictEqual(cells.map((cell) => cell.borders), [{ top: thin }]);
 });
 
-
 test("rename trims, persists metadata and preserves order and cells", async () => {
   const { repo } = fakeRepo();
   const id = await newSheet(repo);
@@ -1248,7 +1247,6 @@ test("delete preserves other worksheets, order and numbering; partial cleanup is
   expect(sheets[0].order).toBe(1);
   expect((await addSheet("10000", "blank", repo)).sheet).toMatchObject({ name: "Sheet 3", order: 2 });
 });
-
 
 test.each([
   ["blank", undefined, undefined],

@@ -20,10 +20,12 @@ import { buildProjectScopedJql } from "./query";
 
 /** A From Jira row as the repo stores it, one issue without its custom inputs. */
 export type IssueRow = Omit<FromJiraRow, "inputs">;
+
 /** Searches jira for a sheet's filter, gives back one set of display values per issue. */
 export type SearchFromJira = (
   jql: string,
 ) => Promise<FromJiraRow["jiraValues"][]>;
+
 /** Every repo call the From Jira services need, the template calls plus saving the filter. */
 export type FromJiraRepo = CapacityRepo<IssueRow> & {
   writeFromJiraFilter: (

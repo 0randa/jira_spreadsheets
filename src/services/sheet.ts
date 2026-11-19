@@ -27,30 +27,41 @@ import { isMetric } from "./query";
 import { parseCustomColumns, readName } from "./capacityConfig";
 /** Rows in a new sheet. */
 export const ROW_COUNT = 200;
+
 /** Columns in a new sheet. */
 export const COL_COUNT = 26;
+
 /** Longest text a cell or jql query can hold. */
 export const MAX_VALUE_LENGTH = 32767;
+
 /** Smallest font size a cell can have. */
 const MIN_FONT_SIZE = 8;
+
 /** Biggest font size a cell can have. */
 const MAX_FONT_SIZE = 72;
+
 /** A colour as #rrggbb. */
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
 /** A font name, never anything a style attribute could misread. */
 const FONT_FAMILY = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
+
 /** The horizontal alignments a cell can have. */
 const H_ALIGNS = ["left", "center", "right"];
+
 /** The sides of a cell border, saved in this order so the same borders always give the same json. */
 const BORDER_SIDES = ["top", "right", "bottom", "left"] as const;
+
 /** The line styles a cell border can have. */
 const BORDER_STYLES = ["thin", "medium", "thick", "dashed", "dotted", "double"];
+
 /** The true/false styles and the words their error messages use. */
 const FLAG_FIELDS = [
   ["isBold", "Bold"],
   ["isItalic", "Italic"],
   ["isStrikethrough", "Strikethrough"],
 ] as const;
+
 /** Every format part a cell write can carry. */
 const FORMAT_FIELDS = [
   "isBold",

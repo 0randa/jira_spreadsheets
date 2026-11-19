@@ -536,7 +536,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
      * @param row the grid row
      * @param col the grid column
      */
-     const styleCapacityCell = (
+    const styleCapacityCell = (
       td: HTMLTableCellElement,
       row: number,
       col: number,
