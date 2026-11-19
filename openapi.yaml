@@ -29,12 +29,10 @@ info:
 
     Plain-English guide: `BACKEND.md` in the repo root.
 tags:
-  - name: Helpers
-    description: Small checks, in `src/resolvers/host.ts`
   - name: Sheet
     description: Tabs, loading and saving cells, in `src/resolvers/sheet.ts`
   - name: Jira
-    description: Count Jira issues, in `src/resolvers/query.ts` and `host.ts`
+    description: Count Jira issues, in `src/resolvers/query.ts`
   - name: Refresh
     description: Re-run JQL cells, in `src/resolvers/refresh.ts`
   - name: Realtime
@@ -259,41 +257,6 @@ paths:
           $ref: '#/components/responses/CustomColumns'
         default:
           $ref: '#/components/responses/Failed'
-  /ping:
-    post:
-      tags: [Helpers]
-      operationId: ping
-      summary: Check the backend is reachable
-      description: '`invoke("ping")`. Sends nothing.'
-      responses:
-        "200":
-          description: The backend answered
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [ok]
-                properties:
-                  ok:
-                    type: boolean
-                    enum: [true]
-
-  /getContext:
-    post:
-      tags: [Helpers]
-      operationId: getContext
-      summary: Which project and user am I?
-      description: '`invoke("getContext")`. Sends nothing.'
-      responses:
-        "200":
-          description: The project and user from Forge's context
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProjectContext"
-        default:
-          $ref: "#/components/responses/Failed"
-
   /listSheets:
     post:
       tags: [Sheet]
@@ -783,28 +746,6 @@ paths:
         default:
           $ref: "#/components/responses/Failed"
 
-  /countProjectIssues:
-    post:
-      tags: [Jira]
-      operationId: countProjectIssues
-      summary: Count every issue in this project
-      description: '`invoke("countProjectIssues")`. Sends nothing. Asks Jira as the viewing user.'
-      responses:
-        "200":
-          description: The number of issues the viewer can see in the project
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [count]
-                properties:
-                  count:
-                    type: integer
-                    minimum: 0
-                    example: 42
-        default:
-          $ref: "#/components/responses/Failed"
-
   /getFilterOptions:
     post:
       tags: [Jira]
@@ -1124,24 +1065,6 @@ components:
         message:
           type: string
           example: Sheet not found.
-
-    ProjectContext:
-      type: object
-      required: [projectId, projectKey, accountId]
-      properties:
-        projectId:
-          type: string
-          description: Use this for anything stored or searched. It never changes.
-          example: "10000"
-        projectKey:
-          type: string
-          description: For showing to people only. It can change.
-          example: MSD
-        accountId:
-          type: string
-          nullable: true
-          description: The viewing user's Atlassian account ID
-          example: 5b10ac8d82e05b22cc7d4ef5
 
     JqlValue:
       type: object

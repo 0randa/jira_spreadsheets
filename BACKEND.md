@@ -82,7 +82,7 @@ Everything else remains ordinary TypeScript. Resolvers pass real repository/clie
 | Area | Files | Responsibility |
 |---|---|---|
 | `index.ts` | | Registers exports in `resolverModules`; export name becomes the `invoke` name |
-| `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Validate payloads, read trusted context, call services |
+| `resolvers/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Validate payloads, read trusted context, call services |
 | `services/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Application logic and orchestration |
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL access and migrations |
 | `clients/` | `jira.ts`, `jiraResponse.ts`, `queue.ts` | Jira REST access, Jira-response handling, and the Forge async queue (`@forge/events`) |
@@ -115,7 +115,6 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `insertColumns` | `{ sheetId, startCol, count }` | Insert blank Blank/Import CSV columns, move cells from there on right and rewrite formula references; refuses if a column pushed off the end isn't blank; returns the sheet like `getSheet` |
 | `insertRows` | `{ sheetId, startRow, count }` | Insert blank Blank/Import CSV rows, move cells from there on down and rewrite formula references; refuses if a row pushed off the end isn't blank; returns the sheet like `getSheet` |
 | `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
-| `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
 | `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells or rebuild Jira-backed template rows |
 | `setFromJiraFilter` | `{ sheetId, jql, editorMode, confirmed? }` | Validate and save a From Jira filter, reconciling rows and clearing custom values on deliberate replacement |

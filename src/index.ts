@@ -3,7 +3,6 @@
  */
 
 import Resolver from "@forge/resolver";
-import * as host from "./resolvers/host";
 import * as query from "./resolvers/query";
 import * as sheet from "./resolvers/sheet";
 import * as refresh from "./resolvers/refresh";
@@ -14,9 +13,8 @@ import * as fromJira from "./resolvers/fromJira";
 import * as csvImport from "./resolvers/importCsv";
 import * as realtime from "./resolvers/realtime";
 
-// todo: when u create a new file, add it here like how I did with host
+/** Every resolver file. A new one has to be added here to be callable. */
 const resolverModules = [
-  host,
   query,
   sheet,
   refresh,

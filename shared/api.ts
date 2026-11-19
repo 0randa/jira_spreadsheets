@@ -5,20 +5,14 @@
  * bundle. keep it types only, no runtime code
  */
 
-// ---- helpers (src/resolvers/host.ts) ----
+// ---- context ----
 
-// invoke("ping")
-export type PingResponse = { ok: true };
-
-// invoke("getContext"), also what getProjectContext returns on the backend
+// what getProjectContext returns on the backend
 export type ProjectContext = {
   projectId: string;
   projectKey: string;
   accountId: string | null;
 };
-
-// invoke("countProjectIssues")
-export type CountProjectIssuesResponse = { count: number };
 
 // ---- cells ----
 
@@ -292,15 +286,12 @@ export type SheetMutationError = {
 };
 export type RenameSheetRequest = { sheetId: string; name: string };
 export type RenameSheetResponse = { sheet: SheetSummary } | SheetMutationError;
-export type DeleteSheetRequest = { sheetId: string };
 export type DeleteSheetResponse = { deletedSheetId: string } | SheetMutationError;
-
-// invoke("getSheet", payload)
-export type GetSheetRequest = { sheetId: string };
 
 // column index ("0" = A) to width in pixels, unlisted columns use the default
 export type ColumnWidths = Record<string, number>;
 
+// invoke("getSheet", { sheetId })
 export type GetSheetResponse = {
   sheet: SheetSummary;
   config?: SprintCapacityConfig | FromJiraConfig;
@@ -316,7 +307,6 @@ export type GetSheetResponse = {
 };
 
 // invoke("markSheetSeen", payload), after the sheet is on screen
-export type MarkSheetSeenRequest = { sheetId: string };
 export type MarkSheetSeenResponse = { ok: true };
 
 // invoke("getRealtimeToken"), then subscribeGlobal(channel, cb, { token }).
@@ -348,12 +338,6 @@ export type SaveCellsResponse = {
 };
 
 // invoke("deleteColumns", payload)
-export type DeleteColumnsRequest = {
-  sheetId: string;
-  startCol: number; // 0-based, first column to delete
-  count: number; // how many columns, at least 1
-};
-
 // the whole sheet after the delete. its own name, like every call here,
 // so it can change later without touching getSheet
 export type DeleteColumnsResponse = GetSheetResponse;
@@ -367,32 +351,14 @@ export type SaveSheetLayoutRequest = {
 export type SaveSheetLayoutResponse = { columnWidths: ColumnWidths };
 
 // invoke("deleteRows", payload)
-export type DeleteRowsRequest = {
-  sheetId: string;
-  startRow: number; // 0-based, first row to delete
-  count: number; // how many rows, at least 1
-};
-
 // the whole sheet after the delete, named like DeleteColumnsResponse
 export type DeleteRowsResponse = GetSheetResponse;
 
 // invoke("insertColumns", payload)
-export type InsertColumnsRequest = {
-  sheetId: string;
-  startCol: number; // 0-based, where the new columns go
-  count: number; // how many columns, at least 1
-};
-
 // the whole sheet after the insert, named like DeleteColumnsResponse
 export type InsertColumnsResponse = GetSheetResponse;
 
 // invoke("insertRows", payload)
-export type InsertRowsRequest = {
-  sheetId: string;
-  startRow: number; // 0-based, where the new rows go
-  count: number; // how many rows, at least 1
-};
-
 // the whole sheet after the insert, named like DeleteColumnsResponse
 export type InsertRowsResponse = GetSheetResponse;
 
@@ -419,7 +385,6 @@ export type RefreshResult =
   | { cell: string; ok: false; error: string };
 
 // invoke("refreshSheet", payload), reruns that tab's jql cells
-export type RefreshSheetRequest = { sheetId: string };
 
 export type RefreshSheetResponse = {
   results: RefreshResult[];
