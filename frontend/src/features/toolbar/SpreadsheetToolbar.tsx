@@ -30,7 +30,8 @@ import DropdownItemGroup from '@atlaskit/dropdown-menu/dropdown-menu-item-group'
  */
 type Props = {
   selectedCell: React.MutableRefObject<CellPosition | null>
-  onToggleFormatting: (position: CellPosition, formatting: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => void
+  // value is the new font, size or colour; bold, italic and strikethrough leave it out
+  onToggleFormatting: (position: CellPosition, formatting: FontProperty, value?: string | number | null) => void
   // null clears the fill
   onSetFillColor: (position: CellPosition, fillColor: string | null) => void
   onSetAlign: (position: CellPosition, hAlign: HAlign) => void
@@ -127,6 +128,9 @@ function ToolbarPopup({
 /** The ⋮ button's width, plus the separator after it (1px line and 4px margins). */
 const moreButtonWidth = 32 + 9
 
+/** Above Atlaskit's popups, so the font size menu isn't hidden behind them. */
+const fontSizeMenuZIndex = 9999
+
 /**
  * The toolbar above the grid.
  * undo/redo, copy/paste, font, text style, colours, borders, align, Sum
@@ -195,13 +199,11 @@ export function SpreadsheetToolbar({
    * does nothing when no cell is selected
    *
    * @param formatting which font setting to change
-   * @param font the new font, only for fontFamily
-   * @param fontSize the new size, only for fontSize
-   * @param fontColor the new colour, only for fontColor
+   * @param value the new font, size or colour; left out for bold, italic and strikethrough
    */
-  const toggleFormatting = (formatting: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
+  const toggleFormatting = (formatting: FontProperty, value?: string | number | null) => {
     const position = selectedCell.current
-    if (position) onToggleFormatting(position, formatting, font, fontSize, fontColor)
+    if (position) onToggleFormatting(position, formatting, value)
   }
 
   /**
@@ -209,14 +211,14 @@ export function SpreadsheetToolbar({
    *
    * @param font the font name, e.g. Arial
    */
-  const setFont = (font: string) => toggleFormatting('fontFamily', font, null, null)
+  const setFont = (font: string) => toggleFormatting('fontFamily', font)
 
   /**
    * Sets the selected cell's font size.
    *
    * @param fontSize the size in px
    */
-  const setFontSize = (fontSize: number) => toggleFormatting('fontSize', null, fontSize, null)
+  const setFontSize = (fontSize: number) => toggleFormatting('fontSize', fontSize)
 
   /**
    * Sets the selected cell's text colour to the clicked swatch, then closes the popup.
@@ -225,7 +227,7 @@ export function SpreadsheetToolbar({
    * @throws if the swatch's colour can't be read
    */
   const setFontColor = (event: React.MouseEvent<HTMLButtonElement>) => {
-    toggleFormatting('fontColor', null, null, resolvedSwatchColor(event.currentTarget))
+    toggleFormatting('fontColor', resolvedSwatchColor(event.currentTarget))
     setColourOpen(false)
   }
 
@@ -273,9 +275,6 @@ export function SpreadsheetToolbar({
     setBorderOpen(false)
   }
 
-  // sheets that can't save formatting grey out the format controls
-  const formatDisabled = !canFormat
-
   // the align button shows the selected cell's alignment, left when it has none
   const currentAlign = selectedAlign(selectedCell.current)
   let alignIcon = AlignLeftIcon
@@ -288,7 +287,6 @@ export function SpreadsheetToolbar({
   /** Undo/redo and copy/paste. */
   const historyControls = (
     <>
-      {/* Undo and redo */}
       <IconButton
         appearance="subtle"
         icon={UndoIconExp}
@@ -304,7 +302,6 @@ export function SpreadsheetToolbar({
         onClick={onRedo}
       />
 
-      {/* Copy and paste */}
       <IconButton
         appearance="subtle"
         icon={CopyIconExp}
@@ -325,7 +322,6 @@ export function SpreadsheetToolbar({
   /** The font menu and font size picker. */
   const fontControls = (
     <>
-      {/* Font family dropdown */}
       <Tooltip content="Font">
         {canFormat ? <DropdownMenu
           trigger={selectedFont(selectedCell.current) ?? 'Arial'}
@@ -338,7 +334,6 @@ export function SpreadsheetToolbar({
         </DropdownMenu> : <Button isDisabled>Arial</Button>}
       </Tooltip>
 
-      {/* Font size dropdown */}
       <Tooltip content="Font size">
         <div className={styles.fontSize}>
           <Select
@@ -347,9 +342,9 @@ export function SpreadsheetToolbar({
             value={textSizes.find(o => o.value === selectedSize(selectedCell.current)) ?? textSizes[3]}
             spacing="compact"
             isSearchable={false}
-            isDisabled={formatDisabled}
+            isDisabled={!canFormat}
             menuPortalTarget={document.body}
-            styles={{ menuPortal: base => ({ ...base, zIndex: 9999 }) }}
+            styles={{ menuPortal: base => ({ ...base, zIndex: fontSizeMenuZIndex }) }}
             onChange={option => {
               if (option) setFontSize(option.value)
             }}
@@ -362,33 +357,31 @@ export function SpreadsheetToolbar({
   /** Bold, italics, strikethrough and text colour. */
   const textStyleControls = (
     <>
-      {/* Bold, italics and strikethrough */}
       <IconButton
         appearance="subtle"
         icon={BoldIcon}
         label="Bold"
         isTooltipDisabled={false}
-        isDisabled={formatDisabled}
-        onClick={() => toggleFormatting('isBold', null, null, null)}
+        isDisabled={!canFormat}
+        onClick={() => toggleFormatting('isBold')}
       />
       <IconButton
         appearance="subtle"
         icon={ItalicsIcon}
         label="Italics"
         isTooltipDisabled={false}
-        isDisabled={formatDisabled}
-        onClick={() => toggleFormatting('isItalic', null, null, null)}
+        isDisabled={!canFormat}
+        onClick={() => toggleFormatting('isItalic')}
       />
       <IconButton
         appearance="subtle"
         icon={StrikethroughIcon}
         label="Strikethrough"
         isTooltipDisabled={false}
-        isDisabled={formatDisabled}
-        onClick={() => toggleFormatting('isStrikethrough', null, null, null)}
+        isDisabled={!canFormat}
+        onClick={() => toggleFormatting('isStrikethrough')}
       />
 
-      {/* Text colour */}
       <ToolbarPopup
         isOpen={colourOpen}
         onToggle={() => setColourOpen(open => !open)}
@@ -396,7 +389,7 @@ export function SpreadsheetToolbar({
         icon={TextColourIcon}
         label="Text Colour"
         contentLabel="Text colour"
-        isDisabled={formatDisabled}
+        isDisabled={!canFormat}
       >
         <div className={styles.popupBody}>
           <b>Text colour</b>
@@ -419,14 +412,13 @@ export function SpreadsheetToolbar({
   /** Fill colour and borders. */
   const colourControls = (
     <>
-      {/* Fill colour */}
       <ToolbarPopup
         isOpen={fillOpen}
         onToggle={() => setFillOpen(open => !open)}
         onClose={() => setFillOpen(false)}
         icon={FillColourIcon}
         label="Fill colour"
-        isDisabled={formatDisabled}
+        isDisabled={!canFormat}
       >
         <div className={styles.popupBody}>
           {/* like Excel: No fill first, then the colour rows */}
@@ -448,14 +440,14 @@ export function SpreadsheetToolbar({
         </div>
       </ToolbarPopup>
 
-      {/* Borders: icon-only buttons, one row per group, names on hover */}
+      {/* icon-only buttons, one row per group, names on hover */}
       <ToolbarPopup
         isOpen={borderOpen}
         onToggle={() => setBorderOpen(open => !open)}
         onClose={() => setBorderOpen(false)}
         icon={BorderIcon}
         label="Borders"
-        isDisabled={formatDisabled}
+        isDisabled={!canFormat}
       >
         <div className={styles.borderGrid} role="group" aria-label="Borders">
           {borderOptionGroups.map((group, groupIndex) => (
@@ -483,53 +475,47 @@ export function SpreadsheetToolbar({
 
   /** The text align menu. */
   const alignControls = (
-    <>
-      {/* Text align */}
-      {!formatDisabled ? <DropdownMenu<HTMLButtonElement>
-        trigger={({ triggerRef, ...triggerProps }) => (
-          <IconButton
-            {...triggerProps}
-            ref={triggerRef}
-            appearance="subtle"
-            icon={alignIcon}
-            label="Text align"
-            isTooltipDisabled={false}
-          />
-        )}
-      >
-        <DropdownItemGroup>
-          <DropdownItem elemBefore={<AlignLeftIcon label="" />} onClick={() => setAlign('left')}>Align left</DropdownItem>
-          <DropdownItem elemBefore={<AlignCenterIcon label="" />} onClick={() => setAlign('center')}>Align centre</DropdownItem>
-          <DropdownItem elemBefore={<AlignRightIcon label="" />} onClick={() => setAlign('right')}>Align right</DropdownItem>
-        </DropdownItemGroup>
-      </DropdownMenu> : <IconButton appearance="subtle" icon={AlignLeftIcon} label="Text align" isTooltipDisabled={false} isDisabled />}
-    </>
+    canFormat ? <DropdownMenu<HTMLButtonElement>
+      trigger={({ triggerRef, ...triggerProps }) => (
+        <IconButton
+          {...triggerProps}
+          ref={triggerRef}
+          appearance="subtle"
+          icon={alignIcon}
+          label="Text align"
+          isTooltipDisabled={false}
+        />
+      )}
+    >
+      <DropdownItemGroup>
+        <DropdownItem elemBefore={<AlignLeftIcon label="" />} onClick={() => setAlign('left')}>Align left</DropdownItem>
+        <DropdownItem elemBefore={<AlignCenterIcon label="" />} onClick={() => setAlign('center')}>Align centre</DropdownItem>
+        <DropdownItem elemBefore={<AlignRightIcon label="" />} onClick={() => setAlign('right')}>Align right</DropdownItem>
+      </DropdownItemGroup>
+    </DropdownMenu> : <IconButton appearance="subtle" icon={AlignLeftIcon} label="Text align" isTooltipDisabled={false} isDisabled />
   )
 
   /** The Sum button and its popup. */
   const sumControl = (
-    <>
-      {/* Sum menu */}
-      <DropdownMenu<HTMLButtonElement>
-        trigger={({ triggerRef, ...triggerProps }) => (
-          <IconButton
-            {...triggerProps}
-            ref={triggerRef}
-            appearance="subtle"
-            icon={SumIcon}
-            label="Sum"
-            isTooltipDisabled={false}
-            isDisabled={formatDisabled}
-          />
-        )}
-      >
-        <DropdownItemGroup>
-          {AUTO_SUM_FUNCTIONS.map(item => (
-            <DropdownItem key={item.fn} onClick={() => onAutoSum(item.fn)}>{item.label}</DropdownItem>
-          ))}
-        </DropdownItemGroup>
-      </DropdownMenu>
-    </>
+    <DropdownMenu<HTMLButtonElement>
+      trigger={({ triggerRef, ...triggerProps }) => (
+        <IconButton
+          {...triggerProps}
+          ref={triggerRef}
+          appearance="subtle"
+          icon={SumIcon}
+          label="Sum"
+          isTooltipDisabled={false}
+          isDisabled={!canFormat}
+        />
+      )}
+    >
+      <DropdownItemGroup>
+        {AUTO_SUM_FUNCTIONS.map(item => (
+          <DropdownItem key={item.fn} onClick={() => onAutoSum(item.fn)}>{item.label}</DropdownItem>
+        ))}
+      </DropdownItemGroup>
+    </DropdownMenu>
   )
 
   /** The formatting groups, in toolbar order. ones that don't fit fold into ⋮ from the right. */
@@ -560,7 +546,6 @@ export function SpreadsheetToolbar({
         </div>
       ))}
 
-      {/* More tools: the groups that don't fit */}
       {hasFoldedGroups && (
         <>
           <ToolbarPopup
@@ -584,7 +569,6 @@ export function SpreadsheetToolbar({
         </>
       )}
 
-      {/* JQL control: always in the row */}
       <div className={styles.group} ref={queryRef}>
         {queryControl}
       </div>

@@ -30,7 +30,13 @@ const touchingSides = [
  * @property next its full formatting, shown straight away
  * @property input just the changed field, as the save queue sends it
  */
-export type FormatChange = { position: CellPosition; next: CellFormatting; input: CellInput }
+type FormatChange = { position: CellPosition; next: CellFormatting; input: CellInput }
+
+/** The formatting fields setField can change. */
+type FormattingField = FontProperty | 'fillColor' | 'hAlign'
+
+/** A new value for one formatting field. */
+type FieldValue = string | number | boolean | null
 
 /**
  * Whether the toolbar can format the open sheet's cells here.
@@ -49,7 +55,7 @@ export const canFormatCells = (session: WorksheetSession) =>
  * @param input the change as the save queue would send it
  * @returns just its format parts
  */
-export const formatPartsOf = (input: CellInput): RowInputFormat => {
+const formatPartsOf = (input: CellInput): RowInputFormat => {
   const format: RowInputFormat = {}
   if (input.isBold !== undefined) format.isBold = input.isBold
   if (input.isItalic !== undefined) format.isItalic = input.isItalic
@@ -187,9 +193,9 @@ export function useCellFormatting(
     }
 
     return formatting
-    // overridesFor reads the cell state, which only changes along with savedCells
+    // overridesFor reads the cell state, which only changes along with load
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load, sessionId, savedCells, formatOverridesBySheet])
+  }, [load, sessionId, formatOverridesBySheet])
 
   /**
    * A cell's formatting as shown now.
@@ -202,21 +208,19 @@ export function useCellFormatting(
     const grid = rowGrid()
     if (grid) return rowFormatToFormatting(grid.getFormat(position))
 
+    // cellFormatting already holds every saved cell, so a miss means defaults
     const shown = cellFormatting.get(cellKey(position.rowIdx, position.colIdx))
     if (shown) return shown
-
-    const savedCells = load?.state === 'ready' && 'cells' in load ? load.cells : []
-    const cell = savedCells.find(cell => cell.rowIdx === position.rowIdx && cell.colIdx === position.colIdx)
     return {
-      isBold: cell?.isBold ?? false,
-      isItalic: cell?.isItalic ?? false,
-      isStrikethrough: cell?.isStrikethrough ?? false,
-      fontFamily: cell?.fontFamily ?? 'Arial',
-      fontSize: cell?.fontSize ?? null,
-      fontColor: cell?.fontColor ?? null,
-      fillColor: cell?.fillColor ?? null,
-      hAlign: cell?.hAlign ?? null,
-      borders: cell?.borders ?? null,
+      isBold: false,
+      isItalic: false,
+      isStrikethrough: false,
+      fontFamily: 'Arial',
+      fontSize: null,
+      fontColor: null,
+      fillColor: null,
+      hAlign: null,
+      borders: null,
     }
   }
 
@@ -266,6 +270,24 @@ export function useCellFormatting(
   }
 
   /**
+   * Sets one formatting field to the same value on every selected cell.
+   *
+   * @param position the active cell
+   * @param field which formatting field to set
+   * @param value the new value
+   */
+  const setField = (position: CellPosition, field: FormattingField, value: FieldValue) => {
+    if (!session || !canFormatCells(session)) return
+
+    const changes: FormatChange[] = []
+    for (const cell of cellsInRanges(selectedRanges(position))) {
+      const next = { ...currentFormatting(cell), [field]: value }
+      changes.push({ position: cell, next, input: { ...cell, [field]: value } })
+    }
+    saveFormatting(session.id, changes)
+  }
+
+  /**
    * Changes one font setting on every selected cell from the toolbar.
    * bold, italic and strikethrough follow the active cell like Excel:
    * on there turns it off everywhere, off turns it on everywhere.
@@ -273,47 +295,13 @@ export function useCellFormatting(
    *
    * @param position the active cell
    * @param property which font setting to change
-   * @param font the new font, only for fontFamily
-   * @param fontSize the new size, only for fontSize
-   * @param fontColor the new colour, only for fontColor
+   * @param value the new font, size or colour; unused for bold, italic and strikethrough
    */
-  const toggleFormatting = (position: CellPosition, property: FontProperty, font: string | null, fontSize: number | null, fontColor: string | null) => {
-    if (!session || !canFormatCells(session)) return
-
+  const toggleFormatting = (position: CellPosition, property: FontProperty, value: FieldValue = null) => {
+    const isToggle = property === 'isBold' || property === 'isItalic' || property === 'isStrikethrough'
     // decided once from the active cell, so every cell ends up the same
-    const isOn = property === 'isBold' || property === 'isItalic' || property === 'isStrikethrough'
-      ? !currentFormatting(position)[property]
-      : false
-
-    const changes: FormatChange[] = []
-    for (const cell of cellsInRanges(selectedRanges(position))) {
-      const current = currentFormatting(cell)
-      let next: CellFormatting
-      let input: CellInput
-      switch (property) {
-        case 'fontFamily':
-          next = { ...current, fontFamily: font }
-          input = { ...cell, fontFamily: font }
-          break
-        case 'fontSize':
-          next = { ...current, fontSize: fontSize }
-          input = { ...cell, fontSize: fontSize }
-          break
-        case 'fontColor':
-          next = { ...current, fontColor: fontColor }
-          input = { ...cell, fontColor: fontColor }
-          break
-        case 'isBold':
-        case 'isItalic':
-        case 'isStrikethrough':
-          next = { ...current, [property]: isOn }
-          input = { ...cell, [property]: isOn }
-          break
-      }
-      changes.push({ position: cell, next, input })
-    }
-
-    saveFormatting(session.id, changes)
+    const newValue = isToggle ? !currentFormatting(position)[property] : value
+    setField(position, property, newValue)
   }
 
   /**
@@ -323,14 +311,7 @@ export function useCellFormatting(
    * @param fillColor a #RRGGBB colour, or null to clear the fill
    */
   const setFillColor = (position: CellPosition, fillColor: string | null) => {
-    if (!session || !canFormatCells(session)) return
-
-    const changes: FormatChange[] = []
-    for (const cell of cellsInRanges(selectedRanges(position))) {
-      const next = { ...currentFormatting(cell), fillColor: fillColor }
-      changes.push({ position: cell, next, input: { ...cell, fillColor: fillColor } })
-    }
-    saveFormatting(session.id, changes)
+    setField(position, 'fillColor', fillColor)
   }
 
   /**
@@ -340,14 +321,7 @@ export function useCellFormatting(
    * @param hAlign left, center or right
    */
   const setAlign = (position: CellPosition, hAlign: HAlign) => {
-    if (!session || !canFormatCells(session)) return
-
-    const changes: FormatChange[] = []
-    for (const cell of cellsInRanges(selectedRanges(position))) {
-      const next = { ...currentFormatting(cell), hAlign: hAlign }
-      changes.push({ position: cell, next, input: { ...cell, hAlign: hAlign } })
-    }
-    saveFormatting(session.id, changes)
+    setField(position, 'hAlign', hAlign)
   }
 
   /**

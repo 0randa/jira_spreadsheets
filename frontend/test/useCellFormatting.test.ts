@@ -204,7 +204,7 @@ describe('useCellFormatting', () => {
   const formatEverything = async () => {
     const a1 = { rowIdx: 0, colIdx: 0 }
     await act(async () => {
-      formatting.toggleFormatting(a1, 'isBold', null, null, null)
+      formatting.toggleFormatting(a1, 'isBold')
       formatting.setFillColor(a1, '#ABCDEF')
       formatting.setAlign(a1, 'center')
       formatting.setBorder(a1, { bottom: 'thick' }, false)
@@ -243,7 +243,7 @@ describe('useCellFormatting', () => {
 
     await act(async () => {
       // the active cell is bold already, so this turns bold off everywhere
-      formatting.toggleFormatting({ rowIdx: 1, colIdx: 6 }, 'isBold', null, null, null)
+      formatting.toggleFormatting({ rowIdx: 1, colIdx: 6 }, 'isBold')
       formatting.setFillColor({ rowIdx: 1, colIdx: 6 }, '#ABCDEF')
     })
 
@@ -294,7 +294,7 @@ describe('useCellFormatting', () => {
       return null
     }
     act(() => { renderer = create(createElement(Probe)) })
-    await act(async () => { formatting.toggleFormatting({ rowIdx: 0, colIdx: 0 }, 'isBold', null, null, null) })
+    await act(async () => { formatting.toggleFormatting({ rowIdx: 0, colIdx: 0 }, 'isBold') })
     expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(true)
 
     current = { ...current, load: { ...current.load, cells } as WorksheetSession['load'] }
