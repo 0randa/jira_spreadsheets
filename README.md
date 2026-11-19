@@ -370,7 +370,7 @@ We test in three layers. The fast unit tests run on every merge request; the bro
 | Browser regression | Playwright (Chromium) | `frontend/browser-tests/` | Real Handsontable editing, paste, undo/redo with formulas, focus and keyboard use, popups under StrictMode, rename/delete flows, late query results not overwriting newer edits | `npm run test:browser --prefix frontend` |
 | Manual | Jira (`andy-dev` etc.) | — | Real Jira data and permissions, Forge SQL, Realtime, light/dark themes, the deployed bundle | See [FRONTEND.md § 5](FRONTEND.md#5-verification) |
 
-`npm test` runs both unit layers, and `npm run validate` adds lint, typecheck and build. Before opening a merge request, run `npm run validate:browser` on the host: it runs `npm run validate` and then the browser suite, so the suite doesn't go stale. CI runs only `npm run validate` (Section 7), because its `node:24-alpine` image has no Chromium or system libraries.
+`npm test` runs both unit layers, and `npm run validate` adds lint, typecheck and build. Before opening a merge request, run `npm run validate:browser` on the host: it runs `npm run validate` and then the browser suite, so the suite doesn't go stale. CI runs `npm run validate` and, in a separate `node:24-bookworm` job, the browser suite (Section 7).
 
 ### What's mocked, and why
 
@@ -971,7 +971,7 @@ Production is separate from normal development.
 - implemented root validation scripts (run from repository root after installing dependencies)
   - `npm run validate` runs `npm run lint && npm run typecheck:backend && npm test && npm run build`
   - `npm run validate:forge` runs `npm run validate && forge lint`
-  - `npm run validate:browser` runs `npm run validate && npm run test:browser --prefix frontend` (host only; needs `npx playwright install chromium` once, takes about 45 seconds, and CI does not run it)
+  - `npm run validate:browser` runs `npm run validate && npm run test:browser --prefix frontend` (host only; needs `npx playwright install chromium` once, takes about 45 seconds; CI runs the browser part in its own job)
   - frontend build already checks frontend application, tooling, and test TypeScript
   - all scripts stop on failure; neither installs dependencies, starts servers, deploys, or performs Git operations
   - `validate` needs no Forge credentials; `validate:forge` additionally requires Forge CLI authentication and app access
@@ -980,11 +980,13 @@ Production is separate from normal development.
   - configured to start automatically for MR changes and branch pushes, including `main`
   - suppresses the duplicate branch-push pipeline when an MR is already open
   - one `validate` job uses `node:24-alpine`, installs both dependency sets with `npm run install:all`, then runs `npm run validate`
+  - a parallel `browser` job uses `node:24-bookworm` (Chromium needs glibc), installs the frontend packages and Playwright's Chromium, then runs `npm run test:browser --prefix frontend`; failed-test traces are kept as job artifacts for a week
   - runs the same code validation as local development:
     - frontend lint
     - backend type-check
     - frontend + backend tests
     - frontend build/type-check
+    - browser regression suite
   - requires neither Forge credentials nor Docker Compose; developers can use host tools or Docker locally
   - does not deploy development or production
 
