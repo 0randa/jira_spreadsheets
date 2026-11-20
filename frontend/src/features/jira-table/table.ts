@@ -2,7 +2,8 @@
 // No Handsontable or bridge import here, so tests can load it directly.
 import type { CellChange, ChangeSource } from 'handsontable'
 import type { CustomColumn, FromJiraRow, RowInput } from '../../../../shared/api'
-import { USER_SOURCES, cellReferenceToPosition, columnLabel } from '@/features/grid/grid'
+import { USER_SOURCES } from '@/features/grid/grid'
+import { isFormula, layoutOf, toSavedFormula, toShownFormula } from '@/features/grid/savedFormulas'
 import type { CellPosition } from '@/features/grid/types'
 
 /** The read-only Jira values on one row. */
@@ -21,14 +22,6 @@ export const JIRA_COLUMNS: { field: keyof JiraValues; title: string }[] = [
 /** Row 0 shows the column names; issues start on row 1 (A2 in a formula). */
 const NAME_ROW_KEY = 'header'
 
-/** Same A1 pattern as src/services/formulaRefs.ts: a "quoted string", or a ref with an optional :B2 end. */
-const REFERENCE =
-  /"(?:[^"]|"")*"|(?<![A-Za-z0-9_.!$])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?(?![A-Za-z0-9_(])/g
-
-/** A saved ref, {{column key@row key}}, with an optional :{{…}} end. */
-const SAVED_REF =
-  /"(?:[^"]|"")*"|\{\{(\$?)([^@}]+)@(\$?)([^}]+)\}\}(?::\{\{(\$?)([^@}]+)@(\$?)([^}]+)\}\})?/g
-
 /**
  * The names row: the Jira column titles, then each custom column's name.
  *
@@ -38,76 +31,17 @@ const SAVED_REF =
 export const columnHeaders = (customColumns: CustomColumn[]) =>
   [...JIRA_COLUMNS.map(column => column.title), ...customColumns.map(column => column.name)]
 
-/** Where each column and row sits right now, by its stable key. */
-type Layout = { columnKeys: string[]; rowKeys: string[]; columnAt: Map<string, number>; rowAt: Map<string, number> }
-
 /**
  * Works out where every column and row sits right now.
  *
  * @param rows the issue rows, in display order
  * @param customColumns the table's custom columns, left to right
- * @returns the keys in order, plus a key to index lookup for each axis
+ * @returns the layout saved formula refs are matched against
  */
-const layoutOf = (rows: FromJiraRow[], customColumns: CustomColumn[]): Layout => {
-  const columnKeys = [...JIRA_COLUMNS.map(({ field }) => `jira:${field}`), ...customColumns.map(column => column.id)]
-  const rowKeys = [NAME_ROW_KEY, ...rows.map(row => row.rowKey)]
-  return { columnKeys, rowKeys,
-    columnAt: new Map(columnKeys.map((key, index) => [key, index])),
-    rowAt: new Map(rowKeys.map((key, index) => [key, index])) }
-}
-
-/**
- * Saves a typed formula's refs by issue and column instead of position, e.g.
- * =C2*2 → ={{jira:status@issue:7}}*2, so they follow the cell when Jira reorders rows.
- * refs outside the table stay as typed
- *
- * @param text the formula as typed, with A1 refs
- * @param layout where each column and issue sits now
- * @returns the formula with refs by issue and column
- */
-const toSavedFormula = (text: string, layout: Layout) => {
-  const save = (d1: string, col: string, d2: string, row: string) => {
-    const position = cellReferenceToPosition(`${col.toUpperCase()}${row}`)
-    const columnKey = position && layout.columnKeys[position.colIdx]
-    const rowKey = position && layout.rowKeys[position.rowIdx]
-    return columnKey && rowKey ? `{{${d1}${columnKey}@${d2}${rowKey}}}` : `${d1}${col}${d2}${row}`
-  }
-  return text.replace(REFERENCE, (match, d1, c1, d2, r1, d3, c2, d4, r2) => {
-    if (c1 === undefined) return match // a quoted string
-    const first = save(d1, c1, d2, r1)
-    return c2 === undefined ? first : `${first}:${save(d3, c2, d4, r2)}`
-  })
-}
-
-/**
- * Turns saved refs back into A1 refs for where things sit now. A deleted column or departed issue is #REF!.
- *
- * @param saved the saved formula, with refs by issue and column
- * @param layout where each column and issue sits now
- * @returns the formula with A1 refs
- */
-const toShownFormula = (saved: string, layout: Layout) => {
-  const show = (d1: string, columnKey: string, d2: string, rowKey: string) => {
-    const colIdx = layout.columnAt.get(columnKey)
-    const rowIdx = layout.rowAt.get(rowKey)
-    return colIdx === undefined || rowIdx === undefined ? null : `${d1}${columnLabel(colIdx)}${d2}${rowIdx + 1}`
-  }
-  return saved.replace(SAVED_REF, (match, d1, k1, d2, r1, d3, k2, d4, r2) => {
-    if (k1 === undefined) return match // a quoted string
-    const first = show(d1, k1, d2, r1)
-    const last = k2 === undefined ? first : show(d3, k2, d4, r2)
-    if (first === null || last === null) return '#REF!'
-    return k2 === undefined ? first : `${first}:${last}`
-  })
-}
-
-/**
- * Whether a saved or typed value is a formula.
- *
- * @param value the value to check
- * @returns true for text that starts with =
- */
-const isFormula = (value: unknown): value is string => typeof value === 'string' && value.startsWith('=')
+const tableLayout = (rows: FromJiraRow[], customColumns: CustomColumn[]) => layoutOf(
+  [...JIRA_COLUMNS.map(({ field }) => `jira:${field}`), ...customColumns.map(column => column.id)],
+  [NAME_ROW_KEY, ...rows.map(row => row.rowKey)],
+)
 
 /**
  * Row 0 names the columns; then one row per issue: the Jira fields, then each custom value.
@@ -118,7 +52,7 @@ const isFormula = (value: unknown): value is string => typeof value === 'string'
  * @returns the text grid Handsontable shows
  */
 export const rowsToData = (rows: FromJiraRow[], customColumns: CustomColumn[]): string[][] => {
-  const layout = layoutOf(rows, customColumns)
+  const layout = tableLayout(rows, customColumns)
   return [columnHeaders(customColumns), ...rows.map(row => [
     ...JIRA_COLUMNS.map(({ field }) => String(row.jiraValues[field] ?? '')),
     ...customColumns.map(column => {
@@ -212,7 +146,7 @@ export const changesToRowInputs = (
   customColumns: CustomColumn[],
 ): RowInput[] => {
   if (!changes || !USER_SOURCES.has(source)) return []
-  const layout = layoutOf(rows, customColumns)
+  const layout = tableLayout(rows, customColumns)
   const inputs: RowInput[] = []
   for (const [rowIdx, prop, oldValue, newValue] of changes) {
     const row = rows[rowIdx - 1]

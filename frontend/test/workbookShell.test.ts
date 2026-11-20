@@ -120,6 +120,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       getData: () => [],
       undo: () => {},
       redo: () => {},
+      recordUndo: () => {},
       writeCell: grid.write,
       copy: () => {},
       paste: async () => {},

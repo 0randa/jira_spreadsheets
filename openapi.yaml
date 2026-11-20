@@ -776,8 +776,10 @@ paths:
 
         The project comes from Forge's context. The token can only
         subscribe, and only to this project's channel. Ask again before
-        `expiresAt`. Each event is a `SheetEvent` with ids only; refetch the
-        sheet with `getSheet`.
+        `expiresAt`. Each event is a `SheetEvent` with ids only. For
+        `cell_changed` and `jira_changed`, refetch the sheet with `getSheet`.
+        For `tabs_changed` (a tab was created, renamed or deleted), refetch
+        the tab list with `listSheets`.
       responses:
         "200":
           description: A subscribe-only token for the project's channel
