@@ -94,7 +94,7 @@ Only do this if you need your own Forge installation rather than the team's host
    forge deploy
    forge install --demo-site
    ```
-3. **With Docker:** create your own `.env` (see [docker.md](docker.md#docker-first-time-setup)), then:
+3. **With Docker:** create your own `.env` (see [docker.md](docker.md#first-time-setup)), then:
    ```bash
    docker compose build
    docker compose run --rm dev npm run install:all

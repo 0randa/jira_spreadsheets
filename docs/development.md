@@ -1,6 +1,6 @@
 # Development workflow
 
-The day-to-day loop with host tools, from starting a branch to merging it. The Docker version of the same loop is in [docker.md](docker.md#docker-end-to-end-task-workflow). If you haven't set up yet, start with [setup.md](setup.md).
+The day-to-day loop with host tools, from starting a branch to merging it. The Docker version of the same loop is in [docker.md](docker.md#day-to-day-workflow). If you haven't set up yet, start with [setup.md](setup.md).
 
 Ground rules:
 - Never work directly on `main`.

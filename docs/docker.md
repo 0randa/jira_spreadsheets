@@ -1,20 +1,160 @@
-# Docker Development Workflow
+# Docker
 
-> One `dev` container runs Node 24, npm, Forge CLI 14.2.0, Vite, and the Forge tunnel. Jira and Forge SQL remain hosted by Atlassian. Live Jira/tunnel verification requires your private credentials and an already-installed personal development environment.
+One `dev` container runs Node 24, npm, Forge CLI 14.2.0, Vite and the Forge tunnel, so you don't need any of them on your machine. Jira and Forge SQL are still hosted by Atlassian. To use the tunnel, you need your own Forge credentials and a personal environment that's already installed. The host-tools version of this guide is [development.md](development.md).
 
-`Dockerfile` uses `node:24-bookworm-slim` on your machine's native architecture. `compose.yaml` bind-mounts the current working tree and keeps Linux dependencies in separate named volumes for root and frontend `node_modules`. Host dependencies are not used inside the container. The container runs as a non-root user; its image contains no app source or credentials. Forge usage analytics are disabled in the container to avoid an interactive startup prompt.
+## How the container works
 
-The default command runs `docker/start-dev.mjs`, which checks dependencies/settings, waits up to 30 seconds for Vite, then starts the personal Forge tunnel. Both processes stream logs to Terminal 1. If either exits unexpectedly, development stops with a failure status. Ctrl+C or Compose shutdown stops both process groups. One-off commands override this default, so installing dependencies and running code checks do not start Vite or Forge.
+- **Image:** `Dockerfile` builds from `node:24-bookworm-slim` for your machine's architecture.
+  - The container runs as a non-root user.
+  - The image holds no app source and no credentials.
+  - Forge analytics are turned off, so startup doesn't stop to ask about them.
+- **Files:** `compose.yaml` mounts your working tree, so source edits show up straight away. The root and frontend `node_modules` live in their own named volumes, so the container never uses your host's packages.
+- **`docker compose up`** runs `docker/start-dev.mjs`:
+  - It checks your dependencies and settings.
+  - It waits up to 30 seconds for Vite, then starts the tunnel to your personal environment.
+  - Both processes log to that terminal. If either one exits, the whole thing stops with a failure. Ctrl+C stops both.
+- **One-off commands** (`docker compose run …`) don't start Vite or the tunnel.
+- **Ports,** each published only on your machine's loopback:
+  - Vite is on `127.0.0.1:5173`.
+  - The tunnel serves the app on port `8000`. Jira loads that port, because it adds the iframe bridge and proxies Vite. Vite on its own can't complete Jira's handshake, so keep port `8000` free.
+- **When to stop it:** you can leave Docker running while you commit and push. Stop it before switching branches or pulling in big changes.
 
-Vite listens on `0.0.0.0` inside the container, with host access limited to `http://127.0.0.1:5173`. Forge CLI 14.2.0 serves the single `main` Custom UI resource on port `8000`, also published only on host loopback. Jira loads this Forge endpoint, which injects the iframe bridge and proxies Vite; publishing Vite alone leaves Jira unable to complete its iframe handshake. Keep port `8000` free for this service. The existing Vite configuration and application behaviour are unchanged. Ordinary source edits are visible through the bind mount. Docker can stay running during commits and pushes; stop it before switching branches or integrating substantial file changes.
+**Stuck on Jira's grey loading bar** (an iframe bridge handshake timeout)? Once the tunnel is up, run this on your machine:
 
-If Jira stays on a grey loading bar with an iframe bridge handshake timeout, check `curl --fail http://localhost:8000/` from the host after the tunnel is ready. It should return the app HTML containing `global-bridge.js`. After changing Compose port mappings, use `docker compose up -d dev` to recreate the service; `docker compose restart` does not apply new mappings. This checks iframe delivery, not browser execution or spreadsheet functionality.
+```bash
+curl --fail http://localhost:8000/
+```
 
-## One workbook in development and deployment
+It should return the app's HTML, including `global-bridge.js`. That proves the iframe is served, not that the spreadsheet works. If you change port mappings in Compose, use `docker compose up -d dev` to recreate the service, because `docker compose restart` doesn't apply them.
 
-The app always uses the backend-connected workbook. There is no preview flag or separate in-memory workspace. Both the Docker tunnel and deployed app list saved worksheets, show the chooser when none exist, and persist creation, edits, rename and deletion for all four worksheet types (Blank Grid, Import CSV, From Jira and Sprint Capacity).
+## First-time setup
 
-Stopping Docker stops the tunnel; Jira then uses the code last deployed to that Forge environment. `forge deploy` uploads `frontend/dist` as configured in `manifest.yml`; it does not run the Vite build. To publish the latest source to your personal `development` environment, run these commands from the repository root **when deployment is authorised**:
+**Before you start:**
+- Install Git, plus Docker Desktop (macOS and Windows) or Docker Engine with the Compose plugin (Linux). Start Docker.
+- **Windows:** turn on Docker Desktop's WSL2 integration. Clone inside the WSL2 filesystem (e.g. `~/projects`, not `/mnt/c`), and use a WSL-connected editor so file watching works.
+- **Linux and WSL2:** put the non-zero values of `id -u` and `id -g` into `DEV_UID` and `DEV_GID` in `.env` before the first build. Changing them later won't fix ownership in existing volumes. macOS can keep the defaults.
+- Get Jira access, Forge contributor access and your personal environment from the maintainer.
+- Installing dependencies needs registry access. Forge commands also need network access to Atlassian and Cloudflare.
+
+**Steps,** from the repo root:
+
+1. **Clone and get the latest `main`:**
+   ```bash
+   git clone <repository-url>
+   cd <repository-name>
+   git switch main
+   git pull
+   ```
+
+2. **Create your `.env`:**
+   ```bash
+   cp .env.example .env
+   ```
+   Set `FORGE_EMAIL`, `FORGE_API_TOKEN` and `FORGE_ENVIRONMENT`. The environment is yours: `development` for Jason, `andy-dev` for Andy, `<name>-dev` for everyone else.
+
+   About `.env`:
+   - It's Git-ignored and left out of image builds. Never commit it, share it, or share a resolved Compose config, because both contain your token.
+   - Don't use `forge login` or a copied keychain inside Docker. The credentials come from these variables.
+   - `FORGE_ENVIRONMENT` only picks where the tunnel points. Deploy and install commands always need an explicit `-e`.
+
+3. **Build the image and install dependencies:**
+   ```bash
+   docker compose build
+   docker compose run --rm dev npm run install:all
+   ```
+   The install records hashes of both lockfiles, which startup checks later (see [When something changes](#when-something-changes)). If you used Docker before that check existed, rebuild once, then run the install again.
+
+4. **Check Forge:**
+   ```bash
+   docker compose run --rm dev forge whoami
+   docker compose run --rm dev forge environments list
+   ```
+
+5. **If your environment has never been deployed:**
+   ```bash
+   docker compose run --rm dev npm run build
+   docker compose run --rm dev forge lint
+   docker compose run --rm dev forge deploy -e <your-env>
+   ```
+   If it isn't installed on `one-atlas-qjml` yet, a site admin installs it once.
+
+**Without credentials** (e.g. for marking), leave out `.env`, or leave its Forge fields empty. Then run:
+
+```bash
+docker compose build
+docker compose run --rm dev npm run install:all
+docker compose run --rm dev npm run validate
+```
+
+All three Forge values are only needed for `docker compose up`, and the tunnel refuses `production` and `staging`. Startup never installs dependencies or deploys by itself.
+
+## Day-to-day workflow
+
+Use two terminals, both in the repo root:
+- **Terminal 1** runs `docker compose up`. It replaces `npm run dev --prefix frontend` plus `forge tunnel -e <your-env>`. Leave it open so you can see the logs; if it stops, nothing is running.
+- **Terminal 2** is for Git, checks, `docker compose exec …` and deploys.
+
+The steps match [development.md](development.md), with Docker commands instead:
+
+1. **Start a branch** (in Terminal 2). Never work on `main`.
+   ```bash
+   docker compose down
+   git switch main
+   git pull
+   git status
+   git switch -c <type>/<ticket>-<short-description>
+   ```
+
+2. **Develop.** Run `docker compose up` in Terminal 1, open your environment's Spreadsheets page in Jira, and edit as normal. Refresh Jira if hot reload misses something.
+
+3. **Check and commit** (in Terminal 2):
+   ```bash
+   docker compose exec dev npm run validate:forge
+   git status
+   git diff
+   git add .
+   git commit -m "<type>: <short description>"
+   ```
+
+4. **Bring in the latest `main`.** Commit your work first, then:
+   ```bash
+   docker compose down
+   git pull --no-rebase origin main
+   ```
+   Resolve any conflicts, then `git add <resolved-files>` and `git commit`. If dependency or Docker files changed, follow [When something changes](#when-something-changes). Otherwise, run `docker compose up` again.
+
+5. **Deploy, and recheck what the reviewer will see.** With Docker running:
+   ```bash
+   docker compose exec dev npm run validate:forge
+   docker compose exec dev forge deploy -e <your-env>
+   docker compose down
+   ```
+   Stopping the tunnel matters: while it runs, your own Jira requests use your local code, but reviewers see the deployed version. Retest in Jira, and don't push if it's broken.
+
+6. **Push and open a merge request.**
+   - Push with `git push -u origin <branch>` the first time, and `git push` after that.
+   - Open the MR into `main`, reference the Jira ticket, wait for CI, and get your pair's Jira and code reviews ([development.md](development.md#5-push-and-open-a-merge-request)).
+   - **If they ask for changes:**
+     1. Restart `docker compose up` before any `exec` command.
+     2. Make the changes, check, and commit.
+     3. If `main` moved, repeat step 4.
+     4. Deploy, `docker compose down`, retest, then `git push`.
+   - Merge after CI and both reviews pass. Tick **Delete source branch**, and update the ticket.
+
+7. **After the merge:**
+   ```bash
+   docker compose down
+   git switch main
+   git pull
+   git fetch --prune
+   git branch -d <old-branch>
+   ```
+
+## Publishing to your environment
+
+The app always uses the saved, backend-connected workbook; there's no preview mode. When Docker stops, so does the tunnel, and Jira goes back to the code last deployed to your environment. `forge deploy` uploads `frontend/dist` but doesn't build it.
+
+**When deployment is authorised,** run:
 
 ```bash
 docker compose down
@@ -23,481 +163,78 @@ docker compose run --rm --no-deps dev forge lint
 docker compose run --rm --no-deps dev forge deploy -e development
 ```
 
-The one-off commands work with the long-running development service stopped. Refresh Jira after deployment. Use the same installed Forge environment to compare behaviour and saved data; separate installations have separate databases. Each environment still needs its database prerequisites from [BACKEND.md](../BACKEND.md). This change does not deploy or prepare teammates' databases. Direct Vite access without Jira's Forge Bridge is not a standalone app.
+Then refresh Jira. Each installation has its own database. Compare behaviour in the same environment, and check its database prerequisites in [BACKEND.md](../BACKEND.md). Vite on its own, without Jira's Forge Bridge, isn't a standalone app.
 
-## Docker First-Time Setup
+## When something changes
 
-Do this once, from `main`.
+**Dependencies:**
+- Installed packages live in volumes, so `git pull` doesn't update them.
+- On every `docker compose up`, the startup script compares both `package.json` and both `package-lock.json` files with the hashes recorded by the last successful `install:all`. If they differ, or a record is missing, it stops before Vite and the tunnel start, and prints how to fix it. It doesn't reinstall for you.
+- The check only runs at startup. It doesn't watch for changes while Docker is running.
 
-- prerequisites
-  - install Git and Docker Desktop on macOS/Windows, or Docker Engine with the Compose plugin on Linux; start Docker before running container commands
-  - no host Node, npm, or Forge CLI installation is required for this workflow
-  - Windows: enable Docker Desktop's WSL2 integration, clone inside the WSL2 Linux filesystem (for example `~/projects`, not `/mnt/c`), and edit using a WSL-connected editor so file watching works
-  - Linux/WSL2: run `id -u` and `id -g`, then set `DEV_UID` and `DEV_GID` in `.env` to those nonzero IDs before building; macOS Docker Desktop can keep the defaults
-  - obtain Jira site access, Forge contributor/deployment access, and your personal development environment from the maintainer
-  - dependencies require registry access; live Forge commands additionally need Atlassian/Cloudflare network access
+**Two traps:**
+- Plain `npm ci` doesn't write those records, so always use `npm run install:all`.
+- `up --build` alone doesn't refresh packages.
 
-- **Terminal 2 — host, repository root**
-  - clone/update `main`:
-    - `git clone <repository-url>`
-    - `cd <repository-name>`
-    - `git switch main`
-    - `git pull`
-  - create your private Docker/Forge environment file:
-    - `cp .env.example .env`
-    - set:
-      - `FORGE_EMAIL=<your-atlassian-email>`
-      - `FORGE_API_TOKEN=<your-private-token>`
-      - `FORGE_ENVIRONMENT=<your-personal-dev-environment>`
-    - examples:
-      - Jason → `development`
-      - Andy → `andy-dev`
-      - others → `<name>-dev`
-    - never commit `.env`
-    - `FORGE_ENVIRONMENT` is the startup helper's tunnel target, not a Forge CLI default; use explicit `-e` targets for deployment and installation commands
-    - use personal credentials through environment variables, not `forge login` or a copied host keychain inside Docker
-    - `.env` is Git-ignored and excluded from image builds; never share its contents or a resolved Compose configuration containing tokens
-  - build Docker:
-    - `docker compose build`
-  - install dependencies:
-    - `docker compose run --rm dev npm run install:all`
-    - after both installs succeed, this records the root and frontend dependency file hashes inside their dependency volumes; no Forge credentials are required
-    - existing Docker users adopting the dependency check must rebuild the image once, then run this install command to initialise the records
-  - verify Forge:
-    - `docker compose run --rm dev forge whoami`
-    - `docker compose run --rm dev forge environments list`
-  - if your personal Forge environment has never been deployed:
-    - `docker compose run --rm dev npm run build`
-    - `docker compose run --rm dev forge lint`
-    - `docker compose run --rm dev forge deploy -e <your-personal-dev-environment>`
-  - if your personal environment is not installed on `one-atlas-qjml`:
-    - site admin installs it once
-  - when setup is complete:
-    - remain on your setup revision; use updated `main` once these changes are merged
-    - continue to the task workflow below
+Volumes survive `docker compose down` and image rebuilds. **Never add `-v` to `down`**, because that deletes the dependency volumes. If the image inputs changed too, build first, reinstall second, then start.
 
-For credential-free setup and marking, omit `.env` entirely (or leave the Forge fields empty), then run `docker compose build`, `docker compose run --rm dev npm run install:all`, and `docker compose run --rm dev npm run validate`. Linux users with non-default IDs can set only `DEV_UID`/`DEV_GID`. All three Forge values are required only for default development startup; `production` and `staging` are rejected as tunnel targets. Startup never installs dependencies or deploys the app automatically.
+Each row below starts in Terminal 2. Unless the row says otherwise, finish with `docker compose up` in Terminal 1.
 
-## Docker End-to-End Task Workflow
+| You changed | Do this |
+|---|---|
+| Only app code (`frontend/src`, `src/`, `shared/`, CSS, tests) | Nothing. Keep `docker compose up` running and test in Jira |
+| `package.json` or `package-lock.json`, in the root or `frontend/` (including by pulling) | `docker compose down`, then `docker compose run --rm dev npm run install:all`. Fix any lockfile mismatch rather than bypassing it |
+| `manifest.yml`, but not scopes (modules, function mappings, resources, tunnel or runtime config) | With Docker running: `docker compose exec dev npm run build`, `docker compose exec dev forge lint`, `docker compose exec dev forge deploy -e <your-env>`, then `docker compose down` so the tunnel picks up the new manifest |
+| Forge scopes or permissions in `manifest.yml` | Same as the row above. If Forge asks for `MAJOR_VERSION_RULE` and the change is intended, deploy with `--approve MAJOR_VERSION_RULE`. If `forge install list` shows your environment as outdated, ask the site admin to upgrade **your** environment only. Retest the feature that needed the permission |
+| `.env` | `docker compose down`. A running container doesn't see new values. If your identity or environment changed, check with `docker compose exec dev forge whoami` and `docker compose exec dev forge environments list` |
+| `Dockerfile`, `.dockerignore`, or a file the Dockerfile copies | `docker compose down`, then `docker compose build`. Also run `install:all` if the package files changed |
+| `compose.yaml` (ports, volumes, env vars, command, build config) | `docker compose down`. Run `docker compose build` too if the build changed |
+| `.nvmrc` or Docker's Node version | Line the Dockerfile up with `.nvmrc` first, because `.nvmrc` doesn't change the base image. Then `docker compose down`, `docker compose build`, and `docker compose run --rm dev npm run install:all`. Check with `docker compose exec dev node --version` |
+| Docker's Forge CLI version | `docker compose down`, then `docker compose build`. Check with `docker compose exec dev forge --version` |
+| Forge SQL migration or schema code (e.g. `src/repositories/migrations.ts`) | Don't wipe Forge SQL. Never edit a deployed migration step; add a new one. Run `docker compose exec dev npm run validate:forge`, then deploy to **your** environment only. In Jira, test the change, refresh, and check that existing data survived |
 
-Use two terminals so it is always obvious whether the development environment is running and so Vite / Forge tunnel logs stay visible while you work.
+**Switching branches:**
+1. Run `git status`. Commit unfinished work, or stash it with `git stash push -u -m "<message>"`.
+2. Run `docker compose down`, then `git switch <other-branch>`.
+3. Run `git pull --ff-only` if you want its newest remote commits.
+4. If it changed any file in the table, follow that row. Then run `docker compose up`.
 
-- **Terminal 1 — host, repository root**
-  - purpose: keep the development environment running
-  - run: `docker compose up`
-  - `docker compose up` starts the Docker development service and, for this project, starts:
-    - Vite frontend development server on port `5173`
-    - Forge tunnel for your personal Forge development environment
-  - this replaces manually running:
-    - `npm run dev --prefix frontend`
-    - `forge tunnel -e <your-personal-dev-environment>`
-  - leave Terminal 1 open while developing so Vite / Forge tunnel logs stay visible
-  - if Terminal 1 stops, the Docker development environment is no longer running
-  - stop it when needed with `Ctrl+C`
+**Finishing for the day:** run `git status`, commit and push anything worth keeping, then `docker compose down`.
 
-- **Terminal 2 — host, repository root**
-  - purpose: run commands while Terminal 1 keeps the app running
-  - use it for:
-    - Git commands
-    - validation
-    - `docker compose exec ...`
-    - `forge deploy` through Docker
-    - `docker compose down` when the workflow tells you to stop Docker
+**Coming back:**
+1. Run `git switch <your-branch>`, then `git status`.
+2. Run `git pull --ff-only` if teammates pushed to the same branch.
+3. Run `docker compose up`.
 
-- **Editor**
-  - edit project files normally
+You don't need to merge `main` just because you resumed; that happens at the pre-push step. Follow the table if what you pulled changed something in it.
 
-- **Browser**
-  - open Jira and test the `Spreadsheets` page
+**If something looks stale or broken** (Jira doesn't show your changes, Vite isn't answering, the tunnel or container stopped):
+1. Run `docker compose ps` and `docker compose logs dev` to see what happened.
+2. Run `docker compose down`, then `docker compose up` again.
+3. If modules are missing, run `docker compose run --rm dev npm run install:all` before restarting.
+4. If the image is out of date, run `docker compose build` before restarting.
 
-Do not work directly on `main`.
+## Verification (20 October 2026)
 
-- `main` branch
-  - **Terminal 2**
-    - `docker compose down`
-    - `git switch main`
-    - **IMPORTANT:** `git pull`
-    - `git status`
-    - create task branch:
-      - `git switch -c <type>/<ticket>-<short-description>`
+This was checked on macOS with Docker Desktop and a native Linux/AMD64 container, at that revision only:
 
-- `<new-branch>`: develop
-  - **Terminal 1**
-    - `docker compose up`
-    - keep Terminal 1 open
-  - **Editor**
-    - make changes
-  - **Browser**
-    - open your personal Forge environment's `Spreadsheets` page
-    - test changes in Jira
-    - refresh only if hot reload does not update
+**Passed:**
+- The Compose config and image build: Node 24.22.0, npm 11.19.1, Forge CLI 14.2.0, running as UID/GID 1000.
+- Fresh dependency installs as the non-root user.
+- Credential-free `npm run validate`.
+- `docker compose up` with a real tunnel, and `docker compose exec dev npm run validate:forge`.
+- Hot reload and backend rebundling from host file changes.
+- Volumes surviving container recreation.
+- Clean shutdown.
+- Clear error messages for missing config or dependencies, with no credentials printed.
+- 10 tests of the startup helper, using simulated processes.
 
-- `<new-branch>`: validate + commit
-  - **Terminal 2**
-    - `docker compose exec dev npm run validate:forge`
-    - fix every failure before continuing
-    - `git status`
-    - `git diff`
-    - `git add .`
-    - `git status`
-    - `git commit -m "<type>: <short description>"`
+**Not yet checked:** using the app in Jira through Docker, and a second teammate's machine.
 
-- `<new-branch>`: bring in latest `main`
-  - current work must already be committed
-  - **Terminal 2**
-    - `docker compose down`
-    - stay on `<new-branch>`
-    - `git pull --no-rebase origin main`
-  - if conflicts occur:
-    - **Editor**
-      - resolve conflicted files
-    - **Terminal 2**
-      - `git add <resolved-files>`
-      - `git commit`
-  - if dependency/Docker files changed:
-    - follow **Docker Special Cases** below
-  - otherwise:
-    - **Terminal 1**
-      - `docker compose up`
+**Already known:** the large-bundle warning (about 2.09 MB before gzip), and the npm audit findings, which come from the dependencies, not from Docker.
 
-- `<new-branch>`: forge deploy your environement for reviewer + final check before push on website
-  - **Terminal 1: Docker running**
-  - **Terminal 2**
-    - Validate again
-      - `docker compose exec dev npm run validate:forge`
-    - Deploy your current branch
-      - `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
-    - stop the tunnel before checking the deployed snapshot:
-      - `docker compose down`
-  - **Browser**
-    - retest the deployed version in Jira
-    - do not push if it is broken
-    - while the tunnel runs, your own Jira requests use local code; reviewers without your tunnel see the deployed version
+To rerun the startup helper's tests:
 
-- `<new-branch>`: push
-  - **Terminal 2**
-    - first push:
-      - `git push -u origin <new-branch>`
-    - later pushes:
-      - `git push`
-
-- GitLab
-  - open MR: `<new-branch>` → `main`
-  - reference the Jira ticket
-  - wait for CI
-  - paired teammate completes 2 reviews:
-    - Jira review:
-      - reviewer opens your already-deployed personal environment
-      - reviewer tests the feature
-    - code review:
-      - reviewer checks the MR diff
-  - if changes are requested:
-    - stay on `<new-branch>`
-    - restart `docker compose up` in Terminal 1 before using `exec` commands
-    - make changes
-    - validate again
-    - commit
-    - if `main` changed, repeat the latest-`main` step
-    - `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
-    - `docker compose down`
-    - retest the deployed snapshot in Jira
-    - `git push`
-  - merge only after:
-    - CI passes
-    - Jira review passes
-    - code review passes
-  - enable **Delete source branch**
-  - update the Jira ticket
-
-- `main` branch after merge
-  - **Terminal 2**
-    - `docker compose down`
-    - `git switch main`
-    - `git pull`
-    - `git fetch --prune`
-    - delete old local branch:
-      - `git branch -d <old-branch>`
-    - create the next branch only when starting the next task
-
-## Docker Special Cases
-
-Use this section when something changes outside the normal edit → test → validate → commit workflow.
-
-When a teammate changes either project's `package.json` or `package-lock.json` and you run `git pull`, your files update but Docker's installed packages remain in their persistent volumes. The next `docker compose up` compares all four files with the SHA-256 hashes recorded after the last successful `install:all`. If they differ, or either installation record is missing, startup stops before Vite and Forge and prints the recovery commands. Docker does not reinstall automatically. The same check applies after merges and branch switches; it does not monitor dependency changes while development is already running.
-
-Dependency volumes and their records survive `docker compose down` and image rebuilds. Normal dependency changes require reinstalling, not rebuilding the image; `up --build` alone does not refresh packages. The root `install:all` helper still runs `npm ci` followed by `npm ci --prefix frontend`, then records both installations only if both succeed. Failed installs leave startup blocked. Direct `npm ci` commands do not create these records; use `install:all` for Docker recovery. Host development and CI use the same credential-free command.
-
-The recovery steps below run from the repository root containing `compose.yaml`. The one-off `dev` container works in `/workspace` and shares both dependency volumes; `--rm` removes that container, not its dependencies. Do not add `-v` to `down`. If image inputs also changed, build first, reinstall second, then start. Set Linux UID/GID before the first build and volume creation; changing them later does not change ownership in existing volumes.
-
-- you changed normal application code only
-  - this means you changed files such as:
-    - frontend React / TypeScript files under `frontend/src/`
-    - frontend CSS
-    - backend TypeScript files under `src/`
-    - shared request/response types under `shared/`
-    - tests
-  - this means you did NOT change:
-    - `package.json`
-    - `package-lock.json`
-    - `manifest.yml`
-    - `.env`
-    - `Dockerfile`
-    - Docker Compose file
-    - `.nvmrc`
-  - no Docker rebuild or dependency reinstall is needed
-  - **Terminal 1**
-    - keep `docker compose up` running
-  - **Browser**
-    - test the change in Jira
-
-- you changed `package.json` or `package-lock.json`
-  - examples:
-    - added or removed an npm package
-    - changed a package version
-    - changed an npm script
-    - pulled/merged another branch that changed either file in the repository root or `frontend/`
-  - Docker stops at startup if installed dependencies are outdated or unverified; no image rebuild is needed for these file changes
-  - **Terminal 2 — host, repository root**
-    - stop Docker:
-      - `docker compose down`
-    - reinstall root + frontend dependencies:
-      - `docker compose run --rm dev npm run install:all`
-    - continue only after installation succeeds; resolve any manifest/lockfile mismatch instead of bypassing the lockfile
-  - **Terminal 1 — host, repository root**
-    - restart development:
-      - `docker compose up`
-
-- you changed `manifest.yml`, but did NOT change Forge scopes/permissions
-  - examples:
-    - changed a Forge module
-    - changed a resolver/function mapping
-    - changed a resource path
-    - changed tunnel configuration
-    - changed runtime configuration
-  - Forge needs the updated manifest before the installed app can use it
-  - **Terminal 2**
-    - while Docker is running:
-      - `docker compose exec dev npm run build`
-      - `docker compose exec dev forge lint`
-      - `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
-    - restart the tunnel so it uses the deployed manifest:
-      - `docker compose down`
-  - **Terminal 1**
-    - `docker compose up`
-  - **Browser**
-    - retest the affected Jira behaviour
-
-- you changed Forge scopes or permissions in `manifest.yml`
-  - examples:
-    - added a scope under `permissions.scopes`
-    - removed a scope
-    - changed app permissions that require Jira/site approval
-  - this can create a new Forge major version and make the Jira installation outdated
-  - **Terminal 2**
-    - `docker compose exec dev npm run build`
-    - `docker compose exec dev forge lint`
-    - try the deploy: `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
-    - if Forge explicitly requests `MAJOR_VERSION_RULE` approval:
-      - read the requested scope changes first
-      - if the change is intentional:
-        - `docker compose exec dev forge deploy -e <your-personal-dev-environment> --approve MAJOR_VERSION_RULE`
-    - if `forge install list` shows your personal environment as outdated:
-      - ask the site admin to upgrade the installation for YOUR environment
-      - do not upgrade another teammate's environment
-    - restart the tunnel after the manifest deployment:
-      - `docker compose down`
-  - **Terminal 1**
-    - `docker compose up`
-  - **Browser**
-    - retest the Jira feature that required the new permission
-
-- you changed `.env`
-  - examples:
-    - changed `FORGE_EMAIL`
-    - changed `FORGE_API_TOKEN`
-    - changed `FORGE_ENVIRONMENT`
-  - the running container does not automatically receive new environment-variable values
-  - **Terminal 2**
-    - `docker compose down`
-  - **Terminal 1**
-    - `docker compose up`
-  - if Forge identity/environment changed:
-    - **Terminal 2**
-      - `docker compose exec dev forge whoami`
-      - `docker compose exec dev forge environments list`
-
-- you changed the Docker build configuration
-  - this means you changed:
-    - `Dockerfile`
-    - `.dockerignore`
-    - a file that the `Dockerfile` explicitly copies into the Docker image during `docker compose build`
-  - these changes affect how the development container itself is built
-  - **Terminal 2**
-    - `docker compose down`
-    - rebuild the development image:
-      - `docker compose build`
-    - if `package.json` / `package-lock.json` also changed:
-      - `docker compose run --rm dev npm run install:all`
-  - **Terminal 1**
-    - `docker compose up`
-
-- you changed the Docker Compose file
-  - this project's Compose file is `compose.yaml`
-  - examples:
-    - changed ports
-    - changed volumes
-    - changed environment variables passed to the container
-    - changed the startup command
-    - changed the Docker build configuration
-  - **Terminal 2**
-    - `docker compose down`
-    - if the Compose change also changes how the image is built:
-      - `docker compose build`
-  - **Terminal 1**
-    - `docker compose up`
-
-- you changed `.nvmrc` or the Node version used by Docker
-  - the existing Docker image may still contain the old Node version
-  - `.nvmrc` does not automatically change the Docker base image; intentionally align the Dockerfile's Node version before rebuilding
-  - **Terminal 2**
-    - `docker compose down`
-    - `docker compose build`
-    - `docker compose run --rm dev npm run install:all`
-  - **Terminal 1**
-    - `docker compose up`
-  - **Terminal 2**
-    - verify:
-      - `docker compose exec dev node --version`
-
-- you changed the Forge CLI version installed by Docker
-  - this normally means the `Dockerfile` was changed to install another `@forge/cli` version
-  - **Terminal 2**
-    - `docker compose down`
-    - `docker compose build`
-  - **Terminal 1**
-    - `docker compose up`
-  - **Terminal 2**
-    - verify:
-      - `docker compose exec dev forge --version`
-
-- you changed Forge SQL migration/schema code
-  - examples:
-    - added a migration step in `src/repositories/migrations.ts`
-    - changed SQL table/column creation logic
-    - changed migration code used by repositories/services
-  - do NOT wipe Forge SQL just because the schema code changed
-  - preserve already-deployed migration steps; add a new step rather than editing or renaming an existing one
-  - each installed Forge environment has its own persisted Forge SQL data
-  - **Terminal 2**
-    - `docker compose exec dev npm run validate:forge`
-    - deploy only to your personal development environment:
-      - `docker compose exec dev forge deploy -e <your-personal-dev-environment>`
-  - **Browser**
-    - open your personal Jira environment
-    - test the migration/schema change
-    - refresh the browser and confirm expected data still persists
-    - confirm existing data is preserved unless the migration intentionally changes/removes it
-
-- you want to switch from your current Git branch to another branch
-  - example:
-    - currently on `feature/autosum`
-    - want to switch to `feature/jql-builder`
-  - **Terminal 2**
-    - check for unfinished work:
-      - `git status`
-    - either:
-      - commit it, or
-      - deliberately stash it: `git stash push -u -m "<message>"`
-    - stop Docker before changing branches:
-      - `docker compose down`
-    - switch:
-      - `git switch <other-branch>`
-    - if that branch already has a remote and you want its newest commits:
-      - `git pull --ff-only`
-    - after switching, check whether that branch changed any of:
-      - `package.json` / `package-lock.json`
-      - `manifest.yml`
-      - `.env`
-      - `Dockerfile`
-      - Docker Compose file
-      - `.nvmrc`
-    - if yes:
-      - follow the matching rule above before restarting
-  - **Terminal 1**
-    - if no special refresh is required:
-      - `docker compose up`
-
-- you are finished working for now
-  - this means you are done developing for the current session and no longer need Vite / Forge tunnel running
-  - **Terminal 2**
-    - check your Git state:
-      - `git status`
-    - commit/push anything that should be saved/shared
-    - stop the development container:
-      - `docker compose down`
-    - do NOT normally use:
-      - `docker compose down -v`
-      - `-v` deletes Docker volumes, including the dependency volumes used by this setup
-
-- you return later and want to continue the same branch
-  - **Terminal 2**
-    - `git switch <your-branch>`
-    - `git status`
-    - if teammates pushed new commits to this same remote branch:
-      - `git pull --ff-only`
-    - you do NOT need to merge `main` immediately just because you resumed work
-    - bring in latest `main` at the normal pre-push step
-    - if the pulled files changed dependencies / manifest / Docker configuration:
-      - follow the matching rule above
-  - **Terminal 1**
-    - `docker compose up`
-
-- Docker, Vite, or Forge tunnel looks stale/broken
-  - examples:
-    - Jira does not show your latest local changes
-    - Vite is not responding
-    - Forge tunnel stopped
-    - container exited unexpectedly
-  - **Terminal 2**
-    - check container state:
-      - `docker compose ps`
-    - inspect logs:
-      - `docker compose logs dev`
-    - stop the current environment:
-      - `docker compose down`
-  - **Terminal 1**
-    - restart:
-      - `docker compose up`
-  - if the error says dependencies/modules are missing:
-    - **Terminal 2**
-      - `docker compose down`
-      - `docker compose run --rm dev npm run install:all`
-    - **Terminal 1**
-      - `docker compose up`
-  - if the error is caused by an outdated Docker image:
-    - **Terminal 2**
-      - `docker compose down`
-      - `docker compose build`
-    - **Terminal 1**
-      - `docker compose up`
-
-## Docker Verification and Teammate Acceptance
-
-Local verification on 20 October 2026 used macOS with Docker Desktop and a native Linux/AMD64 container. These results cover this setup revision, not every supported host:
-
-| Check | Result |
-| --- | --- |
-| Compose configuration and image build | Passed; Node 24.22.0, npm 11.19.1, Forge CLI 14.2.0; development runs as UID/GID 1000 |
-| Fresh dependency volumes | Both installations completed through `npm run install:all` as the non-root user |
-| Credential-free `npm run validate` inside Docker | Passed: frontend lint, backend TypeScript, 44 backend tests, 54 frontend tests, frontend TypeScript and build |
-| `docker compose up` and `docker compose exec dev npm run validate:forge` | Passed with private credentials: Vite and the real Forge tunnel started; validation and Forge lint passed |
-| File watching | Host timestamp changes triggered a Vite WebSocket hot-reload update and real Forge backend rebundling; source contents were unchanged |
-| Dependency persistence and shutdown | Dependency volumes survived container removal/recreation; Compose shutdown stopped the tunnel and container |
-| Missing startup configuration/dependencies | Failed with actionable messages as intended, without printing credentials |
-| Startup-helper failure handling | 10 Node tests passed using simulated child processes, separately from the real tunnel checks |
-| Credential privacy | `.env` is Git-ignored; image build inputs allow only the Dockerfile and startup helper; credentials are supplied at runtime |
-| Jira browser interaction and second teammate | Pending; no browser session was available for end-to-end Jira checks |
-
-The existing large-bundle warning remains (main JavaScript chunk approximately 2.09 MB before gzip). Dependency installation also reported existing peer/deprecation warnings and audit findings: root 6 vulnerabilities (1 moderate, 5 high), frontend 25 (14 moderate, 11 high). These are separate install reports, not a deduplicated total. Dependencies and lockfiles were not changed by this Docker work.
-
-To rerun only the Docker helper's simulated-process tests from the repository root, use `docker compose run --rm dev node --test docker/check-start-dev.mjs`. They run separately from the unchanged application validation scripts.
+```bash
+docker compose run --rm dev node --test docker/check-start-dev.mjs
+```
