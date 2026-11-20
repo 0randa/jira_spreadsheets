@@ -26,10 +26,14 @@ test('subscribes to the signed channel and passes on only sheet events', async (
 
   const callback = subscribeGlobal.mock.calls[0][1]
   callback({ type: 'cell_changed', sheetId: 's1' })
+  callback({ type: 'tabs_changed', sheetId: 's2' })
   callback({ type: 'other', sheetId: 's1' })
   callback('not an event')
   callback(undefined, new Error('lost'))
-  expect(onEvent).toHaveBeenCalledExactlyOnceWith({ type: 'cell_changed', sheetId: 's1' })
+  expect(onEvent.mock.calls).toEqual([
+    [{ type: 'cell_changed', sheetId: 's1' }],
+    [{ type: 'tabs_changed', sheetId: 's2' }],
+  ])
   expect(onError).toHaveBeenCalledOnce()
 
   await subscription.unsubscribe()

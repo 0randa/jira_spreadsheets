@@ -100,6 +100,8 @@ export type SpreadsheetGridHandle = {
   paste: () => Promise<void>
   /** Every selected block, Ctrl-click adds more; [] with nothing selected. */
   getSelectedRanges: () => CellRange[]
+  /** Adds one undo step for a change made outside the cell data, like formatting. */
+  recordUndo: (undo: () => void, redo: () => void) => void
 }
 
 /** One cell's toolbar change on a From Jira or capacity sheet: only the parts that change. */
@@ -116,4 +118,6 @@ export type RowFormatHandle = {
   getFormat: (position: CellPosition | null) => RowInputFormat | undefined
   /** Shows and saves the changes, skipping Jira cells; returns how many it kept. */
   formatCells: (changes: RowFormatChange[]) => number
+  /** Adds one undo step for a formatting change. */
+  recordUndo: (undo: () => void, redo: () => void) => void
 }

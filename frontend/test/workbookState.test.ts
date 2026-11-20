@@ -480,6 +480,74 @@ test('a lost subscription resubscribes and catches up loaded sheets; closing uns
   expect(second.unsubscribe).toHaveBeenCalledOnce()
 })
 
+test('another user\'s new tab is added in order without switching to it', async () => {
+  const store = await open()
+  const theirs: SheetSummary = { id: 's3', name: 'Sheet 3', type: 'blank', order: 2 }
+  vi.mocked(listSheets).mockResolvedValueOnce({ sheets: [...sheets, theirs] })
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's3' })
+  await tick()
+
+  expect(store.getSnapshot()).toMatchObject({ sheets: [...sheets, theirs], activeId: 's1' })
+  expect(getSheet).toHaveBeenCalledExactlyOnceWith('s1')
+})
+
+test('another user\'s rename shows in the tab and the open session', async () => {
+  const store = await open()
+  const renamed = { ...sheets[0], name: 'Plan' }
+  vi.mocked(listSheets).mockResolvedValueOnce({ sheets: [renamed, sheets[1]] })
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's1' })
+  await tick()
+
+  expect(store.getSnapshot().sheets[0].name).toBe('Plan')
+  expect(store.getSession('s1')?.load).toMatchObject({ state: 'ready', sheet: renamed })
+})
+
+test('another user deleting the open tab opens its right neighbour and drops its session', async () => {
+  const store = await open()
+  vi.mocked(listSheets).mockResolvedValueOnce({ sheets: [sheets[1]] })
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's1' })
+  await tick()
+
+  expect(store.getSnapshot()).toMatchObject({ sheets: [sheets[1]], activeId: 's2' })
+  expect(store.getSession('s1')).toBeNull()
+  expect(store.getSession('s2')?.load.state).toBe('ready')
+})
+
+test('a tab event during our own rename waits, then syncs once it finishes', async () => {
+  const store = await open()
+  const rename = deferred<{ sheet: SheetSummary }>()
+  vi.mocked(renameSheet).mockReturnValueOnce(rename.promise)
+  const renaming = store.rename('s1', 'Mine')
+  await tick()
+  const theirs: SheetSummary = { id: 's3', name: 'Sheet 3', type: 'blank', order: 2 }
+  const mine = { ...sheets[0], name: 'Mine' }
+  vi.mocked(listSheets).mockResolvedValueOnce({ sheets: [mine, sheets[1], theirs] })
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's3' })
+  await tick()
+  // only the startup list so far
+  expect(listSheets).toHaveBeenCalledOnce()
+
+  rename.resolve({ sheet: mine })
+  await renaming
+  await tick()
+  expect(listSheets).toHaveBeenCalledTimes(2)
+  expect(store.getSnapshot().sheets).toEqual([mine, sheets[1], theirs])
+})
+
+test('a failed tab reload keeps the tabs as they were', async () => {
+  const store = await open()
+  vi.mocked(listSheets).mockRejectedValueOnce(new Error('offline'))
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's2' })
+  await tick()
+
+  expect(store.getSnapshot()).toMatchObject({ state: 'ready', sheets, activeId: 's1' })
+})
+
 test('From Jira: creating opens a table session, and live events reload its rows', async () => {
   const jiraSheet: SheetSummary = { id: 'j1', name: 'Sheet 3', type: 'from_jira', order: 2 }
   const rows = (keys: string[]) => keys.map(id => ({ rowKey: `issue:${id}`, inputs: {},

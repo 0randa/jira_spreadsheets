@@ -19,3 +19,25 @@ validate:
     - npm run install:all
   script:
     - npm run validate
+
+# runs next to validate. Debian, not Alpine, because Playwright's Chromium
+# needs glibc and system libraries that --with-deps installs here
+browser:
+  stage: validate
+  image: node:24-bookworm
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+  before_script:
+    # the suite only runs the frontend, so the root packages aren't needed
+    - npm ci --prefix frontend
+    # the browser version comes from the lockfile's @playwright/test
+    - npx --prefix frontend playwright install --with-deps chromium
+  script:
+    - npm run test:browser --prefix frontend
+  artifacts:
+    # traces of failed tests; open one with npx playwright show-trace <path>
+    when: on_failure
+    paths:
+      - frontend/.cache/playwright/
+    expire_in: 1 week
