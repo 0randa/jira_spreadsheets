@@ -7,7 +7,7 @@ The frontend calls backend resolvers through `invoke(...)`; it does not access F
 - This guide covers backend architecture, API boundaries, database schema, permissions/security, Jira integration, persistence/concurrency, collaborative editing, background synchronisation and verification.
 - Detailed user-facing feature behaviour, implementation status, UI interaction rules and implementation justification belong in [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md).
 - Frontend architecture is documented in [FRONTEND.md](FRONTEND.md).
-- Setup, commands, Docker, Git and deployment workflows live in [README.md](README.md).
+- Setup, commands, Docker, Git and deployment workflows live in [docs/](docs/), starting from [README.md](README.md).
 
 **General rule:**
 - Update this guide when backend architecture, schema, migrations, API boundaries, security rules, persistence rules or shared backend infrastructure change.
@@ -979,7 +979,7 @@ Triggers started by Jira rather than the frontend do not go through `index.ts`; 
 
 ## 9. Testing and verification
 
-Backend tests use Vitest with service fakes and Jira-response fixtures. See [README.md](README.md) for commands.
+Backend tests use Vitest with service fakes and Jira-response fixtures. See [docs/testing.md](docs/testing.md) for commands.
 
 Shared backend verification should cover:
 

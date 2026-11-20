@@ -5,7 +5,7 @@ Jira Project Spreadsheets is a React + TypeScript application embedded in Jira t
 - This guide covers frontend folder organisation, architecture, API boundaries, UI standards, verification and future structure.
 - Detailed feature behaviour, implementation status, failure handling and implementation justification belong in [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md).
 - Backend and SQL implementation is documented in [BACKEND.md](BACKEND.md).
-- Setup, commands, Docker, Git and deployment workflows are in [README.md](README.md).
+- Setup, commands, Docker, Git and deployment workflows are in [docs/](docs/), starting from [README.md](README.md).
 
 **General rule:**
 - Update this guide when shared frontend architecture or development practices change.
@@ -261,7 +261,7 @@ Atlaskit portal compatibility is configured in `main.tsx`; icon export compatibi
 
 ## 5. Verification
 
-See [README.md](README.md) for commands. Unit and hook tests cover data transformations, state and request handling with fake APIs. The Playwright suite in `frontend/browser-tests/` exercises real components and Handsontable with controlled Forge responses. These checks do not establish real Jira integration or visual parity.
+See [docs/testing.md](docs/testing.md) for commands. Unit and hook tests cover data transformations, state and request handling with fake APIs. The Playwright suite in `frontend/browser-tests/` exercises real components and Handsontable with controlled Forge responses. These checks do not establish real Jira integration or visual parity.
 
 When changing frontend behaviour or styling:
 
@@ -275,7 +275,7 @@ The deployable production build is the final verification target. Vite processes
 
 From `frontend/`, run `PLAYWRIGHT_PRODUCTION=true npm run test:browser` for production-mode browser regression coverage. It builds a test harness using application components, a separate entry point and mocked Forge Bridge APIs; it does not execute the exact `frontend/dist` artifact or normal host-theme startup. These checks are opt-in and are not enforced by CI.
 
-The final check is the deployed application in the development Jira installation with the tunnel stopped. Follow the README deployment workflow only when deployment is authorised. Local harness checks do not replace this verification. “Production build” refers to compiled assets, not the Forge `production` environment.
+The final check is the deployed application in the development Jira installation with the tunnel stopped. Follow the deploy step in [docs/development.md](docs/development.md) only when deployment is authorised. Local harness checks do not replace this verification. “Production build” refers to compiled assets, not the Forge `production` environment.
 
 ## 6. Future architecture direction
 
