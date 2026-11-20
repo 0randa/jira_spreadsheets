@@ -8,6 +8,7 @@ import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo,
 import type { CustomColumn, FromJiraRow, RowInput } from '../../../../shared/api'
 import type { CellPosition, RowFormatHandle, SpreadsheetGridHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
+import { recordUndoStep } from '@/features/grid/cellHistory'
 import { applyStyle, rowFormatToFormatting, runHistory, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
@@ -149,6 +150,10 @@ export const JiraTableGrid = memo(forwardRef<TableGridHandle, Props>(
       getData: () => hot()?.getData() ?? [],
       undo: () => runHistory(hot(), 'undo'),
       redo: () => runHistory(hot(), 'redo'),
+      recordUndo: (undo, redo) => {
+        const instance = hot()
+        if (instance) recordUndoStep(instance, undo, redo)
+      },
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const instance = hot()
         if (!instance) throw new Error('Table is not ready.')

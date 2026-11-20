@@ -5,33 +5,39 @@ const {
   addSheet,
   addCapacitySheet,
   addFromJiraSheet,
+  deleteProjectSheet,
   deleteSheetLines,
   ensureMigrated,
   insertSheetLines,
   loadSheet,
   markProjectSheetSeen,
   notifySheet,
+  renameProjectSheet,
   saveSheetCells,
   searchCapacityIssues,
 } = vi.hoisted(() => ({
   addSheet: vi.fn(),
   addCapacitySheet: vi.fn(),
   addFromJiraSheet: vi.fn(),
+  deleteProjectSheet: vi.fn(),
   deleteSheetLines: vi.fn(),
   ensureMigrated: vi.fn(),
   insertSheetLines: vi.fn(),
   loadSheet: vi.fn(),
   markProjectSheetSeen: vi.fn(),
   notifySheet: vi.fn(),
+  renameProjectSheet: vi.fn(),
   saveSheetCells: vi.fn(),
   searchCapacityIssues: vi.fn(),
 }));
 vi.mock("../../src/services/sheet", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/services/sheet")>(),
   addSheet,
+  deleteProjectSheet,
   deleteSheetLines,
   loadSheet,
   markProjectSheetSeen,
+  renameProjectSheet,
   saveSheetCells,
   insertSheetLines,
 }));
@@ -47,12 +53,14 @@ vi.mock("../../src/repositories/jiraRows", () => ({ listJiraRows: vi.fn() }));
 import {
   createSheet,
   deleteColumns,
+  deleteSheet,
   getSheet,
   markSheetSeen,
   saveCells,
   deleteRows,
   insertColumns,
   insertRows,
+  renameSheet,
 } from "../../src/resolvers/sheet";
 
 const request = (payload: unknown): Request => ({
@@ -73,6 +81,7 @@ test("creation forwards configuration and uses the trusted project context", asy
   expect(ensureMigrated).toHaveBeenCalledOnce();
   expect(addSheet).toHaveBeenCalledWith("10000", "blank", expect.any(Object), undefined);
   expect(addCapacitySheet).not.toHaveBeenCalled();
+  expect(notifySheet).toHaveBeenCalledExactlyOnceWith("10000", "s1", "tabs_changed");
 });
 
 test("sprint capacity creation fills its rows from Jira", async () => {
@@ -94,6 +103,7 @@ test.each([undefined, null, [], "blank", 42])("malformed creation payload is rej
   await expect(createSheet(request(payload))).rejects.toThrow("requires an object payload");
   expect(ensureMigrated).not.toHaveBeenCalled();
   expect(addSheet).not.toHaveBeenCalled();
+  expect(notifySheet).not.toHaveBeenCalled();
 });
 
 test("deleting columns forwards the range with the trusted context", async () => {
@@ -229,4 +239,34 @@ test("inserting rows or columns forwards the range and tells other viewers", asy
   );
   expect(notifySheet).toHaveBeenCalledTimes(2);
   expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "cell_changed");
+});
+
+test("renaming or deleting a tab tells other viewers", async () => {
+  renameProjectSheet.mockResolvedValueOnce({ sheet: { id: "s1", name: "Plan" } });
+  deleteProjectSheet.mockResolvedValueOnce({ deletedSheetId: "s1" });
+
+  await renameSheet(request({ sheetId: "s1", name: "Plan", projectId: "other" }));
+  await deleteSheet(request({ sheetId: "s1" }));
+
+  expect(renameProjectSheet).toHaveBeenCalledWith("10000", "s1", "Plan", expect.any(Object));
+  expect(deleteProjectSheet).toHaveBeenCalledWith("10000", "s1", expect.any(Object));
+  expect(notifySheet).toHaveBeenCalledTimes(2);
+  expect(notifySheet).toHaveBeenCalledWith("10000", "s1", "tabs_changed");
+});
+
+test("a rename or delete that comes back with an error tells no one", async () => {
+  const failure = { error: { code: "NAME_CONFLICT", message: "Taken." } };
+  renameProjectSheet.mockResolvedValueOnce(failure);
+  deleteProjectSheet.mockResolvedValueOnce(failure);
+
+  expect(await renameSheet(request({ sheetId: "s1", name: "Plan" }))).toEqual(failure);
+  expect(await deleteSheet(request({ sheetId: "s1" }))).toEqual(failure);
+  expect(notifySheet).not.toHaveBeenCalled();
+});
+
+test("a failed create tells no one", async () => {
+  addSheet.mockRejectedValueOnce(new Error("Database down"));
+
+  await expect(createSheet(request({ type: "blank" }))).rejects.toThrow("Database down");
+  expect(notifySheet).not.toHaveBeenCalled();
 });

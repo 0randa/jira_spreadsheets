@@ -64,6 +64,7 @@ const gridHandle = () => ({
     paste: vi.fn().mockResolvedValue(undefined),
     writeCell: vi.fn<SpreadsheetGridHandle['writeCell']>(),
     getSelectedRanges: vi.fn(() => []),
+    recordUndo: vi.fn(),
   },
 })
 
