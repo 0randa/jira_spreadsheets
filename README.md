@@ -15,9 +15,9 @@ A Jira Forge app that adds a **Spreadsheets** tab to each Jira project. You can 
 | [docs/docker.md](docs/docker.md) | Do all of the above inside Docker instead of with host tools |
 | [docs/testing.md](docs/testing.md) | See what's tested and how, run the suites, or run the manual system tests |
 | [docs/release.md](docs/release.md) | Release to `production`, or understand CI and the merge rules |
-| [FRONTEND.md](FRONTEND.md) | Understand the frontend architecture |
-| [BACKEND.md](BACKEND.md) | Understand the backend architecture, schema, security and Realtime |
-| [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md) | Check what the app does, and what's implemented |
+| [docs/FRONTEND.md](docs/FRONTEND.md) | Understand the frontend architecture |
+| [docs/BACKEND.md](docs/BACKEND.md) | Understand the backend architecture, schema, security and Realtime |
+| [docs/WORKBOOK_BEHAVIOUR.md](docs/WORKBOOK_BEHAVIOUR.md) | Check what the app does, and what's implemented |
 
 ## Quick start
 
@@ -74,7 +74,7 @@ A request goes from a React component, through `frontend/src/api/`, to `invoke("
 - `repositories/` reads and writes Forge SQL.
 - `clients/` calls the Jira REST API.
 
-[BACKEND.md](BACKEND.md) has the detail.
+[docs/BACKEND.md](docs/BACKEND.md) has the detail.
 
 ## UI guidelines
 
@@ -84,7 +84,7 @@ UI work follows the Atlassian Design System:
 - [Typography](https://atlassian.design/foundations/typography/applying-typography/)
 - [Accessibility](https://atlassian.design/foundations/accessibility)
 
-[FRONTEND.md](FRONTEND.md) covers how the frontend uses them.
+[docs/FRONTEND.md](docs/FRONTEND.md) covers how the frontend uses them.
 
 ## For markers
 
