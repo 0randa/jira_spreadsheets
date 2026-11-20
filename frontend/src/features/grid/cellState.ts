@@ -18,6 +18,7 @@ type GridAdapter = {
   record: (action: CellAction) => void
   hasDraft?: () => boolean
   isEditing?: (position: CellPosition) => boolean
+  clearHistory?: () => void
 }
 
 /**
@@ -203,7 +204,10 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
         cells.set(keyOf(cell.input), cell)
       }
       // not recorded or queued: it's already saved, and isn't this user's to undo
-      if (changed.length) write(changed, 'refresh')
+      if (!changed.length) return
+      write(changed, 'refresh')
+      // events don't say whether lines moved, and old steps would undo into the wrong cells
+      adapter?.clearHistory?.()
     },
   }
 }

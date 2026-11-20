@@ -191,7 +191,7 @@
     - `workbookState` gets a subscribe-only token (`getRealtimeToken`) and subscribes to the project's channel; it renews before the token expires.
     - An event names a sheet. If that session is loaded, wait for its own saves, refetch it with `getSheet`, and write only cells nobody has touched locally since.
     - A Sprint Capacity session waits for its row-input saves, refetches, and replaces its rows; inputs still waiting to save stay on top. Rows for assignees no longer in the sprint drop their queued edits.
-    - Remote writes are not saved again and are not added to undo.
+    - Remote writes are not saved again and are not added to undo. A refetch that changes a cell clears the grid's undo history, since events don't say whether rows or columns moved.
     - A `tabs_changed` event reloads the tab list with `listSheets` and merges it: missing tabs are removed with their sessions, renamed ones get the new name, new ones are added in order. While this user's own create, rename or delete runs, the reload waits until it finishes. Resubscribing also reloads the tab list.
     - A session's first `getSheet` keeps `lastSeenAt`, `jiraChangedAt` and `lastSyncedAt` as `session.visit`, then calls `markSheetSeen` once the sheet is shown. Later loads keep the first times, because they would return the visit just recorded. `refreshSheet` returns the sheet's `lastSyncedAt` and `jiraChangedAt` after the run, and each sheet type's refresh controller hands them to `workbookState`.
   - Justification:

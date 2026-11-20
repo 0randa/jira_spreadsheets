@@ -200,6 +200,7 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
           return Boolean(editor?.isOpened() && editor.row === position.rowIdx && editor.col === position.colIdx)
         },
         record: action => recordCellAction(hot, cells, action),
+        clearHistory: () => (hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo).clear(),
       })
     }, [cells])
 
