@@ -23,6 +23,11 @@ test('the formula bar can edit Available hours and custom columns, not Jira valu
   expect(cell(4, 5)).toEqual({ text: '', isReadOnly: true })
 })
 
+test('the formula bar shows a saved formula with A1 refs', () => {
+  const saved = { ...ana, inputs: { ...ana.inputs, 'custom:n': '={{available_hours@user:ana}}*2' } }
+  expect(formulaBarCell([saved], [notes], { rowIdx: 1, colIdx: 5 }).text).toBe('=B2*2')
+})
+
 test('the sprint label uses the saved name, or the id on older sheets', () => {
   expect(sprintLabel({ sprintId: 7, sprintName: 'Sprint 2' })).toBe('Sprint 2')
   expect(sprintLabel({ sprintId: 7 })).toBe('Sprint ID 7')
