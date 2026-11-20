@@ -28,6 +28,31 @@ export function recordCellAction(hot: Handsontable, state: CellState, action: Ce
 }
 
 /**
+ * Records a change made outside the cell data, like toolbar formatting, as one undo step.
+ * it sits on the same stack as edits, so undo goes back in the order things happened
+ *
+ * @param hot the grid
+ * @param undo puts the change back
+ * @param redo makes the change again
+ */
+export function recordUndoStep(hot: Handsontable, undo: () => void, redo: () => void) {
+  const selection = hot.getSelected()?.map(range => [...range])
+  hot.getPlugin('undoRedo').done(() => ({
+    actionType: 'formatting',
+    undo(_instance: Handsontable, done: () => void) {
+      undo()
+      if (selection) hot.selectCells(selection, false, false)
+      done()
+    },
+    redo(_instance: Handsontable, done: () => void) {
+      redo()
+      if (selection) hot.selectCells(selection, false, false)
+      done()
+    },
+  }), 'formatting-history')
+}
+
+/**
  * Change sources whose native undo entry is suppressed.
  * the native DataChangeAction records display values only, so it's stopped
  * before it pushes or clears redo, and the action above records each user batch once

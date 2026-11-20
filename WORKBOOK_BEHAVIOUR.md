@@ -340,7 +340,7 @@
 
 - Frontend:
   - Status: ❌ Partly implemented.
-    - Undo/redo and copy/paste work.
+    - Undo/redo and copy/paste work. Each toolbar formatting change is one undo step, in order with edits, on every sheet type; undo and redo put back only the fields that change set, and save like a toolbar click.
     - Font, font size, bold, italic, strikethrough, text colour, fill colour, borders and left/centre/right align apply to every selected cell (a dragged range, a row or column header, or several Ctrl-click ranges), show straight away and are saved in one request. "No fill", the first row of the fill popup above the colours, clears the fill.
     - On Blank Grid and Import CSV, formatting saves through the same queue as typing, so the two land in order and a format and an edit to one cell go out together. A failed formatting save stays shown, appears in the save status and is resent like an edit. When the sheet is refetched (another viewer's change, or an insert or delete), the saved cells replace formatting that has already saved, so other viewers' formatting shows too; formatting still waiting to save stays on top. Formatting a cell the backend rejected resends its value too, so the cell stays marked unsaved until it's fixed.
     - Bold, italic and strikethrough follow the active cell, as in Excel: if it has the style, it's removed from the whole selection, otherwise it's added to all of it.
