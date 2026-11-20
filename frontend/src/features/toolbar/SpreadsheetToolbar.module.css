@@ -167,7 +167,7 @@
   width: 32px;
   height: 32px;
   padding: var(--ds-space-0, 0);
-  border: 1px solid rgba(0, 0, 0, 0.15);
+  border: 1px solid var(--ds-border, rgba(0, 0, 0, 0.15));
   border-radius: 6px;
   background: var(--swatch-color);
   cursor: pointer;
@@ -186,7 +186,7 @@
 
 /* tick colour: set per swatch so it stays readable */
 .swatch[aria-pressed="true"] {
-  color: var(--swatch-tick, #fff); /* icon uses currentcolor */
+  color: var(--swatch-tick, var(--ds-icon-inverse, #fff)); /* icon uses currentcolor */
 }
 /* padding around the text colour and fill popups' content */
 .popupBody {

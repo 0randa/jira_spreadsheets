@@ -20,7 +20,7 @@
 .backdrop {
   position: absolute; inset: 0; z-index: 1000;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(9, 30, 66, 0.4);
+  background: var(--ds-blanket, rgba(9, 30, 66, 0.4));
 }
 .dialog {
   display: flex; flex-direction: column; gap: var(--ds-space-150, 12px);
