@@ -6,13 +6,14 @@ import { forwardRef, memo, useImperativeHandle, useEffect, useRef, useMemo } fro
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState, CellSnapshot } from './cellState'
-import { managedHistorySources, recordCellAction } from './cellHistory'
-import { applyStyle, columnLabel, selectOnOpen, selectedRangesOf } from './grid'
+import { managedHistorySources, recordCellAction, recordUndoStep } from './cellHistory'
+import { applyStyle, columnLabel, runHistory, selectOnOpen, selectedRangesOf } from './grid'
 import { COL_COUNT, ROW_COUNT, ROW_HEADER_WIDTH, cellKey } from './types'
 import type {
   CellInput,
   CellFormatting,
   CellPosition,
+  CellRange,
   SpreadsheetGridHandle,
 } from './types'
 // Grid styles: preserve base CSS → theme CSS → local overrides
@@ -28,12 +29,20 @@ import { HyperFormula } from 'hyperformula'
 /** A copied or cut range, as Handsontable reports it. */
 type CopyRange = { startRow: number; startCol: number; endRow: number; endCol: number }
 
-// Real cell state for the last copy/cut, so JQL cells survive a paste.
-// Module-level (not a ref) because the grid remounts per worksheet,
-// so this also lets you paste across worksheets.
+/**
+ * Real cell state for the last copy/cut, so JQL cells survive a paste.
+ * module-level (not a ref) because the grid remounts per worksheet,
+ * so this also lets you paste across worksheets
+ */
 let internalClip: { values: string[][]; cells: CellSnapshot[][] } | null = null
 
-/** Whether two grids of values are the same, cell for cell. */
+/**
+ * Whether two grids of values are the same, cell for cell.
+ *
+ * @param a one grid, row by row
+ * @param b the other grid
+ * @returns true when every cell matches
+ */
 const sameValues = (a: unknown[][], b: unknown[][]) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
@@ -106,9 +115,6 @@ type Props = {
   isLocked?: boolean
 }
 
-/** The selected lines, first to last, from a Handsontable range. Header cells (-1) count as line 0. */
-type SelectedLines = { firstRow: number; lastRow: number; firstCol: number; lastCol: number }
-
 /** Which side of the selection an insert goes. */
 type InsertSide = 'above' | 'below' | 'left' | 'right'
 
@@ -126,16 +132,6 @@ const lineRange = (axis: 'row' | 'col', first: number, last: number) => {
   if (first === last) return `${name} ${label(first)}`
   return `${name}s ${label(first)}–${label(last)}`
 }
-
-/**
- * The menu text for deleting some lines, e.g. "Delete row 3", "Delete rows 3–5", "Delete columns B–D".
- *
- * @param axis 'row' or 'col'
- * @param first the first line, 0-based
- * @param last the last line, 0-based
- * @returns the label
- */
-const deleteLabel = (axis: 'row' | 'col', first: number, last: number) => `Delete ${lineRange(axis, first, last)}`
 
 /**
  * The menu text for inserting some lines, e.g. "Insert row above", "Insert 3 columns left".
@@ -171,6 +167,10 @@ const buildFormulaEngine = () => {
 /**
  * The Blank Grid and Import CSV grid.
  * shows cell state's text, and sends edits, selections and menu actions to its owner
+ *
+ * @param props the cells, formatting, data, remembered cell, callbacks and whether it's locked
+ * @param ref the handle the toolbar uses for undo, copy, paste and writing cells
+ * @returns the Handsontable grid
  */
 export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange, onChangeLines, isLocked = false }, ref) {
@@ -179,20 +179,10 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
     const hyperformulaInstance = useMemo(buildFormulaEngine, [])
 
     /** Undoes the last user action, if there is one. */
-    const undo = () => {
-      const hot = hotRef.current?.hotInstance
-      if (!hot) return
-      const plugin = hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo
-      if (plugin.isUndoAvailable()) plugin.undo()
-    }
+    const undo = () => runHistory(hotRef.current?.hotInstance, 'undo')
 
     /** Redoes the last undone action, if there is one. */
-    const redo = () => {
-      const hot = hotRef.current?.hotInstance
-      if (!hot) return
-      const plugin = hot.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo
-      if (plugin.isRedoAvailable()) plugin.redo()
-    }
+    const redo = () => runHistory(hotRef.current?.hotInstance, 'redo')
 
     useEffect(() => {
       const hot = hotRef.current?.hotInstance
@@ -219,6 +209,10 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       getData: () => hotRef.current?.hotInstance?.getData() ?? [],
       undo,
       redo,
+      recordUndo: (undoChange, redoChange) => {
+        const hot = hotRef.current?.hotInstance
+        if (hot) recordUndoStep(hot, undoChange, redoChange)
+      },
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const hot = hotRef.current?.hotInstance
         if (!hot) throw new Error('Spreadsheet is not ready.')
@@ -255,18 +249,8 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
     useEffect(() => selectOnOpen(hotRef.current?.hotInstance, selectedCell), [])
 
     /** The last selected range as rows and columns, or null with nothing selected. */
-    const selectedLines = (): SelectedLines | null => {
-      const range = hotRef.current?.hotInstance?.getSelectedRangeLast()
-      if (!range) return null
-      const { from, to } = range
-      if (from.row === null || to.row === null || from.col === null || to.col === null) return null
-      // clicking a header selects from -1, which is the header itself
-      return {
-        firstRow: Math.max(0, Math.min(from.row, to.row)),
-        lastRow: Math.max(0, from.row, to.row),
-        firstCol: Math.max(0, Math.min(from.col, to.col)),
-        lastCol: Math.max(0, from.col, to.col),
-      }
+    const selectedLines = (): CellRange | null => {
+      return selectedRangesOf(hotRef.current?.hotInstance).at(-1) ?? null
     }
 
     /** Clears undo history, since its steps point at cells that have moved. */
@@ -372,7 +356,7 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
           delete_rows: {
             name: () => {
               const lines = selectedLines()
-              return lines ? deleteLabel('row', lines.firstRow, lines.lastRow) : 'Delete row'
+              return lines ? `Delete ${lineRange('row', lines.firstRow, lines.lastRow)}` : 'Delete row'
             },
             disabled: () => !canDelete(),
             callback: () => void deleteSelected('row'),
@@ -380,13 +364,15 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
           delete_columns: {
             name: () => {
               const lines = selectedLines()
-              return lines ? deleteLabel('col', lines.firstCol, lines.lastCol) : 'Delete column'
+              return lines ? `Delete ${lineRange('col', lines.firstCol, lines.lastCol)}` : 'Delete column'
             },
             disabled: () => !canDelete(),
             callback: () => void deleteSelected('col'),
           },
         },
       }
+    // the menu helpers are new each render but only read the grid ref and
+    // these two props, so rebuilding the menu on them is enough
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onChangeLines, isLocked])
 
@@ -424,10 +410,14 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
         licenseKey="non-commercial-and-evaluation"
         cells={(row, col) => {
           const formatting = cellFormatting.get(cellKey(row, col))
-          const className = [
-            selectedCell?.rowIdx === row && selectedCell?.colIdx === col && 'query-target-cell',
-            cells?.snapshot({ rowIdx: row, colIdx: col })?.input.kind === 'jql' && 'cell-jql',
-          ].filter(Boolean).join(' ')
+          const classNames: string[] = []
+          if (selectedCell?.rowIdx === row && selectedCell?.colIdx === col) {
+            classNames.push('query-target-cell')
+          }
+          if (cells?.snapshot({ rowIdx: row, colIdx: col })?.input.kind === 'jql') {
+            classNames.push('cell-jql')
+          }
+          const className = classNames.join(' ')
 
           return {
             className,

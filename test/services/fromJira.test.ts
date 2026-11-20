@@ -41,7 +41,7 @@ test("refresh and reordered rows keep values by issue ID and remove departed iss
   const search = vi.fn(async () => [issue("2"), issue("1"), issue("3")]);
   const refreshed = await refreshProjectSheet("10000", "s1", repo, {
     countIssues: vi.fn(), searchPage: vi.fn(), listFields: vi.fn(),
-  }, undefined, undefined, { repo, searchIssues: search });
+  }, { fromJira: { repo, searchIssues: search } });
   expect(refreshed.template).toEqual({ rowCount: 3, changed: true });
   let loaded = await loadSheet("10000", repo, "s1", repo);
   expect(loaded.rows?.map(row => row.inputs[column.id])).toEqual([5, "keep", undefined]);

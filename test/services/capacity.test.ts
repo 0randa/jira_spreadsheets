@@ -163,11 +163,7 @@ test("slice 6: refresh preserves Alice, removes Bob and his inputs, adds Carol b
     "s1",
     repo,
     jira,
-    undefined,
-    {
-      repo,
-      searchIssues,
-    },
+    { capacity: { repo, searchIssues } },
   );
   expect(response.template).toEqual({
     rowCount: 2,

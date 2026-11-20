@@ -1,26 +1,28 @@
 import type { Metric, RunQueryResponse } from "../../shared/api";
-import type { IssuePage } from "../clients/jiraResponse";
+import {
+  MAX_SEARCH_ISSUES,
+  type IssuePage,
+  type JiraField,
+} from "../clients/jiraResponse";
 
+/** Counts the issues a jql search matches. */
 export type CountIssues = (jql: string) => Promise<number>;
 
+/** Gets one page of a search, with one field's value per issue. */
 export type SearchPage = (
   jql: string,
   fieldId: string,
   nextPageToken?: string,
 ) => Promise<IssuePage>;
 
-// the jira calls a metric query needs, passed in so tests can fake them
+/** The jira calls a metric query needs, passed in so tests can fake them. */
 export type MetricJira = {
   countIssues: CountIssues;
   searchPage: SearchPage;
-  listFields: () => Promise<{ id: string; name: string }[]>;
+  listFields: () => Promise<JiraField[]>;
 };
 
-// stop adding up after 5000 issues. jira has no total for a search, so
-// without a cap a filter like "status = Done" on a big project could page
-// on until forge's 25s limit kills the call with no message
-const MAX_SUM_ISSUES = 5000;
-
+/** Every metric a cell query can run. */
 const METRICS: Metric[] = ["count", "storyPoints", "timeSpent"];
 
 /**
@@ -33,7 +35,7 @@ const METRICS: Metric[] = ["count", "storyPoints", "timeSpent"];
 export const isMetric = (value: unknown): value is Metric =>
   METRICS.includes(value as Metric);
 
-// the field is named differently on company- and team-managed sites
+/** What the story points field is called, it differs on company- and team-managed sites. */
 const STORY_POINTS_NAMES = ["Story Points", "Story point estimate"];
 
 /**
@@ -141,7 +143,7 @@ export const buildProjectScopedJql = (
  * @throws if the site has neither "Story Points" nor "Story point estimate"
  */
 export const findStoryPointsField = (
-  fields: { id: string; name: string }[],
+  fields: JiraField[],
 ): string => {
   for (const name of STORY_POINTS_NAMES) {
     const field = fields.find((f) => f.name === name);
@@ -158,7 +160,7 @@ export const findStoryPointsField = (
  * @param fieldId the field to add up, e.g. "timespent"
  * @param searchPage gets one page from jira
  * @returns the total, empty fields count as 0
- * @throws jira's error, or if there's more than MAX_SUM_ISSUES issues
+ * @throws jira's error, or if there's more than MAX_SEARCH_ISSUES issues
  */
 export const sumIssueField = async (
   jql: string,
@@ -175,7 +177,7 @@ export const sumIssueField = async (
     seen += page.values.length;
     token = page.nextPageToken ?? undefined;
 
-    if (token && seen >= MAX_SUM_ISSUES) {
+    if (token && seen >= MAX_SEARCH_ISSUES) {
       throw new Error("Too many issues to add up, narrow the filter.");
     }
   } while (token);

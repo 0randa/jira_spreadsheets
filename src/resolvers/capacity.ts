@@ -13,6 +13,7 @@ import { getProjectContext } from "../utils/context";
 import { readSheetId } from "../utils/payload";
 import { isObject } from "../utils/helper";
 
+/** Repo the capacity services read and write through. */
 const repo = {
   ...sheets,
   ...jiraRows,

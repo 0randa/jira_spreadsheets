@@ -1,5 +1,6 @@
 import { migrationRunner } from "@forge/sql";
 
+/** v1 table that counts each project's sheets. */
 const CREATE_PROJECTS = `
 CREATE TABLE IF NOT EXISTS projects (
   project_id          VARCHAR(64)   PRIMARY KEY,
@@ -9,6 +10,7 @@ CREATE TABLE IF NOT EXISTS projects (
                                     ON UPDATE CURRENT_TIMESTAMP
 )`;
 
+/** v1 table of sheets, with an index to list a project's in order. */
 const CREATE_SHEETS = `
 CREATE TABLE IF NOT EXISTS sheets (
   id                  VARCHAR(36)   PRIMARY KEY,
@@ -21,6 +23,7 @@ CREATE TABLE IF NOT EXISTS sheets (
   INDEX idx_sheets_project_order (project_id, sheet_order)
 )`;
 
+/** v1 table of cells, keyed by sheet, row and column. */
 const CREATE_CELLS = `
 CREATE TABLE IF NOT EXISTS cells (
   sheet_id            VARCHAR(36)   NOT NULL,
@@ -39,6 +42,7 @@ CREATE TABLE IF NOT EXISTS cells (
   PRIMARY KEY (sheet_id, row_idx, col_idx)
 )`;
 
+/** v1 table of each user's saved jql result for a cell. */
 const CREATE_JIRA_CELL_STATE = `
 CREATE TABLE IF NOT EXISTS jira_cell_state (
   sheet_id            VARCHAR(36)   NOT NULL,
@@ -52,6 +56,7 @@ CREATE TABLE IF NOT EXISTS jira_cell_state (
   PRIMARY KEY (sheet_id, row_idx, col_idx, account_id)
 )`;
 
+/** v1 table of when each user last saw a sheet. */
 const CREATE_SHEET_USER_STATE = `
 CREATE TABLE IF NOT EXISTS sheet_user_state (
   sheet_id            VARCHAR(36)   NOT NULL,
@@ -60,6 +65,7 @@ CREATE TABLE IF NOT EXISTS sheet_user_state (
   PRIMARY KEY (sheet_id, account_id)
 )`;
 
+/** v3 projects table, with millisecond timestamps. */
 const V3_CREATE_PROJECTS = `
 CREATE TABLE IF NOT EXISTS projects (
   project_id          VARCHAR(64)     NOT NULL PRIMARY KEY,
@@ -69,6 +75,7 @@ CREATE TABLE IF NOT EXISTS projects (
                                       ON UPDATE CURRENT_TIMESTAMP(3)
 )`;
 
+/** v3 sheets table, adds sheet type, config and sync times. */
 const V3_CREATE_SHEETS = `
 CREATE TABLE IF NOT EXISTS sheets (
   id                  VARCHAR(36)     NOT NULL PRIMARY KEY,
@@ -85,6 +92,7 @@ CREATE TABLE IF NOT EXISTS sheets (
   INDEX idx_sheets_project_order (project_id, sheet_order)
 )`;
 
+/** v3 cells table, adds value type, cached jql result and sync times. */
 const V3_CREATE_CELLS = `
 CREATE TABLE IF NOT EXISTS cells (
   sheet_id            VARCHAR(36)     NOT NULL,
@@ -106,6 +114,7 @@ CREATE TABLE IF NOT EXISTS cells (
   PRIMARY KEY (sheet_id, row_idx, col_idx)
 )`;
 
+/** v3 table of the Jira rows a From Jira or Sprint Capacity sheet shows. */
 const V3_CREATE_JIRA_ROWS = `
 CREATE TABLE IF NOT EXISTS jira_rows (
   sheet_id            VARCHAR(36)     NOT NULL,
@@ -118,6 +127,7 @@ CREATE TABLE IF NOT EXISTS jira_rows (
   INDEX idx_jira_rows_order (sheet_id, row_order)
 )`;
 
+/** v3 table of the cells users type into those Jira rows' custom columns. */
 const V3_CREATE_JIRA_ROW_INPUTS = `
 CREATE TABLE IF NOT EXISTS jira_row_inputs (
   sheet_id            VARCHAR(36)     NOT NULL,
@@ -136,6 +146,7 @@ CREATE TABLE IF NOT EXISTS jira_row_inputs (
   PRIMARY KEY (sheet_id, row_key, column_key)
 )`;
 
+/** v3 table of when each user last saw a sheet. */
 const V3_CREATE_SHEET_USER_STATE = `
 CREATE TABLE IF NOT EXISTS sheet_user_state (
   sheet_id            VARCHAR(36)     NOT NULL,
@@ -208,7 +219,8 @@ migrationRunner
     "v3_013_cells_borders",
     "ALTER TABLE cells ADD COLUMN borders VARCHAR(256) NULL",
   )
-  // BE2's reserved range. Leases fence concurrent template writes; pending keeps
+  // v3_015 on was reserved for the capacity backend (BE2) to avoid id clashes
+  // between branches. v3_014 was never used and the gap is fine. Leases fence concurrent template writes; pending keeps
   // change notification correct when a multi-statement refresh needs a retry.
   .enqueue("v3_015_capacity_operations", `ALTER TABLE sheets
     ADD COLUMN capacity_token VARCHAR(36) NULL,
@@ -238,6 +250,7 @@ migrationRunner
     "ALTER TABLE jira_row_inputs ADD COLUMN borders VARCHAR(256) NULL",
   );
 
+/** The running or finished migration, so it only runs once per warm function. */
 let migrated: Promise<string[]> | null = null;
 
 /**

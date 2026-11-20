@@ -6,12 +6,20 @@ import { CrossIcon } from './icons'
 import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
 import styles from './WorksheetDialogs.module.css'
 
+/** Props for the rename conflict dialog. */
 type Props = {
   message: string
   onClose: () => void
   returnFocusRef: RefObject<HTMLInputElement>
 }
 
+/**
+ * Tells the user a rename was rejected, e.g. the name is already taken.
+ * closing puts focus back on the rename box with its text selected
+ *
+ * @param props see Props
+ * @returns the modal dialog
+ */
 export function WorksheetRenameConflictDialog({ message, onClose, returnFocusRef }: Props) {
   const messageRef = useRef<HTMLParagraphElement>(null)
   const close = () => {

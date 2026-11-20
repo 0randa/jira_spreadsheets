@@ -5,7 +5,7 @@ import type {
 } from "../../shared/api";
 import { buildProjectScopedJql } from "./query";
 
-// shared/api.ts is types only, so the runtime list lives here
+/** Every field the filter builder offers, in the order its list shows them. */
 export const FILTER_FIELDS: readonly FilterField[] = [
   "parent",
   "assignee",
@@ -29,17 +29,36 @@ export type FilterLookups = {
   searchIssues: (jql: string) => Promise<unknown>;
 };
 
+/** A parsed json object, values not yet checked. */
 type Json = Record<string, unknown>;
 
+/**
+ * Keeps only the objects from a jira reply that should be a list.
+ *
+ * @param value the reply, or a part of it
+ * @returns its objects, or an empty list if it isn't an array
+ */
 const asList = (value: unknown): Json[] =>
   Array.isArray(value)
     ? value.filter((item): item is Json => typeof item === "object" && item !== null)
     : [];
 
+/**
+ * Reads a jira field that should be text.
+ *
+ * @param value the field's value
+ * @returns the text, or "" if it isn't a string
+ */
 const asText = (value: unknown): string =>
   typeof value === "string" ? value : "";
 
-// first one wins, so the order Jira gave is kept
+/**
+ * Drops options with an empty or repeated value.
+ * first one wins, so the order Jira gave is kept
+ *
+ * @param options the options in jira's order
+ * @returns the options without repeats
+ */
 const unique = (options: FilterOption[]): FilterOption[] => {
   const seen = new Set<string>();
   return options.filter(({ value }) => {
@@ -49,6 +68,12 @@ const unique = (options: FilterOption[]): FilterOption[] => {
   });
 };
 
+/**
+ * Makes options from a list of named things, e.g. priorities or versions.
+ *
+ * @param body jira's reply, a list of objects with a name
+ * @returns one option per distinct name
+ */
 const named = (body: unknown): FilterOption[] =>
   unique(
     asList(body).map((item) => {
@@ -57,6 +82,12 @@ const named = (body: unknown): FilterOption[] =>
     }),
   );
 
+/**
+ * Makes options for the statuses of every work type in a project.
+ *
+ * @param body jira's project statuses reply, work types each with statuses
+ * @returns one option per distinct status, with its category if jira sent one
+ */
 const statuses = (body: unknown): FilterOption[] =>
   unique(
     asList(body).flatMap((type) =>
@@ -68,6 +99,12 @@ const statuses = (body: unknown): FilterOption[] =>
     ),
   );
 
+/**
+ * Makes options from jira's label list.
+ *
+ * @param body jira's labels reply, with the labels under values
+ * @returns one option per distinct label
+ */
 const labels = (body: unknown): FilterOption[] => {
   const values = (body as Json | null)?.values;
   return unique(
@@ -77,6 +114,12 @@ const labels = (body: unknown): FilterOption[] => {
   );
 };
 
+/**
+ * Makes options from jira's assignable users, skipping app and bot accounts.
+ *
+ * @param body jira's reply, a list of users
+ * @returns one option per user, the account id as value and the name as label
+ */
 const users = (body: unknown): FilterOption[] =>
   unique(
     asList(body)
@@ -88,6 +131,12 @@ const users = (body: unknown): FilterOption[] =>
       })),
   );
 
+/**
+ * Makes options from a search of possible parent issues.
+ *
+ * @param body jira's search reply
+ * @returns one option per issue, the key as value and "KEY summary" as label
+ */
 const issues = (body: unknown): FilterOption[] =>
   unique(
     asList((body as Json | null)?.issues).map((issue) => {
@@ -100,6 +149,10 @@ const issues = (body: unknown): FilterOption[] =>
 /**
  * JQL for the issues that can be a parent (epics and above) in the project.
  * the search text is cut down to plain words so it can't break out of the quotes
+ *
+ * @param projectId the trusted project
+ * @param query what the user typed to search by
+ * @returns the project-scoped jql, newest first
  */
 export const buildParentJql = (projectId: string, query: string): string => {
   const words = query.match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -111,7 +164,16 @@ export const buildParentJql = (projectId: string, query: string): string => {
   return `${buildProjectScopedJql(projectId, filter)} ORDER BY created DESC`;
 };
 
-/** Load the choices for one filter field in the current project. */
+/**
+ * Loads the choices for one filter field in the current project.
+ *
+ * @param field which filter field to list choices for
+ * @param query what the user typed, used by the assignee, reporter and parent fields
+ * @param context the trusted project id and key
+ * @param jira the jira lookups, passed in so tests can fake them
+ * @returns the options for that field
+ * @throws jira's error, e.g. when the viewer can't see the project
+ */
 export const getFilterOptions = async (
   field: FilterField,
   query: string,

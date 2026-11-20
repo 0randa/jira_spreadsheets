@@ -16,7 +16,7 @@ test('a From Jira custom column saves each edit, and Jira columns stay read-only
     if (name === 'listSheets') return route.fulfill({ json: { sheets: [sheet] } })
     if (name === 'getSheet') {
       return route.fulfill({ json: {
-        sheet, cells: [], columnWidths: {}, rows: [issue('1'), issue('2')],
+        sheet, cells: [], rows: [issue('1'), issue('2')],
         config: { jql: 'type = Epic', editorMode: 'raw', customColumns: [{ id: 'custom:score', name: 'Score' }] },
       } })
     }

@@ -2,6 +2,12 @@ import type { JqlEditorProps } from './types'
 import { JqlError } from './JqlError'
 import styles from './QueryBuilder.module.css'
 
+/**
+ * The raw JQL tab: a text box, with the error or a running note under it.
+ *
+ * @param props the JQL text, how to change it, the error and whether a query is running
+ * @returns the editor
+ */
 export const JqlEditor = ({ jql, onJqlChange, error, isRunning }: JqlEditorProps) => (
   <>
     <label className={styles.filterJqlLabel} htmlFor="raw-jql">

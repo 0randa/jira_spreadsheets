@@ -52,7 +52,6 @@ src/
 │   └── ErrorBoundary.tsx            # UI: fallback for unexpected rendering errors
 ├── api/
 │   ├── bridge.ts                    # API: lazy Forge Bridge loading
-│   ├── host.ts                      # API: ping and project context helpers
 │   ├── sheets.ts                    # API: listSheets, createSheet, getSheet, renameSheet, deleteSheet
 │   ├── cells.ts                     # API: saveCells
 │   ├── queries.ts                   # API: runQuery
@@ -228,7 +227,6 @@ CSV import ownership (implemented):
 | `sync.ts` | `refreshSheet` | Worksheet refresh boundary |
 | `jiraSheets.ts` | `setFromJiraFilter`, `saveRowInputs`, `addCustomColumn`, `renameCustomColumn`, `deleteCustomColumn` | From Jira sheet filter, custom values and custom columns |
 | `realtime.ts` | `getRealtimeToken` | Subscribe-only token and `subscribeGlobal` for sheet-change events |
-| `host.ts` | `ping`, `getContext` | Helpers; not used by the current screen |
 
 
 The current API wrappers support Blank Grid workflows. As worksheet types are added, keep distinct semantic contracts rather than overloading the cell-query path:
@@ -333,7 +331,6 @@ frontend/
 │   │
 │   ├── api/                             # All direct Forge Bridge access belongs here
 │   │   ├── bridge.ts                    # API: shared lazy access to @forge/bridge
-│   │   ├── host.ts                      # API: project context, Jira theme setup, ping
 │   │   ├── sheets.ts                    # API: list, load, create/import, rename, and delete sheets
 │   │   ├── cells.ts                     # API: save changed cells and supported formatting
 │   │   ├── queries.ts                   # API: selected-cell Jira aggregates for Blank/Import CSV

@@ -1,5 +1,6 @@
 // Local grid definitions: queued cell writes, save responses, and coordinate keys
 import { positionToReference } from './grid'
+import { errorMessage } from '@/utils'
 import { cellKey } from './types'
 import type { CellInput, SaveCellsResponse } from './types'
 
@@ -11,8 +12,10 @@ export type SaveStatus = {
   retryable: boolean
   error: string | null
 }
+
 /** The parts of the queue other code may use: wait, retry and listen. */
 export type SaveHandle = Pick<SaveQueue, 'whenSaved' | 'retry' | 'onChange'>
+
 /** The status when nothing is waiting and nothing has failed. */
 export const SAVED_STATUS: SaveStatus = { pending: false, saving: false, unsaved: false, retryable: false, error: null }
 
@@ -25,10 +28,6 @@ export type SaveQueue = {
   retry: () => void
   onChange: (listener: (status: SaveStatus) => void) => () => void
 }
-
-/** Turns whatever was thrown into text for the user. */
-const toMessage = (err: unknown) =>
-  err instanceof Error ? err.message : String(err)
 
 /**
  * Combines two unsaved changes to one cell, the newer one winning.
@@ -55,6 +54,9 @@ const mergeInput = (older: CellInput | undefined, newer: CellInput): CellInput =
  * edits made while a save is running are merged (last edit wins) and go out
  * together next, so saves can't land out of order and nothing piles up.
  * if a save fails its cells are kept and sent again on the next edit or retry
+ *
+ * @param save sends a batch of cells to the backend
+ * @returns the queue: enqueue, whenSaved, isRejected, isWaiting, retry and onChange
  */
 export const createSaveQueue = (
   save: (inputs: CellInput[]) => Promise<SaveCellsResponse>,
@@ -126,7 +128,7 @@ export const createSaveQueue = (
       ok = recordResults(batch, results)
     } catch (err) {
       // put the batch back, under any newer edit to the same cell
-      const message = toMessage(err)
+      const message = errorMessage(err)
       for (const input of batch) {
         const key = cellKey(input.rowIdx, input.colIdx)
         const newer = pending.get(key)

@@ -1,20 +1,30 @@
 import { sql, type UpdateQueryResponse } from "@forge/sql";
-import { readStoredLayout, type SheetRow } from "../services/sheet";
+import { readStoredConfig, type SheetRow } from "../services/sheet";
 import { toSqlTime } from "./cells";
+import { LEASE_LENGTH } from "./jiraRows";
 
+/** The sheets columns we select, aliased to SheetRow's field names. */
 const SHEET_COLUMNS = `id, project_id AS projectId, name,
   sheet_type AS type, sheet_order AS \`order\`, config_json AS configJson,
   last_synced_at AS lastSyncedAt, jira_changed_at AS jiraChangedAt`;
 
-type StoredSheetRow = Omit<SheetRow, "config" | "columnWidths"> & {
+/** A sheet row as stored, with its config still as json text. */
+type StoredSheetRow = Omit<SheetRow, "config"> & {
   configJson: string | null;
 };
 
+/**
+ * Turns a stored sheet row into a SheetRow, parsing its config json.
+ *
+ * @param row the row as selected with SHEET_COLUMNS
+ * @returns the sheet with its config fields filled in
+ * @throws if the stored config json is invalid
+ */
 const rowToSheet = ({ configJson, ...sheet }: StoredSheetRow): SheetRow => ({
   ...sheet,
   ...(configJson == null
     ? {}
-    : readStoredLayout(sheet.type, JSON.parse(configJson))),
+    : readStoredConfig(sheet.type, JSON.parse(configJson))),
 });
 
 /**
@@ -28,13 +38,22 @@ const rowToSheet = ({ configJson, ...sheet }: StoredSheetRow): SheetRow => ({
 const isSheetConflict = (err: unknown, index = "name|order"): boolean => {
   if (!(err instanceof Error)) return false;
   const context = "context" in err ? err.context : undefined;
-  const debug = "debug" in err
-    ? err.debug
-    : context && typeof context === "object" && "debug" in context
-      ? context.debug : undefined;
-  const message = debug && typeof debug === "object" &&
+
+  let debug: unknown;
+  if ("debug" in err) {
+    debug = err.debug;
+  } else if (context && typeof context === "object" && "debug" in context) {
+    debug = context.debug;
+  }
+
+  let message = err.message;
+  if (
+    debug && typeof debug === "object" &&
     "sqlMessage" in debug && typeof debug.sqlMessage === "string"
-    ? debug.sqlMessage : err.message;
+  ) {
+    message = debug.sqlMessage;
+  }
+  // a regex, not includes: \b stops "name" matching a longer index name
   return (
     message.includes("Duplicate entry") &&
     new RegExp(`\\buq_sheets_project_(${index})\\b`).test(message)
@@ -49,15 +68,12 @@ const isSheetConflict = (err: unknown, index = "name|order"): boolean => {
  */
 export const listSheets = async (projectId: string): Promise<SheetRow[]> => {
   const { rows } = await sql
-    // builds the query, each ? is a slot for a value
     .prepare<StoredSheetRow>(
       `SELECT ${SHEET_COLUMNS} FROM sheets
        WHERE project_id = ?
        ORDER BY sheet_order, created_at, id`,
     )
-    // fills the ? slots in order, safely, so values can't change the sql
     .bindParams(projectId)
-    // sends it to the database and waits for the rows
     .execute();
   return rows.map(rowToSheet);
 };
@@ -259,29 +275,14 @@ export const markSeen = async (
 };
 
 /**
- * Merges some column widths into the sheet's config_json.
- * one statement, so it's atomic and fine to retry
- * other widths and settings are kept, a null width removes that column's
+ * Renames only metadata. The unique index arbitrates competing writes.
  *
- * @param sheetId the sheet's uuid
- * @param patch the changed widths, e.g. { "2": 240, "3": null }
+ * @param projectId the trusted project
+ * @param sheetId the sheet to rename
+ * @param name the new name
+ * @returns false if another sheet in the project already has that name
+ * @throws any sql error that isn't a name clash
  */
-export const saveColumnWidths = async (
-  sheetId: string,
-  patch: Record<string, number | null>,
-): Promise<void> => {
-  await sql
-    .prepare(
-      `UPDATE sheets
-       SET config_json = JSON_MERGE_PATCH(COALESCE(config_json, '{}'), ?),
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
-    )
-    .bindParams(JSON.stringify({ columnWidths: patch }), sheetId)
-    .execute();
-};
-
-/** Rename only metadata. The unique index arbitrates competing writes. */
 export const updateSheetName = async (
   projectId: string,
   sheetId: string,
@@ -299,7 +300,13 @@ export const updateSheetName = async (
   }
 };
 
-/** No transaction/cascade: keep the parent until every child cleanup succeeds. */
+/**
+ * Deletes a sheet and its child rows.
+ * no transaction/cascade: keep the parent until every child cleanup succeeds
+ *
+ * @param projectId the trusted project
+ * @param sheetId the sheet to delete
+ */
 export const removeSheetData = async (
   projectId: string,
   sheetId: string,
@@ -309,7 +316,7 @@ export const removeSheetData = async (
   await sql
     .prepare(
       `UPDATE sheets SET capacity_token = 'deleting',
-       capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 5 MINUTE)
+       capacity_expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), ${LEASE_LENGTH})
        WHERE id = ? AND project_id = ? AND sheet_type IN ('sprint_capacity', 'from_jira')`,
     )
     .bindParams(sheetId, projectId)

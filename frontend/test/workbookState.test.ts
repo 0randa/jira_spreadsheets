@@ -5,7 +5,7 @@ import { saveCells } from '@/api/cells'
 import { runQuery } from '@/api/queries'
 import { refreshSheet } from '@/api/sync'
 import { subscribeSheetEvents } from '@/api/realtime'
-import { saveRowInputs } from '@/api/capacity'
+import { saveRowInputs } from '@/api/jiraSheets'
 import type { GetSheetResponse, RunQueryResponse, SaveCellsResponse, SaveRowInputsResponse, SheetSummary, SprintCapacityRow } from '../../shared/api'
 
 vi.mock('@/api/sheets', () => ({ listSheets: vi.fn(), createSheet: vi.fn(), getSheet: vi.fn(), importCsv: vi.fn(), markSheetSeen: vi.fn(), renameSheet: vi.fn(), deleteSheet: vi.fn(), deleteRows: vi.fn(), deleteColumns: vi.fn(), insertRows: vi.fn(), insertColumns: vi.fn() }))
@@ -13,7 +13,8 @@ vi.mock('@/api/cells', () => ({ saveCells: vi.fn() }))
 vi.mock('@/api/queries', () => ({ runQuery: vi.fn() }))
 vi.mock('@/api/sync', () => ({ refreshSheet: vi.fn() }))
 vi.mock('@/api/realtime', () => ({ subscribeSheetEvents: vi.fn() }))
-vi.mock('@/api/capacity', () => ({ saveRowInputs: vi.fn(), listSprints: vi.fn(), addCustomColumn: vi.fn(), renameCustomColumn: vi.fn(), deleteCustomColumn: vi.fn() }))
+vi.mock('@/api/capacity', () => ({ listSprints: vi.fn() }))
+vi.mock('@/api/jiraSheets', () => ({ saveRowInputs: vi.fn(), setFromJiraFilter: vi.fn(), addCustomColumn: vi.fn(), renameCustomColumn: vi.fn(), deleteCustomColumn: vi.fn() }))
 const sheets: SheetSummary[] = [1, 2].map(n => ({ id: `s${n}`, name: `Sheet ${n}`, type: 'blank', order: n - 1 }))
 const stores: ReturnType<typeof createWorkbookState>[] = []
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
@@ -33,7 +34,7 @@ async function open() {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listSheets).mockResolvedValue({ sheets })
-  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [] }))
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, cells: [] }))
   vi.mocked(saveCells).mockImplementation(async (_id, cells) => ({ results: cells.map(({ rowIdx, colIdx }) => ({ rowIdx, colIdx, ok: true })) }))
   vi.mocked(refreshSheet).mockResolvedValue({ results: [] })
   vi.mocked(markSheetSeen).mockResolvedValue({ ok: true })
@@ -95,7 +96,7 @@ test('uncertain creation reconciles without retrying the mutation; failed reconc
 
 test('the first load keeps the visit times and marks the sheet seen once', async () => {
   const times = { lastSeenAt: '2026-11-10 09:00:00.000', jiraChangedAt: '2026-11-11 09:00:00.000', lastSyncedAt: '2026-11-11 09:00:00.000' }
-  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [], ...times }))
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, cells: [], ...times }))
   const store = await open()
   expect(store.getSession('s1')?.visit).toEqual(times)
   expect(markSheetSeen).toHaveBeenCalledExactlyOnceWith('s1')
@@ -109,7 +110,7 @@ test('the first load keeps the visit times and marks the sheet seen once', async
 
 test('a finished refresh moves the sync times but keeps the last visit', async () => {
   const times = { lastSeenAt: '2026-11-10 09:00:00.000', jiraChangedAt: '2026-11-11 09:00:00.000', lastSyncedAt: '2026-11-11 09:00:00.000' }
-  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [], ...times }))
+  vi.mocked(getSheet).mockImplementation(async id => ({ sheet: sheets.find(sheet => sheet.id === id)!, cells: [], ...times }))
   const store = await open()
   vi.mocked(refreshSheet).mockResolvedValue({ results: [], lastSyncedAt: '2026-11-12 10:42:00.000', jiraChangedAt: '2026-11-12 10:40:00.000' })
   await store.getSession('s1')!.sync!.refresh()
@@ -124,7 +125,7 @@ test('slow worksheet loads never change the latest selected tab', async () => {
   const store = await open()
   store.select('s2')
   await tick()
-  first.resolve({ sheet: sheets[0], columnWidths: {}, cells: [] })
+  first.resolve({ sheet: sheets[0], cells: [] })
   await tick()
   expect(store.getSnapshot().activeId).toBe('s2')
   expect(store.getSession('s1')?.load.state).toBe('ready')
@@ -209,7 +210,7 @@ test('unmount invalidates pending loads and query writes; StrictMode restart can
   store.dispose()
   store.start()
   await tick()
-  response.resolve({ sheet: sheets[0], columnWidths: {}, cells: [] })
+  response.resolve({ sheet: sheets[0], cells: [] })
   await tick()
   expect(store.getSession('s1')!.load.state).toBe('ready')
   const query = deferred<RunQueryResponse>()
@@ -349,7 +350,7 @@ test('deleted sessions ignore late loads, queries and refreshes', async () => {
   await store.delete('s2')
   query.resolve({ metric: 'count', value: 9, approximate: true })
   refresh.resolve({ results: [{ cell: 'A1', ok: true, count: 8 }] })
-  load.resolve({ sheet: sheets[1], columnWidths: {}, cells: [] })
+  load.resolve({ sheet: sheets[1], cells: [] })
   await Promise.all([querying, refreshing])
   await tick()
   expect(saveCells).not.toHaveBeenCalled()
@@ -358,7 +359,7 @@ test('deleted sessions ignore late loads, queries and refreshes', async () => {
 })
 
 const manual = (value: string): GetSheetResponse => ({
-  sheet: sheets[0], columnWidths: {},
+  sheet: sheets[0],
   cells: [{ sheetId: 's1', rowIdx: 0, colIdx: 0, kind: 'manual', value, isBold: false, isItalic: false, fontSize: null,
     fontColor: null, isStrikethrough: false, fillColor: null, hAlign: null, fontFamily: null, borders: null,
     updatedBy: null, updatedAt: '' }],
@@ -479,15 +480,83 @@ test('a lost subscription resubscribes and catches up loaded sheets; closing uns
   expect(second.unsubscribe).toHaveBeenCalledOnce()
 })
 
+test('another user\'s new tab is added in order without switching to it', async () => {
+  const store = await open()
+  const theirs: SheetSummary = { id: 's3', name: 'Sheet 3', type: 'blank', order: 2 }
+  vi.mocked(listSheets).mockResolvedValueOnce({ sheets: [...sheets, theirs] })
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's3' })
+  await tick()
+
+  expect(store.getSnapshot()).toMatchObject({ sheets: [...sheets, theirs], activeId: 's1' })
+  expect(getSheet).toHaveBeenCalledExactlyOnceWith('s1')
+})
+
+test('another user\'s rename shows in the tab and the open session', async () => {
+  const store = await open()
+  const renamed = { ...sheets[0], name: 'Plan' }
+  vi.mocked(listSheets).mockResolvedValueOnce({ sheets: [renamed, sheets[1]] })
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's1' })
+  await tick()
+
+  expect(store.getSnapshot().sheets[0].name).toBe('Plan')
+  expect(store.getSession('s1')?.load).toMatchObject({ state: 'ready', sheet: renamed })
+})
+
+test('another user deleting the open tab opens its right neighbour and drops its session', async () => {
+  const store = await open()
+  vi.mocked(listSheets).mockResolvedValueOnce({ sheets: [sheets[1]] })
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's1' })
+  await tick()
+
+  expect(store.getSnapshot()).toMatchObject({ sheets: [sheets[1]], activeId: 's2' })
+  expect(store.getSession('s1')).toBeNull()
+  expect(store.getSession('s2')?.load.state).toBe('ready')
+})
+
+test('a tab event during our own rename waits, then syncs once it finishes', async () => {
+  const store = await open()
+  const rename = deferred<{ sheet: SheetSummary }>()
+  vi.mocked(renameSheet).mockReturnValueOnce(rename.promise)
+  const renaming = store.rename('s1', 'Mine')
+  await tick()
+  const theirs: SheetSummary = { id: 's3', name: 'Sheet 3', type: 'blank', order: 2 }
+  const mine = { ...sheets[0], name: 'Mine' }
+  vi.mocked(listSheets).mockResolvedValueOnce({ sheets: [mine, sheets[1], theirs] })
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's3' })
+  await tick()
+  // only the startup list so far
+  expect(listSheets).toHaveBeenCalledOnce()
+
+  rename.resolve({ sheet: mine })
+  await renaming
+  await tick()
+  expect(listSheets).toHaveBeenCalledTimes(2)
+  expect(store.getSnapshot().sheets).toEqual([mine, sheets[1], theirs])
+})
+
+test('a failed tab reload keeps the tabs as they were', async () => {
+  const store = await open()
+  vi.mocked(listSheets).mockRejectedValueOnce(new Error('offline'))
+
+  events()[0]({ type: 'tabs_changed', sheetId: 's2' })
+  await tick()
+
+  expect(store.getSnapshot()).toMatchObject({ state: 'ready', sheets, activeId: 's1' })
+})
+
 test('From Jira: creating opens a table session, and live events reload its rows', async () => {
   const jiraSheet: SheetSummary = { id: 'j1', name: 'Sheet 3', type: 'from_jira', order: 2 }
   const rows = (keys: string[]) => keys.map(id => ({ rowKey: `issue:${id}`, inputs: {},
     jiraValues: { issueId: id, key: `MSD-${id}`, summary: '', status: 'To Do', assignee: null, issueType: 'Task', priority: null } }))
-  const response = (keys: string[]): GetSheetResponse => ({ sheet: jiraSheet, columnWidths: {}, cells: [],
+  const response = (keys: string[]): GetSheetResponse => ({ sheet: jiraSheet, cells: [],
     config: { jql: '', editorMode: 'basic', customColumns: [] }, rows: rows(keys) })
   vi.mocked(createSheet).mockResolvedValue({ sheet: jiraSheet })
   vi.mocked(getSheet).mockImplementation(async id => id === 'j1' ? response(['1'])
-    : { sheet: sheets.find(sheet => sheet.id === id)!, columnWidths: {}, cells: [] })
+    : { sheet: sheets.find(sheet => sheet.id === id)!, cells: [] })
   const store = await open()
   store.openChooser()
   await store.createFromJira()
@@ -562,16 +631,19 @@ test('every sheet opens on A1 and keeps its own last cell across tab switches', 
 // ---- Sprint Capacity live sync ----
 
 const capacitySheet: SheetSummary = { id: 'c1', name: 'Sheet 4', type: 'sprint_capacity', order: 0 }
+
 /** A capacity row for one assignee with their allocated hours and Available Hours. */
 const capacityRow = (name: string, allocatedHours: number, available: number | null = null): SprintCapacityRow => ({
   rowKey: `user:${name}`,
   jiraValues: { name, allocatedHours, hasMissingEstimates: false },
   inputs: available === null ? {} : { available_hours: available },
 })
+
 /** The getSheet response for the capacity sheet. */
 const capacityResponse = (rows: SprintCapacityRow[], lastSyncedAt: string | null = null): GetSheetResponse => ({
-  sheet: capacitySheet, columnWidths: {}, cells: [], config: { sprintId: 7, customColumns: [] }, rows, lastSyncedAt,
+  sheet: capacitySheet, cells: [], config: { sprintId: 7, customColumns: [] }, rows, lastSyncedAt,
 })
+
 /** Opens a workbook whose only sheet is the capacity sheet. */
 async function openCapacity(rows: SprintCapacityRow[]) {
   vi.mocked(listSheets).mockResolvedValue({ sheets: [capacitySheet] })
