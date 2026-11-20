@@ -178,6 +178,8 @@ export function WorksheetChooser({ onBack, onCreateBlank, onCreateSprint, onCrea
                   value={choice}
                   isDisabled={isPending}
                   menuPortalTarget={document.body}
+                  // Select has no z-index prop, and the portalled menu must sit above the chooser
+                  // eslint-disable-next-line @atlaskit/design-system/no-unsafe-style-overrides
                   styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }) }}
                   onChange={(option) => setChoice(option as SprintChoice | null)}
                 />

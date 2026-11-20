@@ -72,19 +72,20 @@ export function FormulaBar({ position, text, isReadOnly = false, onCommit }: Pro
     <div className={styles.formulaBar}>
       <span className={styles.cellName} style={{ width: ROW_HEADER_WIDTH }} aria-label="Selected cell">{cellName}</span>
       <span className={styles.fx} aria-hidden>fx</span>
-      <Textfield
-        className={styles.input}
-        aria-label="Cell contents"
-        appearance="subtle"
-        isCompact
-        isDisabled={!position}
-        isReadOnly={isReadOnly}
-        value={draft ?? text}
-        onFocus={startEditing}
-        onChange={event => setDraft(event.currentTarget.value)}
-        onBlur={finishEditing}
-        onKeyDown={handleKeyDown}
-      />
+      <div className={styles.input}>
+        <Textfield
+          aria-label="Cell contents"
+          appearance="subtle"
+          isCompact
+          isDisabled={!position}
+          isReadOnly={isReadOnly}
+          value={draft ?? text}
+          onFocus={startEditing}
+          onChange={event => setDraft(event.currentTarget.value)}
+          onBlur={finishEditing}
+          onKeyDown={handleKeyDown}
+        />
+      </div>
     </div>
   )
 }

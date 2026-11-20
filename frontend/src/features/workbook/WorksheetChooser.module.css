@@ -65,7 +65,7 @@
 }
 
 .cards > [data-card-colour="blue"] {
-  --card-accent: #4688ec; /* Atlassian Blue500 */
+  --card-accent: var(--ds-background-accent-blue-subtle, #4688ec);
 }
 
 .cards > [data-card-colour="purple"] {
@@ -73,7 +73,7 @@
 }
 
 .cards > [data-card-colour="green"] {
-  --card-accent: #82b536; /* Atlassian Lime500 */
+  --card-accent: var(--ds-background-accent-lime-subtle, #82b536);
 }
 
 .cards > [data-card-colour]:hover {
