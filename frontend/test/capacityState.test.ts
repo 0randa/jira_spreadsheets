@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest'
 import type { GetSheetResponse, RowInputFormat, SprintCapacityRow } from '../../shared/api'
 import { createCapacityState } from '@/features/capacity/capacityState'
 
-vi.mock('@/api/capacity', () => ({
+vi.mock('@/api/jiraSheets', () => ({
   saveRowInputs: vi.fn(async () => ({ saved: 1 })),
   addCustomColumn: vi.fn(), deleteCustomColumn: vi.fn(), renameCustomColumn: vi.fn(),
 }))
@@ -23,7 +23,7 @@ const response = (formats: Record<string, RowInputFormat> = {}): GetSheetRespons
   return {
     sheet: { id: 's1', name: 'Sprint 1', type: 'sprint_capacity', order: 0 },
     config: { sprintId: 1, customColumns: [] },
-    columnWidths: {}, cells: [], rows: [alice],
+    cells: [], rows: [alice],
   }
 }
 

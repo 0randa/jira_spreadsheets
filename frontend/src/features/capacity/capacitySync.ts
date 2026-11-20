@@ -4,6 +4,7 @@ import { refreshSheet } from '@/api/sync'
 import type { RefreshController } from '@/features/grid/useSheetSync'
 import type { CapacityState } from './capacityState'
 
+/** Refresh state when nothing is running. */
 const idle = { isRefreshing: false, refreshMessage: '' }
 
 /**
@@ -21,7 +22,7 @@ export function createCapacityRefreshController(sheetId: string, capacity: Capac
   let generation = 0
   const listeners = new Set<() => void>()
   const update = (next: typeof state) => {
-  
+
     if (!alive) return
     state = next
     listeners.forEach(listener => listener())

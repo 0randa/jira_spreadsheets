@@ -2,13 +2,25 @@ import { columnLabel } from '@/features/grid/grid'
 import { cellKey } from '@/features/grid/types'
 import type { CellFormatting } from '@/features/grid/types'
 
+/** The file types a worksheet can be exported as. */
 export type ExportFormat = 'csv' | 'pdf'
 
-type Value = unknown
+/**
+ * Whether a value counts as empty, so trailing blank rows and columns can be cut.
+ *
+ * @param value a cell value
+ * @returns true for null, undefined or an empty string
+ */
+const isBlank = (value: unknown) => value === null || value === undefined || value === ''
 
-const isBlank = (value: Value) => value === null || value === undefined || value === ''
-
-export const trimGrid = (data: readonly (readonly Value[])[]): string[][] => {
+/**
+ * Cuts the empty rows and columns off the bottom and right of a grid.
+ * every cell comes back as text, so the export holds no raw numbers or nulls
+ *
+ * @param data the grid's values, row by row
+ * @returns a rectangle of text that ends at the last filled cell
+ */
+export const trimGrid = (data: readonly (readonly unknown[])[]): string[][] => {
   let rows = 0
   let cols = 0
   data.forEach((row, rowIdx) => row.forEach((value, colIdx) => {
@@ -20,18 +32,47 @@ export const trimGrid = (data: readonly (readonly Value[])[]): string[][] => {
     Array.from({ length: cols }, (_, colIdx) => isBlank(row[colIdx]) ? '' : String(row[colIdx])))
 }
 
+/**
+ * Quotes a value for a CSV file when it needs it.
+ * values with a comma, quote or newline, or spaces at either end, get quoted
+ * so a spreadsheet app reads them back exactly
+ *
+ * @param value one cell's text
+ * @returns the value, quoted if needed
+ */
 const csvField = (value: string) => /[",\r\n]/.test(value) || /^\s|\s$/.test(value)
   ? `"${value.replaceAll('"', '""')}"`
   : value
 
-export const gridToCsv = (data: readonly (readonly Value[])[]): string =>
+/**
+ * Turns a grid into CSV text, trimmed of empty rows and columns.
+ *
+ * @param data the grid's values, row by row
+ * @returns the CSV, rows split with CRLF
+ */
+export const gridToCsv = (data: readonly (readonly unknown[])[]): string =>
   trimGrid(data).map(row => row.map(csvField).join(',')).join('\r\n')
 
+/**
+ * Makes a safe download name from a worksheet's name.
+ * characters a file name can't hold become spaces, and an empty name becomes "worksheet"
+ *
+ * @param sheetName the worksheet's name
+ * @param format the file type
+ * @returns the file name with its extension
+ */
 export const exportFileName = (sheetName: string, format: ExportFormat) => {
   const base = sheetName.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'worksheet'
   return `${base}.${format}`
 }
 
+/**
+ * Starts a browser download of some data.
+ * uses a temporary link, and frees the object URL after the click has started
+ *
+ * @param blob the file's contents
+ * @param fileName the name to save it as
+ */
 const saveBlob = (blob: Blob, fileName: string) => {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -43,13 +84,28 @@ const saveBlob = (blob: Blob, fileName: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
-export const downloadCsv = (data: readonly (readonly Value[])[], sheetName: string) => {
+/**
+ * Downloads a worksheet as a CSV file.
+ * starts with a byte order mark so Excel reads it as UTF-8
+ *
+ * @param data the grid's values, row by row
+ * @param sheetName the worksheet's name, used for the file name
+ */
+export const downloadCsv = (data: readonly (readonly unknown[])[], sheetName: string) => {
   saveBlob(new Blob(['﻿', gridToCsv(data)], { type: 'text/csv;charset=utf-8' }),
     exportFileName(sheetName, 'csv'))
 }
 
+/**
+ * Downloads a worksheet as a PDF table, with its cell formatting.
+ *
+ * @param data the grid's values, row by row
+ * @param sheetName the worksheet's name, used as the title and file name
+ * @param formatting each cell's formatting, by cell key
+ * @throws when the PDF libraries can't load
+ */
 export const downloadPdf = async (
-  data: readonly (readonly Value[])[],
+  data: readonly (readonly unknown[])[],
   sheetName: string,
   formatting: ReadonlyMap<string, CellFormatting>,
 ) => {

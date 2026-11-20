@@ -1,4 +1,4 @@
-import { columnLabel } from '@/features/grid/grid'
+import { positionToReference } from '@/features/grid/grid'
 import type { CellPosition, CellRange } from '@/features/grid/types'
 
 /** The functions the Sum button offers. */
@@ -37,8 +37,8 @@ const isNumericCell = (value: unknown): boolean => {
  * @returns the A1 range text
  */
 const rangeText = (first: CellPosition, last: CellPosition): string => {
-  const start = `${columnLabel(first.colIdx)}${first.rowIdx + 1}`
-  const end = `${columnLabel(last.colIdx)}${last.rowIdx + 1}`
+  const start = positionToReference(first)
+  const end = positionToReference(last)
   if (start === end) return start
   return `${start}:${end}`
 }

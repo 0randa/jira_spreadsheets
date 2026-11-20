@@ -38,7 +38,7 @@
 .separator {
   width: 1px;
   height: 24px;
-  margin: 0 var(--ds-space-050, 4px);
+  margin: var(--ds-space-0, 0) var(--ds-space-050, 4px);
   background: var(--ds-border, #dfe1e6);
 }
 
@@ -90,7 +90,7 @@
 .separator {
   width: 1px;
   height: 24px;
-  margin: 0 var(--ds-space-050, 4px);
+  margin: var(--ds-space-0, 0) var(--ds-space-050, 4px);
   background: var(--ds-border, #dfe1e6);
 }
 
@@ -154,7 +154,7 @@
 .swatchGrid {
   display: grid;
   grid-template-columns: repeat(10, 32px);
-  gap: 8px;
+  gap: var(--ds-space-100, 8px);
 }
 
 /* the 10 fill colours sit in 2 rows of 5 */
@@ -166,7 +166,7 @@
   position: relative;
   width: 32px;
   height: 32px;
-  padding: 0;
+  padding: var(--ds-space-0, 0);
   border: 1px solid rgba(0, 0, 0, 0.15);
   border-radius: 6px;
   background: var(--swatch-color);

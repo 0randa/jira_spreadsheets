@@ -13,7 +13,6 @@ import {
   listSheets,
   updateSheetName,
   removeSheetData,
-  saveColumnWidths,
   markJiraSync,
   readLastSeen,
   markSeen,
@@ -60,7 +59,6 @@ test("a successful insert is acknowledged", async () => {
   await expect(insertSheet(sheet)).resolves.toBe(true);
 });
 
-
 test("rename updates the sheet name within its project", async () => {
   execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
 
@@ -106,7 +104,6 @@ test("partial deletion stops before removing the parent and can restart safely",
   expect(prepare.mock.calls.at(-1)?.[0]).toBe("DELETE FROM sheets WHERE id = ? AND project_id = ?");
 });
 
-
 test.each<[SheetRow["type"], SheetRow["config"]]>([
   ["blank", undefined],
   ["import_csv", undefined],
@@ -143,21 +140,6 @@ test("missing sheets and existing sheets with null configuration remain readable
 test.each(['{broken', '{"sprintId":0}'])("invalid stored configuration fails explicitly: %s", async configJson => {
   execute.mockResolvedValueOnce({ rows: [{ ...sheet, type: "sprint_capacity", configJson }] });
   await expect(findSheet(sheet.id)).rejects.toThrow();
-});
-
-test("column widths merge into config_json in one bound statement", async () => {
-  execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
-
-  await saveColumnWidths("s1", { "2": 240, "3": null });
-
-  expect(prepare).toHaveBeenCalledTimes(1);
-  expect(prepare.mock.calls[0][0]).toContain(
-    "JSON_MERGE_PATCH(COALESCE(config_json, '{}'), ?)",
-  );
-  expect(bindParams).toHaveBeenCalledWith(
-    '{"columnWidths":{"2":240,"3":null}}',
-    "s1",
-  );
 });
 
 test.each([
@@ -205,26 +187,14 @@ test("marking seen is one bound upsert, so a retry is safe", async () => {
   expect(bindParams).toHaveBeenCalledWith("s1", "abc");
 });
 
-test("a blank sheet with only widths loads them and no config", async () => {
+test("a blank sheet with only old column widths loads with no config", async () => {
   const configJson = '{"columnWidths":{"0":240}}';
   execute.mockResolvedValueOnce({ rows: [{ ...sheet, configJson }] });
 
   const found = await findSheet(sheet.id);
 
-  expect(found?.columnWidths).toEqual({ "0": 240 });
   expect(found).not.toHaveProperty("config");
-});
-
-test("a sprint sheet with widths loads both", async () => {
-  const configJson = '{"sprintId":42,"columnWidths":{"1":80}}';
-  execute.mockResolvedValueOnce({
-    rows: [{ ...sheet, type: "sprint_capacity", configJson }],
-  });
-
-  const found = await findSheet(sheet.id);
-
-  expect(found?.config).toEqual({ sprintId: 42 });
-  expect(found?.columnWidths).toEqual({ "1": 80 });
+  expect(found).not.toHaveProperty("columnWidths");
 });
 
 test("sprint sheets are found by the sprint id in their config", async () => {

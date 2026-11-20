@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { CustomColumn } from '../../../../shared/api'
 import { WorksheetActionsDialog } from '@/features/workbook/WorksheetActionsDialog'
 
+/** The delete dialog's props. */
 type Props = {
   // the custom columns about to be deleted, at least one
   columns: CustomColumn[]

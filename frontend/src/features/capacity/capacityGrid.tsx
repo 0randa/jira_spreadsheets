@@ -1,5 +1,6 @@
 import { HotTable } from '@handsontable/react-wrapper'
 import type { HotTableRef } from '@handsontable/react-wrapper'
+import { HyperFormula } from 'hyperformula'
 import type Handsontable from 'handsontable'
 import type { CellChange, ChangeSource } from 'handsontable'
 import {
@@ -16,7 +17,8 @@ import {
 import type { CustomColumn, RowInput } from '../../../../shared/api'
 import type { CellPosition, RowFormatHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
-import { USER_SOURCES, applyStyle, rowFormatToFormatting, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
+import { recordUndoStep } from '@/features/grid/cellHistory'
+import { USER_SOURCES, applyStyle, rowFormatToFormatting, runHistory, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
 import type { CapacityState } from './capacityState'
 import {
   ALLOCATED_COL,
@@ -24,14 +26,18 @@ import {
   AVAILABLE_COL,
   BUILT_IN,
   FIXED,
+  UTILISATION_COL,
   availableHoursInput,
+  capacityLayout,
   columnKeyAt,
   customColumnInput,
   formatAt,
   headerRename,
+  hours,
   isValidAvailableHours,
   missingEstimateHint,
   rowValues,
+  summariseTickets,
 } from './capacityCells'
 import type { CellUpdate } from './capacityCells'
 import { DeleteColumnsDialog } from './DeleteColumnsDialog'
@@ -69,8 +75,10 @@ type Props = {
 /** Change source for cells the grid fills in itself, kept out of undo. */
 const DERIVED_SOURCE = 'capacity-derived'
 
-// Last in-app copy, used by the Paste button when the browser blocks reading
-// the clipboard. Module-level so it also works between capacity sheets.
+/**
+ * Last in-app copy, used by the Paste button when the browser blocks reading the clipboard.
+ * module-level so it also works between capacity sheets
+ */
 let copiedValues: string[][] | null = null
 
 /**
@@ -113,15 +121,13 @@ const nonNegative = (
   done: (valid: boolean) => void,
 ) => done(isValidAvailableHours(value))
 
-// Utilisation is the built-in column named Utilisation (either spelling),
-// falling back to the last built-in column
-const foundUtilisation = BUILT_IN.findIndex(name => /^utili[sz]ation/i.test(name))
-const UTILISATION_COL = foundUtilisation >= 0 ? foundUtilisation : FIXED - 1
-
-// over OVER_PERCENT is overloaded, FULL_PERCENT up to that is full, below has room
+/** Utilisation above this is overloaded. */
 const OVER_PERCENT = 100
+
+/** Utilisation from this up to OVER_PERCENT is full, below it the person has room. */
 const FULL_PERCENT = 90
 
+/** Cell colours for overloaded, full and has-room Utilisation. */
 const TONES = {
   danger: { background: 'var(--ds-background-accent-red-subtler, #ffd5d2)', text: 'var(--ds-text-danger, #ae2e24)' },
   warning: { background: 'var(--ds-background-accent-yellow-subtler, #f8e6a0)', text: 'var(--ds-text, #172b4d)' },
@@ -140,11 +146,15 @@ const TONES = {
 const paintUtilisation = (td: HTMLTableCellElement, shown: unknown) => {
   const match = /(-?\d+(?:\.\d+)?)\s*%/.exec(String(shown ?? ''))
   const percent = match ? parseFloat(match[1]) : NaN
-  const tone = Number.isNaN(percent)
-    ? null
-    : percent > OVER_PERCENT ? TONES.danger
-    : percent >= FULL_PERCENT ? TONES.warning
-    : TONES.success
+  // no percentage (NaN) matches none of these, so the cell keeps no tone
+  let tone = null
+  if (percent > OVER_PERCENT) {
+    tone = TONES.danger
+  } else if (percent >= FULL_PERCENT) {
+    tone = TONES.warning
+  } else if (!Number.isNaN(percent)) {
+    tone = TONES.success
+  }
 
   if (tone) {
     td.style.setProperty('background-color', tone.background, 'important')
@@ -156,16 +166,35 @@ const paintUtilisation = (td: HTMLTableCellElement, shown: unknown) => {
   }
 }
 
+/** Pixel widths of the built-in columns, in BUILT_IN order. */
+const BUILT_IN_WIDTHS = [180, 130, 150, 170, 120]
+
+/** Pixel width of each custom column. */
+const CUSTOM_WIDTH = 160
+
+/**
+ * Counts something in words, e.g. "1 ticket" or "3 tickets".
+ *
+ * @param n how many
+ * @param one the word for exactly one
+ * @param many the word for any other count, defaults to one plus s
+ * @returns the count and the right word
+ */
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const roundHours = (n: number) => Math.round(n * 100) / 100
 
 /**
  * The Sprint Capacity table: one row per person, then custom columns.
  * row 1 names the columns; only Available (hrs) and custom columns are editable
+ *
+ * @param props the capacity state, the remembered cell and a selection callback
+ * @param ref the handle the toolbar uses for undo, copy, paste and formatting
+ * @returns the table with its delete-column confirm
  */
 export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
   function CapacityGrid({ capacity, selectedCell = null, onSelection }, ref) {
     const hotRef = useRef<HotTableRef>(null)
+    // custom columns take formulas, worked out like the other grids
+    const engine = useMemo(() => HyperFormula.buildEmpty({ licenseKey: 'internal-use-in-handsontable' }), [])
     const snapshot = useSyncExternalStore(
       capacity.subscribe,
       capacity.getSnapshot,
@@ -201,16 +230,9 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
        * @returns the first and last selected column, or null with no selection
        */
       const selected = () => {
-        const range = hotRef.current?.hotInstance?.getSelectedRangeLast()
-
-        if (!range || range.from.col === null || range.to.col === null) {
-          return null
-        }
-
-        return {
-          first: Math.min(range.from.col, range.to.col),
-          last: Math.max(range.from.col, range.to.col),
-        }
+        const lastRange = selectedRangesOf(hotRef.current?.hotInstance).at(-1)
+        if (!lastRange) return null
+        return { first: lastRange.firstCol, last: lastRange.lastCol }
       }
 
       /** The latest custom columns. */
@@ -311,22 +333,13 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
           hot.getPlugin('copyPaste').paste(text)
         },
 
-        undo: () => {
-          const plugin = hotRef.current?.hotInstance
-            ?.getPlugin('undoRedo') as
-              | Handsontable.plugins.UndoRedo
-              | undefined
+        undo: () => runHistory(hotRef.current?.hotInstance, 'undo'),
 
-          if (plugin?.isUndoAvailable()) plugin.undo()
-        },
+        redo: () => runHistory(hotRef.current?.hotInstance, 'redo'),
 
-        redo: () => {
-          const plugin = hotRef.current?.hotInstance
-            ?.getPlugin('undoRedo') as
-              | Handsontable.plugins.UndoRedo
-              | undefined
-
-          if (plugin?.isRedoAvailable()) plugin.redo()
+        recordUndo: (undo, redo) => {
+          const hot = hotRef.current?.hotInstance
+          if (hot) recordUndoStep(hot, undo, redo)
         },
 
         getFormat: position =>
@@ -367,13 +380,14 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
     // All actual capacity data starts at grid row 1.
     const data = useMemo(() => {
       const { rows, customColumns } = capacity.getSnapshot()
+      const layout = capacityLayout(rows, customColumns)
 
       return [
         [
           ...BUILT_IN,
           ...customColumns.map(column => column.name),
         ],
-        ...rows.map(row => rowValues(row, customColumns)),
+        ...rows.map(row => rowValues(row, customColumns, layout)),
       ]
       // version only bumps when the table must be rebuilt, so local edits
       // don't reload the data and wipe undo
@@ -421,16 +435,8 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       [],
     )
 
-    // pixel widths of the built-in columns, then each custom one
     const widths = useMemo(
-      () => [
-        180,
-        130,
-        150,
-        170,
-        120,
-        ...snapshot.customColumns.map(() => 160),
-      ],
+      () => [...BUILT_IN_WIDTHS, ...snapshot.customColumns.map(() => CUSTOM_WIDTH)],
       [snapshot.customColumns],
     )
 
@@ -495,6 +501,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       if (!changes || !hot || !USER_SOURCES.has(source)) return
 
       const { rows, customColumns } = capacity.getSnapshot()
+      const layout = capacityLayout(rows, customColumns)
 
       const inputs: RowInput[] = []
       const updates: CellUpdate[] = []
@@ -520,7 +527,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
             updates.push(...change.updates)
           }
         } else if (prop >= FIXED && customColumns[prop - FIXED]) {
-          inputs.push(customColumnInput(row, customColumns[prop - FIXED], next))
+          inputs.push(customColumnInput(row, customColumns[prop - FIXED], next, layout))
         }
       }
 
@@ -541,7 +548,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
      * @param row the grid row
      * @param col the grid column
      */
-     const styleCapacityCell = (
+    const styleCapacityCell = (
       td: HTMLTableCellElement,
       row: number,
       col: number,
@@ -567,18 +574,10 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
       }
     }
     const { rows, unassigned } = snapshot
-    const assignedTickets = rows.reduce(
-      (sum, row) => sum + (row.jiraValues.issueCount ?? 0),
-      0,
-    )
-    // false until a sheet saved before counts existed has refreshed once
-    const countsKnown = rows.every(
-      row => typeof row.jiraValues.issueCount === 'number',
-    )
-    const totalTickets = assignedTickets + (unassigned?.tickets ?? 0)
+    const { assignedTickets, countsKnown, totalTickets } = summariseTickets(rows, unassigned?.tickets ?? 0)
     const unassignedDetail = unassigned
       ? [
-          unassigned.hours > 0 ? `${roundHours(unassigned.hours)}h estimated` : '',
+          unassigned.hours > 0 ? `${hours(unassigned.hours)}h estimated` : '',
           unassigned.missing > 0 ? `${unassigned.missing} without an estimate` : '',
         ]
           .filter(Boolean)
@@ -601,7 +600,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
           </div>
         )}
         <div className={styles.table}>
-          {snapshot.rows.length === 0 ? (
+          {!hasRows ? (
             <p
               role="status"
               className={`${styles.notice} ${styles.emptyNotice}`}
@@ -613,6 +612,7 @@ export const CapacityGrid = forwardRef<CapacityGridHandle, Props>(
               ref={hotRef}
               className="spreadsheet-grid"
               data={data}
+              formulas={{ engine }}
               colHeaders
               fixedRowsTop={1}
               cells={cells}

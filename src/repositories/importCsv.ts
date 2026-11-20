@@ -1,10 +1,17 @@
 import { sql } from "@forge/sql";
 
-/** Clean a failed import, including staged cells whose sheet was never published. */
+/**
+ * Cleans a failed import, including staged cells whose sheet was never published.
+ *
+ * @param projectId the trusted project
+ * @param sheetId the sheet the import was building
+ */
 export const removeImportData = async (
   projectId: string,
   sheetId: string,
 ): Promise<void> => {
+  // "NOT EXISTS a wrong sheet" reads as: delete when the sheet is missing
+  // (never published) or is this project's import sheet
   await sql
     .prepare(
       `DELETE FROM cells WHERE sheet_id = ? AND NOT EXISTS

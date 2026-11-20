@@ -52,6 +52,22 @@ test("user calls ask jira as the user", async () => {
   expect(appJira).not.toHaveBeenCalled();
 });
 
+test("a count reply without a count is an error", async () => {
+  userJira.mockResolvedValueOnce(reply({}));
+  await expect(metricJira.countIssues(jql)).rejects.toThrow(
+    "Jira sent back a count we couldn't read.",
+  );
+});
+
+test("a failed count passes jira's message through", async () => {
+  userJira.mockResolvedValueOnce(
+    reply({ errorMessages: ["The JQL is unbounded."] }, 400),
+  );
+  await expect(metricJira.countIssues(jql)).rejects.toThrow(
+    "The JQL is unbounded.",
+  );
+});
+
 test("app calls ask jira as the app with the same requests", async () => {
   appJira
     .mockResolvedValueOnce(reply({ count: 7 }))

@@ -8,7 +8,8 @@ import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo,
 import type { CustomColumn, FromJiraRow, RowInput } from '../../../../shared/api'
 import type { CellPosition, RowFormatHandle, SpreadsheetGridHandle } from '@/features/grid/types'
 import { ROW_HEADER_WIDTH } from '@/features/grid/types'
-import { applyStyle, rowFormatToFormatting, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
+import { recordUndoStep } from '@/features/grid/cellHistory'
+import { applyStyle, rowFormatToFormatting, runHistory, selectOnOpen, selectedRangesOf } from '@/features/grid/grid'
 import 'handsontable/styles/handsontable.min.css'
 import 'handsontable/styles/ht-theme-main.min.css'
 import '@/features/grid/SpreadsheetGrid.css'
@@ -34,22 +35,16 @@ type Props = {
 /** How many leading columns are read-only Jira fields. */
 const JIRA_COUNT = JIRA_COLUMNS.length
 
-/** Summary is wide, every other column the same. Module-level so it never changes. */
+/**
+ * Summary is wide, every other column the same. Module-level so it never changes.
+ *
+ * @param colIdx the grid column
+ * @returns its width in px
+ */
 const columnWidth = (colIdx: number) => colIdx === 1 ? 320 : 140
 
 /** What the toolbar and formula bar can ask the From Jira table to do. */
 export type TableGridHandle = SpreadsheetGridHandle & RowFormatHandle
-
-/**
- * Undoes or redoes the last user action, if there is one.
- *
- * @param instance the Handsontable instance, if it's mounted
- * @param action 'undo' or 'redo'
- */
-const runHistory = (instance: Handsontable | null | undefined, action: 'undo' | 'redo') => {
-  const plugin = instance?.getPlugin('undoRedo') as Handsontable.plugins.UndoRedo | undefined
-  if (action === 'undo' ? plugin?.isUndoAvailable() : plugin?.isRedoAvailable()) plugin?.[action]()
-}
 
 /**
  * Finds the selected columns, left to right. Jira columns come first and never move.
@@ -58,14 +53,18 @@ const runHistory = (instance: Handsontable | null | undefined, action: 'undo' | 
  * @returns the first and last selected column, or null with nothing selected
  */
 const selectedColumnsOf = (instance: Handsontable | null | undefined) => {
-  const range = instance?.getSelectedRangeLast()
-  if (!range || range.from.col === null || range.to.col === null) return null
-  return { first: Math.min(range.from.col, range.to.col), last: Math.max(range.from.col, range.to.col) }
+  const lastRange = selectedRangesOf(instance).at(-1)
+  if (!lastRange) return null
+  return { first: lastRange.firstCol, last: lastRange.lastCol }
 }
 
 /**
  * The From Jira table. Lettered like a normal sheet; row 1 names the columns.
  * Jira columns are read-only, custom columns take values and formulas
+ *
+ * @param props the table state, its text, rows, custom columns, remembered cell and selection callback
+ * @param ref the handle the toolbar and formula bar use for undo, copy, paste and formatting
+ * @returns the Handsontable grid
  */
 export const JiraTableGrid = memo(forwardRef<TableGridHandle, Props>(
   function JiraTableGrid({ table, data, rows, customColumns, selectedCell, onSelection }, ref) {
@@ -151,6 +150,10 @@ export const JiraTableGrid = memo(forwardRef<TableGridHandle, Props>(
       getData: () => hot()?.getData() ?? [],
       undo: () => runHistory(hot(), 'undo'),
       redo: () => runHistory(hot(), 'redo'),
+      recordUndo: (undo, redo) => {
+        const instance = hot()
+        if (instance) recordUndoStep(instance, undo, redo)
+      },
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const instance = hot()
         if (!instance) throw new Error('Table is not ready.')

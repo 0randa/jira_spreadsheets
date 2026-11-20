@@ -18,7 +18,18 @@ import type { IssueRow } from "../services/fromJira";
 import { isPermanentJiraError, refreshProject } from "../services/refresh";
 import type { SheetRepo } from "../services/sheet";
 
+/** Repo for refreshing Blank Grid and Import CSV sheets. */
 const repo: SheetRepo = { ...sheets, ...cells };
+
+/** Repo for refreshing Sprint Capacity sheets. */
+const capacityRepo = { ...sheets, ...jiraRows };
+
+/** Repo for refreshing From Jira sheets. */
+const fromJiraRepo = {
+  ...sheets,
+  ...jiraRows,
+  listJiraRows: jiraRows.listJiraRows<IssueRow>,
+};
 
 /**
  * Refreshes every sheet in the queued project.
@@ -39,18 +50,8 @@ export const handler = async (event: AsyncEvent): Promise<void> => {
       projectId,
       repo,
       appMetricJira,
-      {
-        repo: { ...sheets, ...jiraRows },
-        searchIssues: searchCapacityIssuesAsApp,
-      },
-      {
-        repo: {
-          ...sheets,
-          ...jiraRows,
-          listJiraRows: jiraRows.listJiraRows<IssueRow>,
-        },
-        searchIssues: searchFromJiraIssuesAsApp,
-      },
+      { repo: capacityRepo, searchIssues: searchCapacityIssuesAsApp },
+      { repo: fromJiraRepo, searchIssues: searchFromJiraIssuesAsApp },
       (id) => notifySheet(projectId, id, "jira_changed"),
       covered,
     );

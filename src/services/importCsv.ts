@@ -13,6 +13,10 @@ import {
 } from "./sheet";
 import { isObject } from "../utils/helper";
 
+/** Plain decimal or scientific number text, no leading zeros, so 00123 stays text. */
+const NUMBER_TEXT_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/** One validated csv cell, ready to insert with its format. */
 export type ImportedCellWrite = CellFormat & {
   rowIdx: number;
   colIdx: number;
@@ -21,6 +25,7 @@ export type ImportedCellWrite = CellFormat & {
   valueType: CellValueType | null;
 };
 
+/** The sheet repo plus the two calls an import needs, bulk insert and cleanup. */
 export type ImportRepo = SheetRepo & {
   insertImportedCells: (
     sheetId: string,
@@ -30,14 +35,20 @@ export type ImportRepo = SheetRepo & {
   removeImportData: (projectId: string, sheetId: string) => Promise<void>;
 };
 
-/** Validate every cell before allocating a sheet number or writing any data. */
+/**
+ * Validates every cell before allocating a sheet number or writing any data.
+ *
+ * @param payload the request payload, with fileName and cells
+ * @returns the cells to insert
+ * @throws if the file isn't a .csv or a cell is invalid
+ */
 export const parseImportCsv = (payload: unknown): ImportedCellWrite[] => {
   if (
     !isObject(payload) ||
     typeof payload.fileName !== "string" ||
     !payload.fileName.trim() ||
     payload.fileName.length > 255 ||
-    !/\.csv$/i.test(payload.fileName)
+    !payload.fileName.toLowerCase().endsWith(".csv")
   ) {
     throw new Error("Choose a .csv file. XLSX import is not supported.");
   }
@@ -56,7 +67,7 @@ export const parseImportCsv = (payload: unknown): ImportedCellWrite[] => {
     MAX_IMPORT_BYTES
   ) {
     throw new Error(
-      "Parsed CSV exceeds the 400 KiB import limit. Use a smaller file.",
+      `Parsed CSV exceeds the ${MAX_IMPORT_BYTES / 1024} KiB import limit. Use a smaller file.`,
     );
   }
 
@@ -102,7 +113,7 @@ export const parseImportCsv = (payload: unknown): ImportedCellWrite[] => {
     if (
       cell.kind === "manual" &&
       valueType === "number" &&
-      (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(cell.value) ||
+      (!NUMBER_TEXT_PATTERN.test(cell.value) ||
         !Number.isFinite(Number(cell.value)))
     ) {
       throw new Error(
@@ -130,7 +141,17 @@ export const parseImportCsv = (payload: unknown): ImportedCellWrite[] => {
   return cells;
 };
 
-/** Stage ordinary cells first; publish the sheet only when all chunks have saved. */
+/**
+ * Imports a csv as a new sheet.
+ * stages ordinary cells first, publishes the sheet only when all chunks have saved
+ *
+ * @param projectId the trusted project
+ * @param accountId the user importing, null if unknown
+ * @param payload the request payload, with fileName and cells
+ * @param repo the import repo
+ * @returns the new sheet and cell count, or an IMPORT_* error if saving failed
+ * @throws if the payload isn't a valid csv import
+ */
 export const importProjectCsv = async (
   projectId: string,
   accountId: string | null,
@@ -156,6 +177,8 @@ export const importProjectCsv = async (
   try {
     const response = await addSheet(projectId, "import_csv", {
       ...repo,
+      // addSheet inserts the sheet last, so stage the cells first and clean
+      // them up if the sheet row can't be published
       insertSheet: async (sheet) => {
         // A fresh server-generated ID must never overwrite a pre-existing sheet.
         if (await repo.findSheet(sheet.id)) {

@@ -20,7 +20,7 @@ const notes = { id: 'custom:n', name: 'Notes' }
 const response = (rows: FromJiraRow[], jql = ''): GetSheetResponse => ({
   sheet: { id: 's1', name: 'Sheet 1', type: 'from_jira', order: 0 },
   config: { jql, editorMode: 'basic', customColumns: [notes] },
-  columnWidths: {}, cells: [], rows,
+  cells: [], rows,
 })
 function deferred<T>() {
   let resolve!: (value: T) => void

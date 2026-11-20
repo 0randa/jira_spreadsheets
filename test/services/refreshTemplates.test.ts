@@ -20,10 +20,7 @@ const refresh = (type: string, notify: (id: string) => Promise<void>) => {
     "s1",
     repo,
     {} as MetricJira,
-    undefined,
-    deps,
-    deps,
-    notify,
+    { capacity: deps, fromJira: deps, notify },
   );
 };
 

@@ -82,7 +82,7 @@ Everything else remains ordinary TypeScript. Resolvers pass real repository/clie
 | Area | Files | Responsibility |
 |---|---|---|
 | `index.ts` | | Registers exports in `resolverModules`; export name becomes the `invoke` name |
-| `resolvers/` | `host.ts`, `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Validate payloads, read trusted context, call services |
+| `resolvers/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Validate payloads, read trusted context, call services |
 | `services/` | `sheet.ts`, `query.ts`, `refresh.ts`, `filter.ts` | Application logic and orchestration |
 | `repositories/` | `sheets.ts`, `cells.ts`, `migrations.ts` | Forge SQL access and migrations |
 | `clients/` | `jira.ts`, `jiraResponse.ts`, `queue.ts` | Jira REST access, Jira-response handling, and the Forge async queue (`@forge/events`) |
@@ -115,7 +115,6 @@ Never accept project or user identity from request payloads. Resolvers derive th
 | `insertColumns` | `{ sheetId, startCol, count }` | Insert blank Blank/Import CSV columns, move cells from there on right and rewrite formula references; refuses if a column pushed off the end isn't blank; returns the sheet like `getSheet` |
 | `insertRows` | `{ sheetId, startRow, count }` | Insert blank Blank/Import CSV rows, move cells from there on down and rewrite formula references; refuses if a row pushed off the end isn't blank; returns the sheet like `getSheet` |
 | `runQuery` | `{ metric, jql }` | Execute a project-scoped Jira query: count, story points or time spent (hours) |
-| `countProjectIssues` | none | Return a project issue count |
 | `getFilterOptions` | `{ field, query? }` | Return Jira choices used by the Basic query builder |
 | `refreshSheet` | `{ sheetId }` | Re-evaluate saved JQL cells or rebuild Jira-backed template rows |
 | `setFromJiraFilter` | `{ sheetId, jql, editorMode, confirmed? }` | Validate and save a From Jira filter, reconciling rows and clearing custom values on deliberate replacement |
@@ -134,7 +133,7 @@ Keep worksheet-type operations semantically separate. Shared UI does not imply o
 - `createSheet` accepts `blank`, `import_csv`, `sprint_capacity` and `from_jira`.
 - Blank/CSV creation omits `config`. Sprint Capacity requires `config: { sprintId }` (a positive safe integer) and takes an optional `sprintName` (trimmed, 1–255 characters, display text only, never used in JQL or SQL). From Jira omits `config`; the backend saves `{ jql: "", editorMode: "basic" }`, where `""` means the whole project (Schema §Q.2).
 - Settings are validated before sheet number allocation, serialized to `sheets.config_json`, and decoded on repository reads. `getSheet` returns optional top-level `config`; tab summaries stay unchanged. Invalid stored JSON/settings fail explicitly; SQL NULL remains readable for existing sheets.
-- `config_json` also holds `columnWidths` on any sheet type. `saveSheetLayout` merges them in with one `JSON_MERGE_PATCH` statement, so settings and other columns are kept; `getSheet` always returns `columnWidths` (`{}` when none). `deleteColumns` shifts saved widths left with the cells, and `insertColumns` shifts them right.
+- Column widths aren't saved. Older sheets may still have a `columnWidths` key in `config_json`; loading ignores it.
 - Jira-backed creation fetches its Jira result before allocating a worksheet, then fills stored rows. From Jira starts on all visible project issues; Sprint Capacity uses the selected sprint. A SQL failure after insertion leaves a sheet that Refresh can reconcile. CSV import processing remains separate.
 - `runQuery({ metric, jql })` is a selected-cell aggregate operation used by Blank Grid. `metric` is `count`, `storyPoints` or `timeSpent`.
 
@@ -787,7 +786,7 @@ What's built (the rules and options are in `docs/design/backend-spec.md` §7):
 - **Queue** (`src/clients/queue.ts`): pushes `{ projectId, coveredFrom }` to `project-refresh` with a 10 s delay and `concurrency: { key: "project:<id>", limit: 1 }`, so runs for one project never overlap. `coveredFrom` is when the run is due; `refreshProject` skips a sheet whose `last_synced_at` is later, since a run that started after it already saw the change. A burst of events costs one real refresh per sheet.
 - **Consumer** (`src/consumers/projectRefresh.ts`): calls `refreshProject` with the `asApp` Jira calls. It logs only the project id and the error message. A Jira 4xx other than 429 (e.g. a deleted sprint) is dropped after logging, since every retry gets the same answer; anything else is rethrown so the queue retries with backoff. Jira errors carry their HTTP `status` for this.
 - Manual Refresh calls `refreshProjectSheet`, the same service, as the user.
-- Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns`, `deleteRows`, `insertColumns` and `insertRows` announce `cell_changed`. `saveRowInputs` (when any input saved) and the custom-column calls announce `cell_changed`; a template refresh that changed rows and a `setFromJiraFilter` that changed anything announce `jira_changed`. Tab changes and column widths aren't announced.
+- Realtime: after a refresh's saves and sheet times, a cell sheet whose saved results changed is announced as `jira_changed` (the trigger's run and Manual Refresh both do this). `saveCells` (when any cell saved), `deleteColumns`, `deleteRows`, `insertColumns` and `insertRows` announce `cell_changed`. `saveRowInputs` (when any input saved) and the custom-column calls announce `cell_changed`; a template refresh that changed rows and a `setFromJiraFilter` that changed anything announce `jira_changed`. Tab changes aren't announced.
 - Not built yet: sheet-level timestamps for #7, and the time guard against a Refresh overlapping a queued run (waits for #3).
 
 ### 7.4 Realtime channel security

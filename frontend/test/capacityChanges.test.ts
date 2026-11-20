@@ -5,6 +5,7 @@ import {
   REMAINING_COL,
   UTILISATION_COL,
   availableHoursInput,
+  capacityLayout,
   columnKeyAt,
   customColumnInput,
   formatAt,
@@ -31,17 +32,27 @@ const unestimated = (allocatedHours: number): SprintCapacityRow => ({
   inputs: {},
 })
 
+/** Ben's row, below Ana's: 3 hrs allocated, 5 available. */
+const ben: SprintCapacityRow = {
+  rowKey: 'user:ben',
+  jiraValues: { name: 'Ben', allocatedHours: 3, hasMissingEstimates: false },
+  inputs: { [AVAILABLE]: 5 },
+}
+
+/** Ana on grid row 2, Ben on row 3; Notes is column F, Risk is G. */
+const layout = capacityLayout([ana, ben], [notes, risk])
+
 describe('rowValues Allocated (hrs) text', () => {
   test('shows plain hours when every issue is estimated', () => {
-    expect(rowValues(ana, [notes])).toEqual(['Ana', 8, '6', '2', '75.0%', 'on leave Fri'])
+    expect(rowValues(ana, [notes], capacityLayout([ana], [notes]))).toEqual(['Ana', 8, '6', '2', '75.0%', 'on leave Fri'])
   })
 
   test('warns when some estimates are missing', () => {
-    expect(rowValues(unestimated(4.5), [])[2]).toBe('4.5 ⚠')
+    expect(rowValues(unestimated(4.5), [], layout)[2]).toBe('4.5 ⚠')
   })
 
   test('says there is no estimate when nothing is estimated', () => {
-    expect(rowValues(unestimated(0), [])[2]).toBe('⚠ No estimate')
+    expect(rowValues(unestimated(0), [], layout)[2]).toBe('⚠ No estimate')
   })
 })
 
@@ -152,12 +163,42 @@ describe('headerRename', () => {
 
 describe('customColumnInput', () => {
   test('saves typed text under the column id', () => {
-    expect(customColumnInput(ana, notes, 'remote')).toEqual({ rowKey: 'user:ana', columnKey: 'custom:n', value: 'remote' })
-    expect(customColumnInput(ana, notes, 3)).toEqual({ rowKey: 'user:ana', columnKey: 'custom:n', value: '3' })
+    expect(customColumnInput(ana, notes, 'remote', layout)).toEqual({ rowKey: 'user:ana', columnKey: 'custom:n', value: 'remote' })
+    expect(customColumnInput(ana, notes, 3, layout)).toEqual({ rowKey: 'user:ana', columnKey: 'custom:n', value: '3' })
   })
 
   test('clearing the cell saves null', () => {
-    expect(customColumnInput(ana, notes, '')).toEqual({ rowKey: 'user:ana', columnKey: 'custom:n', value: null })
-    expect(customColumnInput(ana, notes, null)).toEqual({ rowKey: 'user:ana', columnKey: 'custom:n', value: null })
+    expect(customColumnInput(ana, notes, '', layout)).toEqual({ rowKey: 'user:ana', columnKey: 'custom:n', value: null })
+    expect(customColumnInput(ana, notes, null, layout)).toEqual({ rowKey: 'user:ana', columnKey: 'custom:n', value: null })
+  })
+})
+
+describe('custom column formulas', () => {
+  /** Ana's row with a saved Notes value. */
+  const anaWith = (saved: string): SprintCapacityRow => ({ ...ana, inputs: { ...ana.inputs, 'custom:n': saved } })
+
+  test('a typed formula saves its refs by person and column', () => {
+    expect(customColumnInput(ana, notes, '=B2*2', layout).value).toBe('={{available_hours@user:ana}}*2')
+    expect(customColumnInput(ana, notes, '=SUM(F2:F3)', layout).value)
+      .toBe('=SUM({{custom:n@user:ana}}:{{custom:n@user:ben}})')
+    // quoted text and refs outside the grid stay as typed
+    expect(customColumnInput(ana, notes, '="B2"&A2', layout).value).toBe('="B2"&{{capacity:assignee@user:ana}}')
+    expect(customColumnInput(ana, notes, '=Z99+1', layout).value).toBe('=Z99+1')
+  })
+
+  test('a saved formula shows A1 refs for where people sit now', () => {
+    const saved = anaWith('={{available_hours@user:ana}}-{{capacity:allocated@user:ana}}')
+    expect(rowValues(saved, [notes], capacityLayout([saved, ben], [notes]))[5]).toBe('=B2-C2')
+    // a refresh put Ben first, so Ana's refs move to row 3
+    expect(rowValues(saved, [notes], capacityLayout([ben, saved], [notes]))[5]).toBe('=B3-C3')
+  })
+
+  test('a ref to a deleted column or someone no longer in the sprint is #REF!', () => {
+    expect(rowValues(anaWith('={{custom:gone@user:ana}}'), [notes], layout)[5]).toBe('=#REF!')
+    expect(rowValues(anaWith('={{available_hours@user:zed}}*2'), [notes], layout)[5]).toBe('=#REF!*2')
+  })
+
+  test('a formula saved before refs were keyed shows as saved', () => {
+    expect(rowValues(anaWith('=B2-C2'), [notes], layout)[5]).toBe('=B2-C2')
   })
 })

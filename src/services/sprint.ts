@@ -3,6 +3,7 @@ import type { JiraBoard } from "../clients/jira";
 import { buildProjectScopedJql } from "./query";
 import type { SheetRow } from "./sheet";
 
+/** One sprint issue, with just the assignee and estimate capacity needs. */
 export type CapacityIssue = {
   id: string;
   assignee: {
@@ -12,6 +13,7 @@ export type CapacityIssue = {
   originalEstimateSeconds: number | null;
 };
 
+/** One person's row of the capacity table, keyed by their account. */
 export type CapacityRow = {
   rowKey: string;
   jiraValues: {
@@ -42,8 +44,8 @@ export const listProjectSprints = async (
 ): Promise<SprintOption[]> => {
   const boards = await tools.listProjectBoards(projectId);
   const results = new Map<number, SprintOption>();
-  for (const each of boards) {
-    const sprints = await tools.listBoardSprints(each.id);
+  for (const board of boards) {
+    const sprints = await tools.listBoardSprints(board.id);
     for (const sprint of sprints) {
       results.set(sprint.id, sprint);
     }
@@ -68,10 +70,12 @@ export const findUsedSprintIds = (sheets: SheetRow[]): number[] => {
   return [...usedIds];
 };
 
-// Unassigned work is kept as one reserved row, so it follows the same refresh,
-// change and cleanup rules as a person's row. It isn't a person: the frontend
-// keeps it out of the table and shows it as a note instead.
-// must match UNASSIGNED_ROW_KEY in frontend/src/features/capacity/capacityState.ts
+/**
+ * Row key for unassigned work, kept as one reserved row.
+ * it follows the same refresh, change and cleanup rules as a person's row.
+ * it isn't a person: the frontend keeps it out of the table and shows it as a note instead.
+ * must match UNASSIGNED_ROW_KEY in frontend/src/features/capacity/capacityState.ts
+ */
 export const UNASSIGNED_ROW_KEY = "unassigned";
 
 /**
@@ -82,7 +86,6 @@ export const UNASSIGNED_ROW_KEY = "unassigned";
  * @param issues the sprint's issues, duplicates allowed
  * @returns the rows, allocated time in hours, with each person's issue counts
  */
-
 export const aggregateCapacityByAssignee = (
   issues: CapacityIssue[],
 ): CapacityRow[] => {

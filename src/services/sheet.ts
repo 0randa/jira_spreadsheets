@@ -7,19 +7,13 @@ import type {
   CellFormat,
   CellInput,
   CellValueType,
-  ColumnWidths,
   CreateSheetResponse,
-  DeleteColumnsResponse,
-  DeleteRowsResponse,
   GetSheetResponse,
   HAlign,
-  InsertColumnsResponse,
-  InsertRowsResponse,
   ListSheetsResponse,
   MarkSheetSeenResponse,
   SaveCellResult,
   SaveCellsResponse,
-  SaveSheetLayoutResponse,
   SheetSummary,
   SheetType,
   SprintCapacityConfig,
@@ -30,21 +24,45 @@ import type {
 import type { JiraRow, CapacityReadRepo } from "./capacity";
 import { insertFormulaRefs, shiftFormulaRefs } from "./formulaRefs";
 import { isMetric } from "./query";
-import { parseCustomColumns } from "./capacityConfig";
+import { parseCustomColumns, readName } from "./capacityConfig";
+/** Rows in a new sheet. */
 export const ROW_COUNT = 200;
+
+/** Columns in a new sheet. */
 export const COL_COUNT = 26;
+
+/** Longest text a cell or jql query can hold. */
 export const MAX_VALUE_LENGTH = 32767;
-export const MIN_FONT_SIZE = 8;
-export const MAX_FONT_SIZE = 72;
-const MIN_COLUMN_WIDTH = 24;
-const MAX_COLUMN_WIDTH = 1000;
+
+/** Smallest font size a cell can have. */
+const MIN_FONT_SIZE = 8;
+
+/** Biggest font size a cell can have. */
+const MAX_FONT_SIZE = 72;
+
+/** A colour as #rrggbb. */
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
-// a font name, never anything a style attribute could misread
+
+/** A font name, never anything a style attribute could misread. */
 const FONT_FAMILY = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
+
+/** The horizontal alignments a cell can have. */
 const H_ALIGNS = ["left", "center", "right"];
-// saved in this order, so the same borders always give the same json
+
+/** The sides of a cell border, saved in this order so the same borders always give the same json. */
 const BORDER_SIDES = ["top", "right", "bottom", "left"] as const;
+
+/** The line styles a cell border can have. */
 const BORDER_STYLES = ["thin", "medium", "thick", "dashed", "dotted", "double"];
+
+/** The true/false styles and the words their error messages use. */
+const FLAG_FIELDS = [
+  ["isBold", "Bold"],
+  ["isItalic", "Italic"],
+  ["isStrikethrough", "Strikethrough"],
+] as const;
+
+/** Every format part a cell write can carry. */
 const FORMAT_FIELDS = [
   "isBold",
   "isItalic",
@@ -57,6 +75,7 @@ const FORMAT_FIELDS = [
   "borders",
 ] as const;
 
+/** A sheet as the repo stores it, with its project and settings. */
 export type SheetRow = {
   id: string;
   projectId: string;
@@ -64,11 +83,11 @@ export type SheetRow = {
   type: SheetType;
   order: number;
   config?: SprintCapacityConfig | FromJiraConfig;
-  columnWidths?: ColumnWidths;
   lastSyncedAt?: string | null;
   jiraChangedAt?: string | null;
 };
 
+/** A cell as the repo stores it, before it becomes the frontend's Cell. */
 export type CellRow = {
   rowIdx: number;
   colIdx: number;
@@ -90,6 +109,7 @@ export type CellRow = {
   valueType?: CellValueType | null;
 };
 
+/** One cell to save, from the frontend. */
 export type CellWrite = {
   rowIdx: number;
   colIdx: number;
@@ -99,10 +119,14 @@ export type CellWrite = {
   result?: number | null;
 };
 
+/** Where a cell sits, 0-based. */
 export type CellPosition = { rowIdx: number; colIdx: number };
 
-// one refreshed jql result to save. value is the query text it ran,
-// so a query changed since then doesn't get the old result
+/**
+ * One refreshed jql result to save.
+ * value is the query text it ran,
+ * so a query changed since then doesn't get the old result
+ */
 export type ResultSave = {
   rowIdx: number;
   colIdx: number;
@@ -111,6 +135,7 @@ export type ResultSave = {
   changed: boolean;
 };
 
+/** Every repo call the sheet and cell services need. */
 export type SheetRepo = {
   findSheet: (sheetId: string) => Promise<SheetRow | null>;
   listSheets: (projectId: string) => Promise<SheetRow[]>;
@@ -150,10 +175,6 @@ export type SheetRepo = {
     count: number,
     size: number,
   ) => Promise<void>;
-  saveColumnWidths: (
-    sheetId: string,
-    patch: Record<string, number | null>,
-  ) => Promise<void>;
   // returns how many changed results were saved
   saveResults: (
     sheetId: string,
@@ -170,9 +191,16 @@ export type SheetRepo = {
   markSeen: (sheetId: string, accountId: string) => Promise<void>;
 };
 
+/** Most tries to claim a sheet number and append position before giving up. */
 const CREATE_RETRIES = 5;
 
-// drops projectId, the frontend doesn't need it
+/**
+ * Turns a stored sheet into the summary the frontend gets.
+ * drops projectId, the frontend doesn't need it
+ *
+ * @param sheet the stored sheet
+ * @returns its id, name, type and order
+ */
 const toSummary = ({ id, name, type, order }: SheetRow): SheetSummary => ({
   id,
   name,
@@ -273,6 +301,16 @@ const parseBorders = (input: unknown): CellBorders | null | undefined => {
 };
 
 /**
+ * Checks a colour is #RRGGBB, or null to clear it.
+ *
+ * @param value the colour from the payload
+ * @returns true if it can be saved
+ */
+const isHexColorOrNull = (value: unknown): boolean => {
+  return value === null || (typeof value === "string" && HEX_COLOR.test(value));
+};
+
+/**
  * Checks the formatting fields on one cell from the frontend.
  * only the fields that were sent end up in the result,
  * so merging two of them never wipes a style with undefined
@@ -284,11 +322,8 @@ export const parseCellFormat = (
   input: Record<string, unknown>,
 ): { ok: true; format: CellFormat } | { ok: false; error: string } => {
   const {
-    isBold,
-    isItalic,
     fontSize,
     fontColor,
-    isStrikethrough,
     fillColor,
     hAlign,
     fontFamily,
@@ -296,17 +331,13 @@ export const parseCellFormat = (
   } = input;
   const format: CellFormat = {};
 
-  if (isBold !== undefined) {
-    if (typeof isBold !== "boolean") {
-      return { ok: false, error: "Bold must be true or false." };
+  for (const [field, label] of FLAG_FIELDS) {
+    const flag = input[field];
+    if (flag === undefined) continue;
+    if (typeof flag !== "boolean") {
+      return { ok: false, error: `${label} must be true or false.` };
     }
-    format.isBold = isBold;
-  }
-  if (isItalic !== undefined) {
-    if (typeof isItalic !== "boolean") {
-      return { ok: false, error: "Italic must be true or false." };
-    }
-    format.isItalic = isItalic;
+    format[field] = flag;
   }
   if (fontSize !== undefined) {
     if (
@@ -323,25 +354,13 @@ export const parseCellFormat = (
     format.fontSize = fontSize as number | null;
   }
   if (fontColor !== undefined) {
-    if (
-      fontColor !== null &&
-      (typeof fontColor !== "string" || !HEX_COLOR.test(fontColor))
-    ) {
+    if (!isHexColorOrNull(fontColor)) {
       return { ok: false, error: "Font colour must look like #1F6FEB." };
     }
     format.fontColor = fontColor as string | null;
   }
-  if (isStrikethrough !== undefined) {
-    if (typeof isStrikethrough !== "boolean") {
-      return { ok: false, error: "Strikethrough must be true or false." };
-    }
-    format.isStrikethrough = isStrikethrough;
-  }
   if (fillColor !== undefined) {
-    if (
-      fillColor !== null &&
-      (typeof fillColor !== "string" || !HEX_COLOR.test(fillColor))
-    ) {
+    if (!isHexColorOrNull(fillColor)) {
       return { ok: false, error: "Fill colour must look like #FFF59D." };
     }
     format.fillColor = fillColor as string | null;
@@ -410,7 +429,7 @@ export const parseCellInput = (
     (colIdx as number) < 0 ||
     (colIdx as number) >= COL_COUNT
   ) {
-    return { ok: false, error: "Cell is outside the 200 × 26 sheet." };
+    return { ok: false, error: `Cell is outside the ${ROW_COUNT} × ${COL_COUNT} sheet.` };
   }
 
   const parsedFormat = parseCellFormat(input as Record<string, unknown>);
@@ -501,10 +520,10 @@ export const parseCellInput = (
  * @returns the sheet
  * @throws if the sheet doesn't exist or belongs to another project
  */
-const findProjectSheet = async (
+export const findProjectSheet = async (
   projectId: string,
   sheetId: string,
-  repo: SheetRepo,
+  repo: Pick<SheetRepo, "findSheet">,
 ): Promise<SheetRow> => {
   const sheet = await repo.findSheet(sheetId);
 
@@ -531,7 +550,14 @@ export const listProjectSheets = async (
   return { sheets: rows.map(toSummary) };
 };
 
-/** Validate and normalize sheet settings, from a create payload or the database. */
+/**
+ * Validates and normalizes sheet settings, from a create payload or the database.
+ *
+ * @param type the sheet type
+ * @param input the settings as sent or stored, not yet checked
+ * @returns the cleaned settings, or undefined for types that have none
+ * @throws if the settings don't fit the type or are invalid
+ */
 export const parseSheetConfig = (
   type: SheetType,
   input: unknown,
@@ -557,11 +583,9 @@ export const parseSheetConfig = (
     // optional, so sheets saved before the name was stored still load
     const parsed: SprintCapacityConfig = { sprintId };
     if (config.sprintName !== undefined) {
-      const sprintName = typeof config.sprintName === "string"
-        ? config.sprintName.trim()
-        : "";
+      const sprintName = readName(config.sprintName);
       // same limit as tab names; it's display text only, never in JQL or SQL
-      if (!sprintName || [...sprintName].length > 255) {
+      if (sprintName === null) {
         throw new Error("Sprint name must be 1–255 characters.");
       }
       parsed.sprintName = sprintName;
@@ -593,72 +617,29 @@ export const parseSheetConfig = (
 };
 
 /**
- * Splits a sheet's saved config_json into its settings and column widths.
- * widths can sit on any sheet type, so they come off before the settings
- * get checked, and a blank sheet with only widths still loads
+ * Reads a sheet's settings from its saved config_json.
+ * older sheets can still have column widths saved in there, nothing uses
+ * them anymore so they're dropped before the settings get checked
  *
  * @param type the sheet's type
  * @param stored the parsed config_json
- * @returns { config, columnWidths }, either can be missing
+ * @returns { config }, or {} when the sheet has no settings
  * @throws if the settings left over are invalid
  */
-export const readStoredLayout = (
+export const readStoredConfig = (
   type: SheetType,
   stored: unknown,
-): Pick<SheetRow, "config" | "columnWidths"> => {
+): Pick<SheetRow, "config"> => {
   // not an object, let parseSheetConfig reject it
   if (typeof stored !== "object" || stored === null || Array.isArray(stored)) {
     return { config: parseSheetConfig(type, stored) };
   }
 
-  const { columnWidths, ...settings } = stored as Record<string, unknown>;
+  const settings: Record<string, unknown> = { ...stored };
+  delete settings.columnWidths;
   const hasSettings = Object.keys(settings).length > 0;
   const config = parseSheetConfig(type, hasSettings ? settings : undefined);
-  return {
-    ...(config === undefined ? {} : { config }),
-    ...(columnWidths === undefined
-      ? {}
-      : { columnWidths: columnWidths as ColumnWidths }),
-  };
-};
-
-/**
- * Checks the column widths a user sent.
- * a width is whole pixels in range, null puts the column back to the default
- *
- * @param input untrusted widths from the payload, e.g. { "2": 240 }
- * @returns the same widths, safe to merge into config_json
- * @throws if it's empty, or has a bad column or width
- */
-export const parseColumnWidths = (
-  input: unknown,
-): Record<string, number | null> => {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw new Error("Column widths must be an object.");
-  }
-  const entries = Object.entries(input);
-  if (entries.length === 0) {
-    throw new Error("Send at least one column width.");
-  }
-
-  for (const [key, width] of entries) {
-    // "0" to "25", no leading zeros
-    if (!/^(0|[1-9][0-9]?)$/.test(key) || Number(key) >= COL_COUNT) {
-      throw new Error("Choose columns inside the grid.");
-    }
-    if (
-      width !== null &&
-      (typeof width !== "number" ||
-        !Number.isInteger(width) ||
-        width < MIN_COLUMN_WIDTH ||
-        width > MAX_COLUMN_WIDTH)
-    ) {
-      throw new Error(
-        `Column widths must be whole numbers from ${MIN_COLUMN_WIDTH} to ${MAX_COLUMN_WIDTH}.`,
-      );
-    }
-  }
-  return input as Record<string, number | null>;
+  return config === undefined ? {} : { config };
 };
 
 /**
@@ -715,8 +696,8 @@ export const addSheet = async (
 
     // use the preferred name unless it's blank, too long or already taken
     let name = `Sheet ${number}`;
-    const wanted = preferredName ? preferredName.trim() : "";
-    if (wanted && [...wanted].length <= 255) {
+    const wanted = readName(preferredName);
+    if (wanted !== null) {
       const isTaken = existing.some(
         (tab) => tab.name.toLowerCase() === wanted.toLowerCase(),
       );
@@ -747,7 +728,7 @@ export const addSheet = async (
  * @param sheetId the tab to load
  * @param templates row storage, needed for template sheets
  * @param accountId the viewer from forge's context, null means no last visit
- * @returns { sheet, columnWidths, cells, lastSyncedAt, jiraChangedAt, lastSeenAt }
+ * @returns { sheet, cells, lastSyncedAt, jiraChangedAt, lastSeenAt }
  * @throws if the sheet isn't in this project
  */
 export const loadSheet = async (
@@ -771,9 +752,7 @@ export const loadSheet = async (
 
     const rows = await templates.listJiraRows(sheetId);
     const inputs = await templates.listRowInputs(sheetId);
-    const customColumns = sheet.config
-      ? sheet.config.customColumns ?? []
-      : [];
+    const customColumns = sheet.config?.customColumns ?? [];
     const allowedColumns = new Set([
       ...(sheet.type === "sprint_capacity" ? ["available_hours"] : []),
       ...customColumns.map(column => column.id),
@@ -805,7 +784,6 @@ export const loadSheet = async (
     return {
       sheet: toSummary(sheet),
       config: sheet.config,
-      columnWidths: sheet.columnWidths ?? {},
       cells: [],
       rows: capacityRows,
       ...times,
@@ -817,7 +795,6 @@ export const loadSheet = async (
   return {
     sheet: toSummary(sheet),
     ...(sheet.config === undefined ? {} : { config: sheet.config }),
-    columnWidths: sheet.columnWidths ?? {},
     cells: rows.map((row) => rowToCell(sheet.id, row)),
     ...times,
   };
@@ -846,30 +823,99 @@ export const markProjectSheetSeen = async (
   return { ok: true };
 };
 
-/**
- * Saves the column widths a user dragged.
- * merged into the sheet, so other columns and settings stay put
- * and two people resizing different columns both keep theirs
- *
- * @param projectId the project from forge's context
- * @param sheetId the sheet from the payload
- * @param input the changed widths from the payload, e.g. { "2": 240 }
- * @param repo where sheets are stored
- * @returns { columnWidths } every saved width, other people's too
- * @throws if the sheet isn't this project's or a width is bad
- */
-export const saveSheetLayout = async (
-  projectId: string,
-  sheetId: string,
-  input: unknown,
-  repo: SheetRepo,
-): Promise<SaveSheetLayoutResponse> => {
-  await findProjectSheet(projectId, sheetId, repo);
-  const patch = parseColumnWidths(input);
-  await repo.saveColumnWidths(sheetId, patch);
+/** What saveSheetCells writes once the cells are checked and merged. */
+type CellPlan = {
+  clears: CellPosition[];
+  upserts: CellWrite[];
+  formats: Map<string, { format: CellFormat; cells: CellPosition[] }>;
+};
 
-  const sheet = await repo.findSheet(sheetId);
-  return { columnWidths: sheet?.columnWidths ?? {} };
+/**
+ * Checks each cell from the payload and merges the ones at the same position.
+ *
+ * @param inputs the changed cells from the payload
+ * @returns one result per input, and the good cells keyed by position
+ */
+const mergeCellInputs = (
+  inputs: unknown[],
+): { results: SaveCellResult[]; changes: Map<string, CellInput> } => {
+  const results: SaveCellResult[] = [];
+  // keyed by position so the last edit to a cell wins
+  const changes = new Map<string, CellInput>();
+
+  for (const input of inputs) {
+    const parsed = parseCellInput(input);
+
+    if (!parsed.ok) {
+      const { rowIdx, colIdx } = (input ?? {}) as Record<string, unknown>;
+      results.push({
+        rowIdx: typeof rowIdx === "number" ? rowIdx : -1,
+        colIdx: typeof colIdx === "number" ? colIdx : -1,
+        ok: false,
+        error: parsed.error,
+      });
+      continue;
+    }
+
+    const { cell } = parsed;
+    const key = `${cell.rowIdx}:${cell.colIdx}`;
+    // applied in order, so content then style-only keeps both
+    const merged: CellInput = { ...changes.get(key), ...cell };
+    changes.set(key, merged);
+    results.push({ rowIdx: cell.rowIdx, colIdx: cell.colIdx, ok: true });
+  }
+  return { results, changes };
+};
+
+/**
+ * Works out which cells to clear, write and format.
+ *
+ * @param changes the merged cells from mergeCellInputs
+ * @returns the cells to clear and write, and the format groups
+ */
+const planCellWrites = (changes: Map<string, CellInput>): CellPlan => {
+  const clears: CellPosition[] = [];
+  const upserts: CellWrite[] = [];
+  // cells with the same formatting are saved together
+  const formats: CellPlan["formats"] = new Map();
+
+  for (const cell of changes.values()) {
+    const { rowIdx, colIdx } = cell;
+
+    const sent = FORMAT_FIELDS.filter((field) => cell[field] !== undefined);
+    if (sent.length > 0) {
+      // json keeps undefined and null apart, and borders by their sides,
+      // so two cells only share a key when their formatting is identical
+      const formatKey = FORMAT_FIELDS.map((field) =>
+        JSON.stringify(cell[field]),
+      ).join("|");
+      const group = formats.get(formatKey) ?? {
+        format: Object.fromEntries(
+          sent.map((field) => [field, cell[field]]),
+        ) as CellFormat,
+        cells: [],
+      };
+      group.cells.push({ rowIdx, colIdx });
+      formats.set(formatKey, group);
+    }
+
+    if (cell.kind === undefined) {
+      // style only, the content stays as it is
+    } else if (cell.kind === "empty" || cell.value === "") {
+      clears.push({ rowIdx, colIdx });
+    } else if (cell.kind === "manual" || cell.kind === "formula") {
+      upserts.push({ rowIdx, colIdx, kind: cell.kind, value: cell.value });
+    } else if (cell.kind === "jql") {
+      upserts.push({
+        rowIdx,
+        colIdx,
+        kind: "jql",
+        value: JSON.stringify(cell.value),
+        result: cell.result,
+      });
+    }
+  }
+  return { clears, upserts, formats };
 };
 
 /**
@@ -898,74 +944,9 @@ export const saveSheetCells = async (
     throw new Error("Template sheets must be edited through row inputs.");
   }
 
-  const results: SaveCellResult[] = [];
-  // keyed by position so the last edit to a cell wins
-  const changes = new Map<string, CellInput>();
-
-  for (const input of inputs) {
-    const parsed = parseCellInput(input);
-
-    if (!parsed.ok) {
-      const { rowIdx, colIdx } = (input ?? {}) as Record<string, unknown>;
-      results.push({
-        rowIdx: typeof rowIdx === "number" ? rowIdx : -1,
-        colIdx: typeof colIdx === "number" ? colIdx : -1,
-        ok: false,
-        error: parsed.error,
-      });
-      continue;
-    }
-
-    const { cell } = parsed;
-    const key = `${cell.rowIdx}:${cell.colIdx}`;
-    // applied in order, so content then style-only keeps both
-    changes.set(key, { ...changes.get(key), ...cell } as CellInput);
-    results.push({ rowIdx: cell.rowIdx, colIdx: cell.colIdx, ok: true });
-  }
-
-  const clears: CellPosition[] = [];
-  const upserts: CellWrite[] = [];
-  // cells with the same formatting are saved together
-  const formats = new Map<
-    string,
-    { format: CellFormat; cells: CellPosition[] }
-  >();
-
-  for (const cell of changes.values()) {
-    const { rowIdx, colIdx } = cell;
-
-    const sent = FORMAT_FIELDS.filter((field) => cell[field] !== undefined);
-    if (sent.length > 0) {
-      // json keeps undefined and null apart, and borders by their sides
-      const formatKey = FORMAT_FIELDS.map((field) =>
-        JSON.stringify(cell[field]),
-      ).join("|");
-      const group = formats.get(formatKey) ?? {
-        format: Object.fromEntries(
-          sent.map((field) => [field, cell[field]]),
-        ) as CellFormat,
-        cells: [] as CellPosition[],
-      };
-      group.cells.push({ rowIdx, colIdx });
-      formats.set(formatKey, group);
-    }
-
-    if (cell.kind === undefined) {
-      // style only, the content stays as it is
-    } else if (cell.kind === "empty" || cell.value === "") {
-      clears.push({ rowIdx, colIdx });
-    } else if (cell.kind === "manual" || cell.kind === "formula") {
-      upserts.push({ rowIdx, colIdx, kind: cell.kind, value: cell.value });
-    } else if (cell.kind === "jql") {
-      upserts.push({
-        rowIdx,
-        colIdx,
-        kind: "jql",
-        value: JSON.stringify(cell.value),
-        result: cell.result,
-      });
-    }
-  }
+  // check the cells, work out the writes, then save them
+  const { results, changes } = mergeCellInputs(inputs);
+  const { clears, upserts, formats } = planCellWrites(changes);
 
   // formats go last so a style sent with a clear lands on the kept row
   if (clears.length > 0) await repo.clearCells(sheetId, clears, accountId);
@@ -1036,7 +1017,7 @@ const readLineRange = (
  * @returns the whole sheet after the delete, like getSheet
  * @throws if the sheet isn't this project's, is a template, or the range is bad
  */
-const deleteSheetLines = async (
+export const deleteSheetLines = async (
   projectId: string,
   accountId: string | null,
   sheetId: string,
@@ -1079,66 +1060,9 @@ const deleteSheetLines = async (
     await repo.upsertCells(sheetId, rewrites, accountId);
   }
 
-  // widths move left with their cells, the freed columns at the end reset
-  const widths = sheet.columnWidths ?? {};
-  if (axis === "col" && Object.keys(widths).length > 0) {
-    const patch: Record<string, number | null> = {};
-    for (let col = start; col < COL_COUNT; col++) {
-      patch[col] = widths[col + deleted] ?? null;
-    }
-    await repo.saveColumnWidths(sheetId, patch);
-  }
   await repo.touchSheet(sheetId);
 
   return loadSheet(projectId, repo, sheetId, undefined, accountId);
-};
-
-/**
- * Deletes some columns and moves the cells right of them left.
- *
- * @param projectId the project from forge's context
- * @param accountId the user deleting, from forge's context
- * @param sheetId the sheet from the payload
- * @param input { startCol, count } from the payload, e.g. { 2, 1 } is C
- * @param repo where sheets and cells are stored
- * @returns the whole sheet after the delete, like getSheet
- * @throws if the sheet isn't this project's, is a template, or the range is bad
- */
-export const deleteSheetColumns = async (
-  projectId: string,
-  accountId: string | null,
-  sheetId: string,
-  input: unknown,
-  repo: SheetRepo,
-): Promise<DeleteColumnsResponse> => {
-  const { startCol, count } = (input ?? {}) as Record<string, unknown>;
-  return deleteSheetLines(
-    projectId, accountId, sheetId, "col", startCol, count, repo,
-  );
-};
-
-/**
- * Deletes some rows and moves the cells below them up.
- *
- * @param projectId the project from forge's context
- * @param accountId the user deleting, from forge's context
- * @param sheetId the sheet from the payload
- * @param input { startRow, count } from the payload, e.g. { 2, 1 } is row 3
- * @param repo where sheets and cells are stored
- * @returns the whole sheet after the delete, like getSheet
- * @throws if the sheet isn't this project's, is a template, or the range is bad
- */
-export const deleteSheetRows = async (
-  projectId: string,
-  accountId: string | null,
-  sheetId: string,
-  input: unknown,
-  repo: SheetRepo,
-): Promise<DeleteRowsResponse> => {
-  const { startRow, count } = (input ?? {}) as Record<string, unknown>;
-  return deleteSheetLines(
-    projectId, accountId, sheetId, "row", startRow, count, repo,
-  );
 };
 
 /**
@@ -1160,7 +1084,7 @@ export const deleteSheetRows = async (
  * @throws if the sheet isn't this project's, is a template, the range is bad
  *   or the last lines aren't blank
  */
-const insertSheetLines = async (
+export const insertSheetLines = async (
   projectId: string,
   accountId: string | null,
   sheetId: string,
@@ -1214,71 +1138,20 @@ const insertSheetLines = async (
     await repo.upsertCells(sheetId, rewrites, accountId);
   }
 
-  // widths move right with their cells, the new columns get the default
-  const widths = sheet.columnWidths ?? {};
-  if (axis === "col" && Object.keys(widths).length > 0) {
-    const patch: Record<string, number | null> = {};
-    for (let col = start; col < COL_COUNT; col++) {
-      patch[col] = col < start + count ? null : widths[col - count] ?? null;
-    }
-    await repo.saveColumnWidths(sheetId, patch);
-  }
   await repo.touchSheet(sheetId);
 
   return loadSheet(projectId, repo, sheetId, undefined, accountId);
 };
 
 /**
- * Inserts some blank columns and moves the cells from there on right.
+ * Renames a sheet. Names clash case-insensitively, with database uniqueness as a second guard.
  *
- * @param projectId the project from forge's context
- * @param accountId the user inserting, from forge's context
- * @param sheetId the sheet from the payload
- * @param input { startCol, count } from the payload, e.g. { 2, 1 } is a new C
- * @param repo where sheets and cells are stored
- * @returns the whole sheet after the insert, like getSheet
- * @throws if the sheet isn't this project's, is a template, the range is bad
- *   or the last columns aren't blank
+ * @param projectId the trusted project
+ * @param sheetId the sheet to rename
+ * @param input the new name as sent, not yet checked
+ * @param repo the sheet repo
+ * @returns the renamed sheet, or an error code (NOT_FOUND, INVALID_NAME, NAME_CONFLICT)
  */
-export const insertSheetColumns = async (
-  projectId: string,
-  accountId: string | null,
-  sheetId: string,
-  input: unknown,
-  repo: SheetRepo,
-): Promise<InsertColumnsResponse> => {
-  const { startCol, count } = (input ?? {}) as Record<string, unknown>;
-  return insertSheetLines(
-    projectId, accountId, sheetId, "col", startCol, count, repo,
-  );
-};
-
-/**
- * Inserts some blank rows and moves the cells from there on down.
- *
- * @param projectId the project from forge's context
- * @param accountId the user inserting, from forge's context
- * @param sheetId the sheet from the payload
- * @param input { startRow, count } from the payload, e.g. { 2, 1 } is a new row 3
- * @param repo where sheets and cells are stored
- * @returns the whole sheet after the insert, like getSheet
- * @throws if the sheet isn't this project's, is a template, the range is bad
- *   or the last rows aren't blank
- */
-export const insertSheetRows = async (
-  projectId: string,
-  accountId: string | null,
-  sheetId: string,
-  input: unknown,
-  repo: SheetRepo,
-): Promise<InsertRowsResponse> => {
-  const { startRow, count } = (input ?? {}) as Record<string, unknown>;
-  return insertSheetLines(
-    projectId, accountId, sheetId, "row", startRow, count, repo,
-  );
-};
-
-/** Case-insensitive UI semantics, with database uniqueness as a second guard. */
 export const renameProjectSheet = async (
   projectId: string,
   sheetId: string,
@@ -1290,8 +1163,8 @@ export const renameProjectSheet = async (
     return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
   }
 
-  const name = typeof input === "string" ? input.trim() : "";
-  if (!name || [...name].length > 255) {
+  const name = readName(input);
+  if (name === null) {
     return {
       error: {
         code: "INVALID_NAME",
@@ -1318,6 +1191,7 @@ export const renameProjectSheet = async (
     return conflict();
   }
 
+  // read it back: someone may have deleted the sheet while it was renamed
   const updated = await repo.findSheet(sheetId);
   if (!updated || updated.projectId !== projectId) {
     return { error: { code: "NOT_FOUND", message: "Sheet not found." } };
@@ -1325,6 +1199,14 @@ export const renameProjectSheet = async (
   return { sheet: toSummary(updated) };
 };
 
+/**
+ * Deletes a sheet and its data.
+ *
+ * @param projectId the trusted project
+ * @param sheetId the sheet to delete
+ * @param repo the sheet repo
+ * @returns the deleted id, or NOT_FOUND / DELETE_INCOMPLETE if it couldn't finish
+ */
 export const deleteProjectSheet = async (
   projectId: string,
   sheetId: string,
