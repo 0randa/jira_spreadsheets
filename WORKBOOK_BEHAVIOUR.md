@@ -650,7 +650,7 @@
 
 - Frontend:
   - Status: ✅ Implemented.
-    - Saved Blank Grids only; other worksheet types remain unavailable.
+    - Every worksheet type (Blank Grid, Import CSV, From Jira and Sprint Capacity) opens from its tab.
   - How:
     - `WorkbookShell` commits the cell editor before calling `workbookState.select(id)`.
     - Load an unopened worksheet session or reuse its retained session.
