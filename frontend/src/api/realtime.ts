@@ -11,7 +11,8 @@ import { loadInvoke } from './bridge'
 const isSheetEvent = (payload: unknown): payload is SheetEvent =>
   typeof payload === 'object' && payload !== null &&
   'sheetId' in payload && typeof payload.sheetId === 'string' &&
-  'type' in payload && (payload.type === 'cell_changed' || payload.type === 'jira_changed')
+  'type' in payload &&
+  (payload.type === 'cell_changed' || payload.type === 'jira_changed' || payload.type === 'tabs_changed')
 
 /**
  * Listens for "sheet changed" events on this project's channel.

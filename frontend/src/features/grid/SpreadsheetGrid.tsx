@@ -6,7 +6,7 @@ import { forwardRef, memo, useImperativeHandle, useEffect, useRef, useMemo } fro
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState, CellSnapshot } from './cellState'
-import { managedHistorySources, recordCellAction } from './cellHistory'
+import { managedHistorySources, recordCellAction, recordUndoStep } from './cellHistory'
 import { applyStyle, columnLabel, runHistory, selectOnOpen, selectedRangesOf } from './grid'
 import { COL_COUNT, ROW_COUNT, ROW_HEADER_WIDTH, cellKey } from './types'
 import type {
@@ -209,6 +209,10 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       getData: () => hotRef.current?.hotInstance?.getData() ?? [],
       undo,
       redo,
+      recordUndo: (undoChange, redoChange) => {
+        const hot = hotRef.current?.hotInstance
+        if (hot) recordUndoStep(hot, undoChange, redoChange)
+      },
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const hot = hotRef.current?.hotInstance
         if (!hot) throw new Error('Spreadsheet is not ready.')
@@ -367,6 +371,8 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
           },
         },
       }
+    // the menu helpers are new each render but only read the grid ref and
+    // these two props, so rebuilding the menu on them is enough
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onChangeLines, isLocked])
 

@@ -116,24 +116,27 @@ export const createSheet = async (
 
   const { type, config } = payload as Record<string, unknown>;
   await ensureMigrated();
-  // capacity sheets start with their Jira rows filled in
+  let response: CreateSheetResponse;
   if (type === "sprint_capacity") {
-    return addCapacitySheet(
+    // capacity sheets start with their Jira rows filled in
+    response = await addCapacitySheet(
       projectId,
       config,
       repoWithJiraRows,
       searchCapacityIssues,
     );
-  }
-  if (type === "from_jira") {
+  } else if (type === "from_jira") {
     // addSheet rejects a config for this type
-    return addFromJiraSheet(
+    response = await addFromJiraSheet(
       projectId,
       { ...repoWithJiraRows, listJiraRows: jiraRows.listJiraRows<IssueRow> },
       searchFromJiraIssues,
     );
+  } else {
+    response = await addSheet(projectId, type, repo, config);
   }
-  return addSheet(projectId, type, repo, config);
+  await notifySheet(projectId, response.sheet.id, "tabs_changed");
+  return response;
 };
 
 /**
@@ -312,7 +315,11 @@ export const renameSheet = async (req: Request): Promise<RenameSheetResponse> =>
   const sheetId = readSheetId(req.payload);
   const name: unknown = req.payload?.name;
   await ensureMigrated();
-  return renameProjectSheet(projectId, sheetId, name, repo);
+  const response = await renameProjectSheet(projectId, sheetId, name, repo);
+  if ("sheet" in response) {
+    await notifySheet(projectId, sheetId, "tabs_changed");
+  }
+  return response;
 };
 
 /**
@@ -327,5 +334,9 @@ export const deleteSheet = async (req: Request): Promise<DeleteSheetResponse> =>
   const { projectId } = getProjectContext(req);
   const sheetId = readSheetId(req.payload);
   await ensureMigrated();
-  return deleteProjectSheet(projectId, sheetId, repo);
+  const response = await deleteProjectSheet(projectId, sheetId, repo);
+  if ("deletedSheetId" in response) {
+    await notifySheet(projectId, sheetId, "tabs_changed");
+  }
+  return response;
 };

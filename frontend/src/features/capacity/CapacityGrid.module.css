@@ -1,7 +1,7 @@
 .root { display: flex; flex-direction: column; height: 100%; position: relative;}
-.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; }
-.notices { display: flex; gap: 16px; flex-wrap: wrap; min-width: 0; }
-.notice { margin: 0; font-size: 12px; color: var(--ds-text-subtle, #5e6c84); }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-150, 12px); padding: var(--ds-space-100, 8px) var(--ds-space-150, 12px); }
+.notices { display: flex; gap: var(--ds-space-200, 16px); flex-wrap: wrap; min-width: 0; }
+.notice { margin: var(--ds-space-0, 0); font-size: 12px; color: var(--ds-text-subtle, #5e6c84); }
 .table { flex: 1; min-height: 0; }
 .emptyNotice { padding: var(--ds-space-200, 16px); }
 /* row 1 names the columns; the extra classes beat Handsontable's row backgrounds */
@@ -11,26 +11,26 @@
 }
 .label { font-size: 12px; font-weight: 600; color: var(--ds-text-subtle, #5e6c84); }
 .input {
-  font: inherit; padding: 6px 8px; border-radius: 3px;
+  font: inherit; padding: var(--ds-space-075, 6px) var(--ds-space-100, 8px); border-radius: 3px;
   border: 2px solid var(--ds-border-input, #dfe1e6);
   background: var(--ds-background-input, #fff); color: var(--ds-text, #172b4d);
 }
 .input:focus { outline: none; border-color: var(--ds-border-focused, #4c9aff); }
-.error { margin: 0; font-size: 12px; color: var(--ds-text-danger, #ae2e24); }
+.error { margin: var(--ds-space-0, 0); font-size: 12px; color: var(--ds-text-danger, #ae2e24); }
 .backdrop {
   position: absolute; inset: 0; z-index: 1000;
   display: flex; align-items: center; justify-content: center;
   background: rgba(9, 30, 66, 0.4);
 }
 .dialog {
-  display: flex; flex-direction: column; gap: 12px;
-  width: min(380px, calc(100% - 32px)); padding: 20px;
+  display: flex; flex-direction: column; gap: var(--ds-space-150, 12px);
+  width: min(380px, calc(100% - 32px)); padding: var(--ds-space-250, 20px);
   background: var(--ds-surface-overlay, #fff);
   border-radius: 3px; outline: none;
   box-shadow: var(--ds-shadow-overlay, 0 8px 12px rgba(9, 30, 66, 0.15), 0 0 1px rgba(9, 30, 66, 0.31));
 }
-.dialogTitle { margin: 0; font-size: 16px; font-weight: 600; color: var(--ds-text, #172b4d); }
-.dialogText { margin: 0; font-size: 14px; color: var(--ds-text-subtle, #5e6c84); }
-.dialogActions { display: flex; justify-content: flex-end; gap: 8px; }
-.summary { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 12px; }
+.dialogTitle { margin: var(--ds-space-0, 0); font-size: 16px; font-weight: 600; color: var(--ds-text, #172b4d); }
+.dialogText { margin: var(--ds-space-0, 0); font-size: 14px; color: var(--ds-text-subtle, #5e6c84); }
+.dialogActions { display: flex; justify-content: flex-end; gap: var(--ds-space-100, 8px); }
+.summary { display: flex; flex-wrap: wrap; gap: var(--ds-space-050, 4px) var(--ds-space-200, 16px); padding: var(--ds-space-075, 6px) var(--ds-space-150, 12px); }
 .warn { color: var(--ds-text-warning, #974f0c); }

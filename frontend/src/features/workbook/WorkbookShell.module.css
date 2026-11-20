@@ -37,7 +37,7 @@
   gap: var(--ds-space-100, 8px);
   padding: var(--ds-space-050, 4px) var(--ds-space-150, 12px);
   border: var(--ds-border-width, 1px) solid var(--ds-border, #0b120e24);
-  border-radius: var(--ds-border-radius-200, 8px);
+  border-radius: var(--ds-radius-large, 8px);
   background: var(--ds-surface-sunken, #f8f8f8);
   color: var(--ds-text, #292a2e);
   font: var(--ds-font-body, normal 400 14px/20px var(--ds-font-family-body, sans-serif));
@@ -50,7 +50,7 @@
   min-width: 0;
   max-width: 240px;
   padding: var(--ds-space-050, 4px) var(--ds-space-150, 12px);
-  border-radius: var(--ds-border-radius-200, 8px);
+  border-radius: var(--ds-radius-large, 8px);
   background: var(--ds-background-discovery, #eed7fc);
   color: var(--ds-text-discovery-bolder, #48245d);
   font: var(--ds-font-body, normal 400 14px/20px var(--ds-font-family-body, sans-serif));
@@ -88,7 +88,7 @@
 }
 
 .heading {
-  margin: 0;
+  margin: var(--ds-space-0, 0);
   color: var(--ds-text, #292a2e);
   font: var(--ds-font-heading-large, normal 600 24px/28px var(--ds-font-family-body, sans-serif));
 }
@@ -104,7 +104,7 @@
 /* narrow: the status sits under the pills, so the divider would point at nothing */
 @container workbook-header (max-width: 640px) {
   .sheetBadges + .headerStatus {
-    padding-left: 0;
+    padding-left: var(--ds-space-0, 0);
     border-left: none;
   }
 }
@@ -113,7 +113,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: var(--ds-space-050, 4px) 0;
+  padding: var(--ds-space-050, 4px) var(--ds-space-0, 0);
 }
 
 .workbook {
@@ -184,7 +184,7 @@
   color: var(--ds-text-danger, #ae2e24);
 }
 
-.refreshMessage { font-size: 12px; color: var(--ds-text-subtle, #44546f); margin-right: 8px; max-width: 320px; }
+.refreshMessage { font-size: 12px; color: var(--ds-text-subtle, #44546f); margin-right: var(--ds-space-100, 8px); max-width: 320px; }
 .refreshMessageError { color: var(--ds-text-danger, #ae2e24); }
 /* refresh message and last-updated time, stacked left of Refresh */
 .syncStatus { display: flex; flex-direction: column; align-items: flex-end; }
