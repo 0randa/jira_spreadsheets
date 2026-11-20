@@ -344,6 +344,8 @@ export function SpreadsheetToolbar({
             isSearchable={false}
             isDisabled={!canFormat}
             menuPortalTarget={document.body}
+            // Select has no z-index prop, and the portalled menu must sit above Jira's layers
+            // eslint-disable-next-line @atlaskit/design-system/no-unsafe-style-overrides
             styles={{ menuPortal: base => ({ ...base, zIndex: fontSizeMenuZIndex }) }}
             onChange={option => {
               if (option) setFontSize(option.value)

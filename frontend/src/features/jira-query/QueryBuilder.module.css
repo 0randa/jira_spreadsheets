@@ -27,9 +27,9 @@
 
 .filterFooter {
   display: flex;
-  gap: 5px;
+  gap: var(--ds-space-050, 4px);
   justify-content: flex-end;
-  padding: 10px var(--ds-space-150, 12px);
+  padding: var(--ds-space-150, 12px);
   border-top: 1px solid var(--ds-border, #dddee1);
 }
 
@@ -65,13 +65,13 @@
 .filterTabs {
   display: flex;
   gap: var(--ds-space-025, 2px);
-  padding: 3px;
+  padding: var(--ds-space-050, 4px);
   border: 1px solid var(--ds-border, #dddee1);
   border-radius: 6px;
 }
 
 .filterPanel .filterTab {
-  padding: 1px var(--ds-space-150, 12px);
+  padding: var(--ds-space-025, 2px) var(--ds-space-150, 12px);
   border: 1px solid transparent;
   border-radius: 4px;
   font-weight: var(--ds-font-weight-medium, 500);
@@ -196,7 +196,7 @@
   align-items: center;
   gap: var(--ds-space-075, 6px);
   margin-top: var(--ds-space-100, 8px);
-  padding: 1px var(--ds-space-150, 12px) 1px var(--ds-space-100, 8px);
+  padding: var(--ds-space-025, 2px) var(--ds-space-150, 12px) var(--ds-space-025, 2px) var(--ds-space-100, 8px);
   border: 1px solid var(--ds-border, #b7b9be);
   border-radius: 4px;
   font-weight: var(--ds-font-weight-medium, 500);
@@ -255,7 +255,7 @@
 }
 
 .filterMessage {
-  padding: 22px 26px;
+  padding: var(--ds-space-300, 24px);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -267,7 +267,7 @@
   align-items: center;
   gap: var(--ds-space-100, 8px);
   margin: var(--ds-space-150, 12px) var(--ds-space-150, 12px) var(--ds-space-050, 4px);
-  padding: 5px var(--ds-space-100, 8px);
+  padding: var(--ds-space-050, 4px) var(--ds-space-100, 8px);
   border: 1px solid var(--ds-border-input, #8c8f97);
   border-radius: 4px;
 }
@@ -369,7 +369,7 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--ds-space-100, 8px);
   padding: var(--ds-space-200, 16px);
 }
 
@@ -383,7 +383,7 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 120px;
-  padding: 10px var(--ds-space-150, 12px);
+  padding: var(--ds-space-150, 12px);
   border: 1px solid var(--ds-border, #8590a2);
   border-radius: 4px;
   background: var(--ds-surface, #ffffff);

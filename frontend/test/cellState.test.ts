@@ -137,6 +137,17 @@ test('unchanged remote cells write nothing', async () => {
   expect(write).not.toHaveBeenCalled()
 })
 
+test('a changed remote cell clears undo history, an unchanged one keeps it', async () => {
+  const { state } = remoteSetup()
+  const clearHistory = vi.fn()
+  state.attach({ write: vi.fn(), record: vi.fn(), clearHistory })
+  state.remote(await state.prepareRemote(), [{ display: 'a', input: { ...position, kind: 'manual', value: 'a' } }])
+  expect(clearHistory).not.toHaveBeenCalled()
+  // another viewer inserted a row, so this cell's text moved away
+  state.remote(await state.prepareRemote(), [{ display: '', input: { ...position, kind: 'empty', value: null } }])
+  expect(clearHistory).toHaveBeenCalledOnce()
+})
+
 test('a cell edited, queried or being typed in here keeps the local value', async () => {
   const { state } = remoteSetup()
   const seen = await state.prepareRemote()

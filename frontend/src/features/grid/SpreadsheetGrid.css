@@ -1,5 +1,5 @@
 .spreadsheet-grid .query-target-cell {
-  box-shadow: inset 0 0 0 1px #1642e6 !important;
+  box-shadow: inset 0 0 0 1px var(--ds-border-selected, #1642e6) !important;
 }
 
 .spreadsheet-grid .cell-jql {
