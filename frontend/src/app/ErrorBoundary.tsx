@@ -2,6 +2,10 @@
 import { Component } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 
+/**
+ * Shows a short message instead of a blank page when rendering throws.
+ * the message asks the user to reload, and the error is logged to the console
+ */
 export class ErrorBoundary extends Component<
   { children: ReactNode },
   { failed: boolean }

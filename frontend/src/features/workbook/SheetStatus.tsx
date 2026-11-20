@@ -7,12 +7,20 @@ import type { useSheet } from '@/features/grid/useSheet'
 // Local styles: status messages and error colours
 import styles from './WorkbookShell.module.css'
 
+/** Props for the status lines: the sheet's load state and save state, plus filter state. */
 type Props = Pick<ReturnType<typeof useSheet>, 'load' | 'saveStatus' | 'retryLoad' | 'retrySave'> & {
   hasDraft: boolean
   filterLoading: boolean
   filterError: string | null
 }
 
+/**
+ * The status lines above the grid: loading, load errors, filter progress and
+ * the save state.
+ *
+ * @param props see Props
+ * @returns the status messages, with retry buttons where a retry makes sense
+ */
 export function SheetStatus({
   load,
   saveStatus,
@@ -22,6 +30,15 @@ export function SheetStatus({
   filterLoading,
   filterError,
 }: Props) {
+  // the save line: saving, then failed, then unsaved, else saved
+  let saveText = 'All changes saved'
+  if (saveStatus.saving) {
+    saveText = 'Saving changes…'
+  } else if (saveStatus.error) {
+    saveText = 'Changes not saved'
+  } else if (hasDraft || saveStatus.unsaved) {
+    saveText = 'Unsaved changes'
+  }
   return (
     <>
       {filterLoading && (
@@ -38,13 +55,7 @@ export function SheetStatus({
 
       {(load.state === 'ready' || load.state === 'capacity-ready') && (
         <div role="status" className={styles.status}>
-          {saveStatus.saving
-            ? 'Saving changes…'
-            : saveStatus.error
-              ? 'Changes not saved'
-              : hasDraft || saveStatus.unsaved
-                ? 'Unsaved changes'
-                : 'All changes saved'}
+          {saveText}
         </div>
       )}
 

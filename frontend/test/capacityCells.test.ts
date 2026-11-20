@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { SprintCapacityRow } from '../../shared/api'
-import { formulaBarCell, missingEstimateHint, sprintLabel } from '@/features/capacity/capacityCells'
+import { formulaBarCell, missingEstimateHint, sprintLabel, summariseTickets } from '@/features/capacity/capacityCells'
 
 const ana: SprintCapacityRow = {
   rowKey: 'user:ana',
@@ -21,6 +21,11 @@ test('the formula bar can edit Available hours and custom columns, not Jira valu
   expect(cell(0, 5)).toEqual({ text: 'Notes', isReadOnly: false })
   // a remembered cell below the last person
   expect(cell(4, 5)).toEqual({ text: '', isReadOnly: true })
+})
+
+test('the formula bar shows a saved formula with A1 refs', () => {
+  const saved = { ...ana, inputs: { ...ana.inputs, 'custom:n': '={{available_hours@user:ana}}*2' } }
+  expect(formulaBarCell([saved], [notes], { rowIdx: 1, colIdx: 5 }).text).toBe('=B2*2')
 })
 
 test('the sprint label uses the saved name, or the id on older sheets', () => {
@@ -58,4 +63,17 @@ test('rows saved before the counts existed still get a per-person hint', () => {
 
 test('no hint when every issue is estimated', () => {
   expect(missingEstimateHint({ name: 'Ana', allocatedHours: 6, hasMissingEstimates: false, issueCount: 2, missingEstimateCount: 0 })).toBe('')
+})
+
+test('ticket summary adds up per-person counts and the unassigned ones', () => {
+  const withCount = (issueCount: number): SprintCapacityRow => ({
+    ...ana,
+    jiraValues: { ...ana.jiraValues, issueCount },
+  })
+  const summary = summariseTickets([withCount(2), withCount(3)], 4)
+  expect(summary).toEqual({ assignedTickets: 5, countsKnown: true, totalTickets: 9 })
+})
+
+test('ticket summary says counts are unknown for rows saved before counts existed', () => {
+  expect(summariseTickets([ana], 0).countsKnown).toBe(false)
 })

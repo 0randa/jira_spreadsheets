@@ -8,6 +8,7 @@ import { MetricSelect } from './MetricSelect'
 
 import styles from './QueryBuilder.module.css'
 
+/** The query panel's props: filter and JQL state, the active tab and the metric settings. */
 type Props = FilterProps & JqlEditorProps & {
   tab: QueryTab
   metricError?: string
@@ -15,6 +16,13 @@ type Props = FilterProps & JqlEditorProps & {
   onTabChange: (tab: QueryTab) => void
 }
 
+/**
+ * The query panel with its Basic and JQL tabs.
+ * arrow keys move between the tabs
+ *
+ * @param props the filter state, JQL text, error, active tab and callbacks
+ * @returns the panel
+ */
 export const QueryBuilder = ({
   value,
   onChange,
@@ -46,9 +54,11 @@ export const QueryBuilder = ({
               tabIndex={tab === item ? 0 : -1}
               onKeyDown={event => {
                 const index = tabs.indexOf(item)
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-                  : event.key === 'ArrowRight' ? (index + 1) % tabs.length
-                    : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : null
+                let next: number | null = null
+                if (event.key === 'Home') next = 0
+                else if (event.key === 'End') next = tabs.length - 1
+                else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length
+                else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length
                 if (next === null) return
                 event.preventDefault()
                 onTabChange(tabs[next])

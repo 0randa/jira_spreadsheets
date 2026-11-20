@@ -8,6 +8,7 @@ import type {
   SprintCapacityRow,
 } from '../../../../shared/api'
 import type { CellPosition } from '@/features/grid/types'
+import { isFormula, layoutOf, toSavedFormula, toShownFormula, type Layout } from '@/features/grid/savedFormulas'
 
 /** The input key Available (hrs) is saved under. */
 export const AVAILABLE = 'available_hours'
@@ -42,13 +43,30 @@ export const BUILT_IN = [
   'Utilisation',
 ]
 
+/** The keys saved formula refs use for the built-in columns, in order. */
+const BUILT_IN_KEYS = ['capacity:assignee', AVAILABLE, 'capacity:allocated', 'capacity:remaining', 'capacity:utilisation']
+
+/**
+ * Where every column and person sits right now, for saving formula refs by
+ * person and column, so they follow their cell when a refresh reorders people.
+ *
+ * @param rows the people, grid row 2 onwards
+ * @param customColumns the custom columns, in order
+ * @returns the layout saved formula refs are matched against
+ */
+export const capacityLayout = (rows: SprintCapacityRow[], customColumns: { id: string }[]) => layoutOf(
+  [...BUILT_IN_KEYS, ...customColumns.map(column => column.id)],
+  // grid row 1 names the columns
+  ['header', ...rows.map(row => row.rowKey)],
+)
+
 /**
  * Hours rounded to 2 decimal places, as text.
  *
  * @param n the hours
  * @returns e.g. "7.5"
  */
-const hours = (n: number) => String(Math.round(n * 100) / 100)
+export const hours = (n: number) => String(Math.round(n * 100) / 100)
 
 /**
  * The hover text on a person's Allocated (hrs) cell when some estimates are missing.
@@ -115,14 +133,17 @@ export const derived = (
 
 /**
  * One person's grid row: the built-in columns, then each custom column.
+ * saved formulas are shown with A1 refs for where things sit now
  *
  * @param row the person's capacity row
  * @param customColumns the custom columns, in order
+ * @param layout where every column and person sits now
  * @returns the row's cell values
  */
 export const rowValues = (
   row: SprintCapacityRow,
   customColumns: { id: string }[],
+  layout: Layout,
 ) => {
   const { name, allocatedHours, hasMissingEstimates } = row.jiraValues
   const raw = row.inputs[AVAILABLE]
@@ -142,7 +163,11 @@ export const rowValues = (
     available,
     allocated,
     ...derived(row.jiraValues, available),
-    ...customColumns.map(column => row.inputs[column.id] ?? ''),
+    ...customColumns.map(column => {
+      const value = row.inputs[column.id]
+      if (isFormula(value)) return toShownFormula(value, layout)
+      return value ?? ''
+    }),
   ]
 }
 
@@ -169,7 +194,7 @@ export const formulaBarCell = (
   } else {
     const row = rows[rowIdx - 1]
     if (row) {
-      values = rowValues(row, customColumns)
+      values = rowValues(row, customColumns, capacityLayout(rows, customColumns))
       if (colIdx === AVAILABLE_COL) isReadOnly = false
     } else {
       // a remembered cell below the last person has nothing to edit
@@ -317,19 +342,46 @@ export const headerRename = (
 
 /**
  * The input to save when someone types in a custom column.
- * blank clears the saved value
+ * blank clears the saved value, and a formula's refs are saved by person and column
  *
  * @param row the person's capacity row
  * @param column the custom column
  * @param typed the new cell value
+ * @param layout where every column and person sits now
  * @returns the input to save
  */
 export const customColumnInput = (
   row: SprintCapacityRow,
   column: CustomColumn,
   typed: unknown,
+  layout: Layout,
 ): RowInput => {
   let value: string | null = null
-  if (typed !== null && typed !== '') value = String(typed)
+  if (isFormula(typed)) {
+    value = toSavedFormula(typed, layout)
+  } else if (typed !== null && typed !== '') {
+    value = String(typed)
+  }
   return { rowKey: row.rowKey, columnKey: column.id, value }
+}
+
+/**
+ * The ticket counts for the sprint summary line.
+ *
+ * @param rows one row per person
+ * @param unassignedTickets how many sprint tickets nobody has
+ * @returns tickets assigned to people, all tickets, and whether every row has a count
+ */
+export const summariseTickets = (rows: SprintCapacityRow[], unassignedTickets: number) => {
+  let assignedTickets = 0
+  // false until a sheet saved before counts existed has refreshed once
+  let countsKnown = true
+  for (const row of rows) {
+    if (typeof row.jiraValues.issueCount === 'number') {
+      assignedTickets += row.jiraValues.issueCount
+    } else {
+      countsKnown = false
+    }
+  }
+  return { assignedTickets, countsKnown, totalTickets: assignedTickets + unassignedTickets }
 }

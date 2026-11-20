@@ -1,6 +1,7 @@
 // Atlaskit and React: popup controls, dismissal listeners, and tab state
 import Button from '@atlaskit/button/default/button'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { errorMessage } from '@/utils'
 
 // Local filter logic and types: count active criteria and type query callbacks
 import { countActiveFields, METRIC_OPTIONS } from './fields'
@@ -34,6 +35,9 @@ type Props = FilterProps & RunJqlProps & {
 /**
  * The Filter / Insert Metric button and its popup, with Basic and JQL tabs.
  * Insert runs the active tab's query and shows any error inside the popup
+ *
+ * @param props the filter state, JQL text, how to run and apply them, and whether it's applying
+ * @returns the button and its popup
  */
 export const CellQueryDialog = ({
   value,
@@ -72,7 +76,7 @@ export const CellQueryDialog = ({
       try {
         await onApply()
       } catch (err) {
-        setApplyError(err instanceof Error ? err.message : 'The filter could not be applied. Please try again.')
+        setApplyError(errorMessage(err, 'The filter could not be applied. Please try again.'))
       }
       return
     }
@@ -84,7 +88,7 @@ export const CellQueryDialog = ({
     try {
       await onRunJql(query, value.metric)
     } catch (err) {
-      setJqlError(err instanceof Error ? err.message : 'The query could not be run. Please try again.')
+      setJqlError(errorMessage(err, 'The query could not be run. Please try again.'))
     } finally {
       setIsRunningJql(false)
     }

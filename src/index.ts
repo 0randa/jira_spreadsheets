@@ -26,10 +26,9 @@ const resolverModules = [
   realtime,
 ];
 
-// creates an empty directory using the Forge Resolver class
+/** Forge resolver that every resolver module registers its functions on. */
 const resolver = new Resolver();
 
-// define all of your resolvers
 for (const handlers of resolverModules) {
   for (const [name, fn] of Object.entries(handlers)) {
     // throws if two files export the same name
@@ -37,4 +36,5 @@ for (const handlers of resolverModules) {
   }
 }
 
+/** Entry point Forge calls for every invoke() from the frontend. */
 export const handler = resolver.getDefinitions();

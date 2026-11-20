@@ -5,10 +5,13 @@ import type { SaveQueue } from './saveQueue'
 
 /** One cell's saved input plus the text the grid shows for it. */
 export type CellSnapshot = { input: CellInput; display: string }
+
 /** One undoable user action: the cells before and after it. */
 export type CellAction = { before: CellSnapshot[]; after: CellSnapshot[] }
+
 /** A cell's revision when a query or refresh started, so late results can be dropped. */
 export type CellTicket = CellPosition & { revision: number }
+
 /** What the mounted grid gives cell state, so cell state never touches Handsontable. */
 type GridAdapter = {
   write: (cells: CellSnapshot[], source: 'cell-state' | 'refresh') => void
@@ -40,7 +43,12 @@ const toSnapshot = (rowIdx: number, colIdx: number, display: string, query?: Jql
   return { display, input: { rowIdx, colIdx, kind: 'empty', value: null } }
 }
 
-/** Every grid cell as the server has it now. JQL cells show their saved result. */
+/**
+ * Every grid cell as the server has it now. JQL cells show their saved result.
+ *
+ * @param saved the cells the server returned
+ * @returns one snapshot for each grid cell, empty ones included
+ */
 export const cellsToSnapshots = (saved: Cell[]): CellSnapshot[] => {
   const { data, jql, results } = cellsToGrid(saved)
   return data.flatMap((row, rowIdx) => row.map((display, colIdx) => {
@@ -49,7 +57,13 @@ export const cellsToSnapshots = (saved: Cell[]): CellSnapshot[] => {
   }))
 }
 
-/** Whether two snapshots hold the same text and the same input. */
+/**
+ * Whether two snapshots hold the same text and the same input.
+ *
+ * @param a one snapshot
+ * @param b the other snapshot
+ * @returns true when both match
+ */
 const sameCell = (a: CellSnapshot, b: CellSnapshot) =>
   a.display === b.display && JSON.stringify(a.input) === JSON.stringify(b.input)
 
@@ -176,9 +190,13 @@ export function createCellState(data: string[][], jql: Map<string, JqlValue>, qu
       const changed = next.filter(cell => {
         const key = keyOf(cell.input)
         const previous = cells.get(key)
+        if (!previous) return false
+        const untouchedSincePrepare = (revisions.get(key) ?? 0) === (seen.get(key) ?? 0)
+        const isInUse = isBusy(cell.input)
         // a rejected cell keeps the user's value next to its error until they fix it
-        return previous && (revisions.get(key) ?? 0) === (seen.get(key) ?? 0) && !isBusy(cell.input) &&
-          !queue.isRejected(key) && !sameCell(previous, cell)
+        const isRejected = queue.isRejected(key)
+        const isDifferent = !sameCell(previous, cell)
+        return untouchedSincePrepare && !isInUse && !isRejected && isDifferent
       })
       for (const cell of changed) {
         invalidate(cell.input)

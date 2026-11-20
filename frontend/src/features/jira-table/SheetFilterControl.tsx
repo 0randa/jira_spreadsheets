@@ -2,6 +2,7 @@
 import Button from '@atlaskit/button/default/button'
 import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
 import { useState } from 'react'
+import { errorMessage } from '@/utils'
 import type { EditorMode } from '../../../../shared/api'
 import { CellQueryDialog } from '@/features/jira-query/CellQueryDialog'
 import { EMPTY_FILTER } from '@/features/jira-query/fields'
@@ -10,14 +11,21 @@ import { hasCustomValues } from './table'
 import type { TableSnapshot, TableState } from './tableState'
 import { CONFIRM_NEEDED } from './tableState'
 
+/** The filter control's props. */
 type Props = {
   table: TableState
   snapshot: TableSnapshot
 }
 
+/** A filter waiting on the confirm modal, because applying it would clear custom values. */
 type Replacement = { jql: string; editorMode: EditorMode }
 
-/** The toolbar's Filter for a From Jira sheet. No Metric: the filter picks the whole issue set. */
+/**
+ * The toolbar's Filter for a From Jira sheet. No Metric: the filter picks the whole issue set.
+ *
+ * @param props the table state and its latest snapshot
+ * @returns the filter button and popup, with the replace confirm
+ */
 export function SheetFilterControl({ table, snapshot }: Props) {
   const [filter, setFilter] = useState(EMPTY_FILTER)
   // the JQL box starts from the sheet's saved Raw filter
@@ -63,7 +71,7 @@ export function SheetFilterControl({ table, snapshot }: Props) {
             <Button appearance="warning" isDisabled={busy}
               onClick={() => {
                 void submit(replacement.jql, replacement.editorMode, true)
-                  .catch(error => setReplaceError(error instanceof Error ? error.message : String(error)))
+                  .catch(error => setReplaceError(errorMessage(error)))
               }}>
               {busy ? 'Replacing…' : 'Clear values and replace'}
             </Button>

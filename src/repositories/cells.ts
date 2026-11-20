@@ -8,9 +8,10 @@ import type {
 } from "../services/sheet";
 import type { ImportedCellWrite } from "../services/importCsv";
 
-// keeps each statement's parameter list a sensible size
+/** Max rows per statement, keeps each statement's parameter list a sensible size. */
 const CHUNK_SIZE = 500;
 
+/** A cell row as forge sql returns it, with flags as 0/1 and dates as strings or Dates. */
 type CellDbRow = Omit<
   CellRow,
   | "isBold"
@@ -28,15 +29,27 @@ type CellDbRow = Omit<
   updatedAt: string | Date;
 };
 
-// forge sql can hand back dates as strings or Date objects
+/**
+ * Turns a date from forge sql into an ISO string.
+ * forge sql can hand back dates as strings or Date objects
+ *
+ * @param value the date as forge sql gave it
+ * @returns the date as a string
+ */
 const toTimestamp = (value: string | Date) =>
   value instanceof Date ? value.toISOString() : String(value);
 
-// "2026-11-02T10:00:09.123Z" -> "2026-11-02 10:00:09.123", utc
+/**
+ * Turns a Date into the text mysql takes, in utc.
+ * "2026-11-02T10:00:09.123Z" -> "2026-11-02 10:00:09.123"
+ *
+ * @param date the time to convert
+ * @returns the time as a sql datetime string
+ */
 export const toSqlTime = (date: Date) =>
   date.toISOString().slice(0, 23).replace("T", " ");
 
-// a saved jql result is stale once a cell is cleared
+/** SET clause that drops a saved jql result, which is stale once a cell is cleared. */
 const CLEAR_RESULT =
   "cached_result = NULL, jql_last_synced_at = NULL, jql_changed_at = NULL";
 
@@ -84,7 +97,7 @@ export const listCells = async (sheetId: string): Promise<CellRow[]> => {
   }));
 };
 
-// format fields and their columns, column names only ever come from here
+/** Format fields and their columns, column names only ever come from here. */
 const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
   isBold: "is_bold",
   isItalic: "is_italic",
@@ -97,7 +110,7 @@ const FORMAT_COLUMNS: Record<keyof CellFormat, string> = {
   borders: "borders",
 };
 
-// stamped now when the cell comes with a jql result, null otherwise
+/** SQL for a sync time, now when the cell comes with a jql result, null otherwise. */
 const STAMP = "IF(? = 1, CURRENT_TIMESTAMP(3), NULL)";
 
 /**
@@ -265,9 +278,9 @@ export const deleteLines = async (
   count: number,
 ): Promise<void> => {
   const end = start + count;
-  // the column name only ever comes from the type above
-  // finishes a move that failed half way
+  // finish a move that failed half way
   await unparkLines(sheetId, column);
+  // the column name only ever comes from the type above, never from a user
   await sql
     .prepare(
       `DELETE FROM cells
@@ -309,9 +322,9 @@ export const insertLines = async (
   count: number,
   size: number,
 ): Promise<void> => {
-  // the column name only ever comes from the type above
-  // finishes a move that failed half way
+  // finish a move that failed half way
   await unparkLines(sheetId, column);
+  // the column name only ever comes from the type above, never from a user
   await sql
     .prepare(`DELETE FROM cells WHERE sheet_id = ? AND ${column} >= ?`)
     .bindParams(sheetId, size - count)
@@ -435,7 +448,16 @@ export const formatCells = async (
   }
 };
 
-/** Bulk insert fully validated imported cells using the same cells/format columns. */
+/** Columns in the imported cells INSERT, one ? each. */
+const IMPORT_COLUMN_COUNT = 18;
+
+/**
+ * Bulk inserts fully validated imported cells using the same cells/format columns.
+ *
+ * @param sheetId the sheet's uuid
+ * @param cells the imported cells to insert
+ * @param accountId the user importing them
+ */
 export const insertImportedCells = async (
   sheetId: string,
   cells: ImportedCellWrite[],
@@ -443,7 +465,7 @@ export const insertImportedCells = async (
 ): Promise<void> => {
   for (const chunk of chunks(cells)) {
     const placeholders = chunk
-      .map(() => `(${Array(18).fill("?").join(", ")})`)
+      .map(() => `(${Array(IMPORT_COLUMN_COUNT).fill("?").join(", ")})`)
       .join(", ");
     const params = chunk.flatMap((cell) => [
       sheetId,
@@ -462,12 +484,13 @@ export const insertImportedCells = async (
       cell.hAlign ?? null,
       cell.fontFamily ?? null,
       cell.borders == null ? null : JSON.stringify(cell.borders),
-      null,
-      null,
+      null, // jql_last_synced_at
+      null, // jql_changed_at
     ]);
 
-    // A new import has neither cached Jira data nor Jira sync metadata. Plain
-    // INSERT also makes an unexpected duplicate fail instead of overwriting data.
+    // Both jql_* columns are listed (and bound null) to keep the ? count at
+    // IMPORT_COLUMN_COUNT. Plain INSERT makes an unexpected duplicate fail
+    // instead of overwriting data.
     await sql
       .prepare(
         `INSERT INTO cells

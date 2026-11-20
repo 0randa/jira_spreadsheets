@@ -1,8 +1,14 @@
 import { publishGlobal, signRealtimeToken } from "@forge/realtime";
 import type { RealtimeTokenResponse, SheetEvent } from "../../shared/api";
 
-// one channel per project. global channels are open to anyone who knows
-// the name, so every token carries the project id and only matches its own
+/**
+ * Gets a project's realtime channel name, one channel per project.
+ * global channels are open to anyone who knows
+ * the name, so every token carries the project id and only matches its own
+ *
+ * @param projectId the project from forge's context
+ * @returns the channel name
+ */
 const channelFor = (projectId: string) => `sheets:${projectId}`;
 
 /**

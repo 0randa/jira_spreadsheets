@@ -6,6 +6,7 @@ import { CrossIcon } from './icons'
 import ModalDialog, { ModalBody, ModalFooter, ModalHeader, ModalTitle } from '@atlaskit/modal-dialog'
 import styles from './WorksheetDialogs.module.css'
 
+/** Props for the delete confirmation dialog. */
 type Props = {
   sheet?: { id: string; name: string }   // omit for non-sheet deletes (columns)
   title?: string                          // default: Delete {sheet.name}?
@@ -18,6 +19,14 @@ type Props = {
   returnFocusRef?: RefObject<HTMLButtonElement>
 }
 
+/**
+ * Asks the user to confirm a delete before it happens.
+ * stays open while the delete is pending, and closes only once onDelete
+ * says it worked. Cancel is focused first so Enter can't delete by accident
+ *
+ * @param props see Props
+ * @returns the modal dialog
+ */
 export function WorksheetActionsDialog({
   sheet, title, message, detail, onClose, onDelete, returnFocusRef, isPending = false, error,
 }: Props) {

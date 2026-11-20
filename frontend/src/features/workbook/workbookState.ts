@@ -2,6 +2,7 @@ import type { Cell, SheetSummary, GetSheetResponse, RefreshSheetResponse } from 
 import { createSheet, getSheet, importCsv, listSheets, markSheetSeen, renameSheet, deleteSheet, deleteRows, deleteColumns, insertRows, insertColumns } from '@/api/sheets'
 import { csvToImport } from '@/features/import-export/csvImport'
 import { saveCells } from '@/api/cells'
+import { errorMessage } from '@/utils'
 import { subscribeSheetEvents } from '@/api/realtime'
 import { cellsToSnapshots, createCellState } from '@/features/grid/cellState'
 import type { CellState } from '@/features/grid/cellState'
@@ -82,9 +83,6 @@ type Workspace = {
   revision: number
 }
 
-/** The text of a thrown value, for showing to the user. */
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
-
 /**
  * Makes the store that owns the workbook for its whole life.
  * a tab switch detaches a grid, never its pending work
@@ -110,7 +108,7 @@ export function createWorkbookState() {
   const sessions = new Map<string, WorksheetSession>()
   const listeners = new Set<() => void>()
   let alive = false
-  // bumps on dispose, so work started before it can tell it's stale
+  // bumped on dispose, so work from a StrictMode mount/unmount/mount counts as stale
   let generation = 0
   let listRequest = 0
 
@@ -269,13 +267,6 @@ export function createWorkbookState() {
         }
       }
 
-      /** Shows the loaded sheet, then records the visit the first time. */
-      const showLoaded = () => {
-        publish()
-        // a failed mark only means the notice shows again next visit
-        if (isFirstVisit) markSheetSeen(session.id).catch(() => {})
-      }
-
       if (response.sheet.type === 'sprint_capacity') {
         startCapacitySession(session, response, sheet)
       } else if (response.sheet.type === 'from_jira') {
@@ -283,7 +274,9 @@ export function createWorkbookState() {
       } else {
         startGridSession(session, response, sheet)
       }
-      showLoaded()
+      publish()
+      // a failed mark only means the notice shows again next visit
+      if (isFirstVisit) markSheetSeen(session.id).catch(() => {})
     } catch (error) {
       if (!isCurrent(generationAtStart) || sessions.get(session.id) !== session) return
       session.load = { state: 'error', message: errorMessage(error) }
@@ -407,6 +400,8 @@ export function createWorkbookState() {
       publish({ creating: false, needsReconcile: true,
         createError: 'Could not confirm worksheet creation. Check the reloaded tabs before trying again.' })
       await reconcile()
+    } finally {
+      syncTabsIfStale()
     }
   }
 
@@ -471,32 +466,16 @@ export function createWorkbookState() {
    *
    * @param id the sheet
    * @param generationAtStart the generation when the delete started
-   * @returns 'removed' if it was gone, 'present' if it's still there,
-   * or 'stale' if the store was disposed meanwhile and nothing was changed
-   * @throws if the list can't be loaded
-   */
-  const removeIfGone = async (id: string, generationAtStart: number) => {
-    const current = await reconcileTarget(id)
-    if (!isCurrent(generationAtStart)) return 'stale'
-    if (current) return 'present'
-    remove(id)
-    return 'removed'
-  }
-
-  /**
-   * Like removeIfGone, but gives the answer delete() should return.
-   *
-   * @param id the sheet
-   * @param generationAtStart the generation when the delete started
    * @returns true if the sheet was gone and is now removed, false if the store
    * was disposed meanwhile, or null if the sheet is still there
    * @throws if the list can't be loaded
    */
   const finishIfGone = async (id: string, generationAtStart: number): Promise<boolean | null> => {
-    const outcome = await removeIfGone(id, generationAtStart)
-    if (outcome === 'stale') return false
-    if (outcome === 'removed') return true
-    return null
+    const current = await reconcileTarget(id)
+    if (!isCurrent(generationAtStart)) return false
+    if (current) return null
+    remove(id)
+    return true
   }
 
   // renames that failed without an answer; the next try checks the list first
@@ -523,7 +502,60 @@ export function createWorkbookState() {
 
   // ---- live updates ----
   // one project subscription. An event only says which sheet changed, so a
-  // loaded session refetches it. One run per sheet; an event mid-run reruns once
+  // loaded session refetches it. One run per sheet; an event mid-run reruns once.
+  // a tabs_changed event reloads the tab list instead
+
+  // set when another user's tab change arrives while our own create, rename or
+  // delete runs; that one syncs the tabs when it finishes, so the two can't mix
+  let tabsStale = false
+  let tabsRequest = 0
+
+  /**
+   * Reloads the tab list after another user created, renamed or deleted a tab.
+   * gone tabs are removed, renamed ones get their new name, and new ones are
+   * added without opening them. A failed reload is a missed update; the next
+   * event, resubscription or reload catches up
+   */
+  const syncTabs = async () => {
+    if (state.state !== 'ready') return
+    if (state.creating || state.mutating) {
+      tabsStale = true
+      return
+    }
+    tabsStale = false
+    const ticket = ++tabsRequest
+    const generationAtStart = generation
+
+    let latest: SheetSummary[]
+    try {
+      latest = (await listSheets()).sheets
+    } catch {
+      return
+    }
+    // a newer sync wins; if our own change started meanwhile, sync after it
+    if (!isCurrent(generationAtStart) || ticket !== tabsRequest) return
+    if (state.creating || state.mutating) {
+      tabsStale = true
+      return
+    }
+
+    const latestById = new Map(latest.map(sheet => [sheet.id, sheet]))
+    const knownIds = new Set(state.sheets.map(sheet => sheet.id))
+    for (const known of state.sheets) {
+      const current = latestById.get(known.id)
+      if (!current) remove(known.id)
+      else if (current.name !== known.name) updateMetadata(current)
+    }
+    const added = latest.filter(sheet => !knownIds.has(sheet.id))
+    if (added.length > 0) {
+      publish({ sheets: [...state.sheets, ...added].sort((a, b) => a.order - b.order) })
+    }
+  }
+
+  /** Runs the tab sync that waited for our own create, rename or delete. */
+  const syncTabsIfStale = () => {
+    if (tabsStale) void syncTabs()
+  }
 
   const rerun = new Map<string, boolean>()
 
@@ -607,7 +639,10 @@ export function createWorkbookState() {
     const generationAtStart = generation
     try {
       const next = await subscribeSheetEvents(
-        event => void syncRemote(event.sheetId),
+        event => {
+          if (event.type === 'tabs_changed') void syncTabs()
+          else void syncRemote(event.sheetId)
+        },
         () => void relisten()
       )
 
@@ -631,11 +666,12 @@ export function createWorkbookState() {
     }
   }
 
-  /** Resubscribes, then refetches every loaded sheet, since events may have been missed. */
+  /** Resubscribes, then refetches the tabs and every loaded sheet, since events may have been missed. */
   const relisten = async () => {
     unlisten()
     await listen()
 
+    void syncTabs()
     for (const id of sessions.keys()) {
       void syncRemote(id)
     }
@@ -830,8 +866,10 @@ export function createWorkbookState() {
         // the last try got no answer, so check whether it already happened
         if (uncertainRenames.has(id)) {
           const checked = await reconcileRename(id, generationAtStart)
-          if (checked === 'stale') return null
-          if (checked === 'missing') return { kind: 'error', message: 'Sheet no longer exists. Reload the workbook.' }
+          const isStale = checked === 'stale'
+          const isMissing = checked === 'missing'
+          if (isStale) return null
+          if (isMissing) return { kind: 'error', message: 'Sheet no longer exists. Reload the workbook.' }
         }
         if (state.sheets.find(sheet => sheet.id === id)?.name === name) return null
 
@@ -850,6 +888,7 @@ export function createWorkbookState() {
         if (!isCurrent(generationAtStart)) return null
         uncertainRenames.add(id)
         try {
+          // the rename may have gone through after all
           const checked = await reconcileRename(id, generationAtStart)
           if (checked === 'stale') return null
           if (checked !== 'missing' && checked.name === name) return null
@@ -857,6 +896,7 @@ export function createWorkbookState() {
         return { kind: 'error', message: 'Could not confirm the rename. Your entry is retained; press Enter to check and retry.' }
       } finally {
         if (isCurrent(generationAtStart)) publish({ mutating: false })
+        syncTabsIfStale()
       }
     },
 
@@ -893,7 +933,7 @@ export function createWorkbookState() {
         if (!isCurrent(generationAtStart)) return false
         publish({ deletionErrors: { ...state.deletionErrors, [id]: 'Deletion is pending. This worksheet is read-only.' } })
 
-        // Retry always checks whether the earlier request already removed the parent.
+        // a retry first checks whether the earlier request already removed the sheet
         if (previouslyBlocked) {
           const result = await finishIfGone(id, generationAtStart)
           if (result !== null) return result
@@ -925,6 +965,7 @@ export function createWorkbookState() {
         return false
       } finally {
         if (isCurrent(generationAtStart)) publish({ mutating: false })
+        syncTabsIfStale()
       }
     },
 

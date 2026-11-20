@@ -6,10 +6,8 @@ import {
   renameProjectSheet,
   deleteProjectSheet,
   addSheet,
-  deleteSheetColumns,
-  deleteSheetRows,
-  insertSheetColumns,
-  insertSheetRows,
+  deleteSheetLines,
+  insertSheetLines,
   listProjectSheets,
   loadSheet,
   markProjectSheetSeen,
@@ -1203,7 +1201,6 @@ test("bad borders are rejected one by one, the rest still save", async () => {
   assert.deepStrictEqual(cells.map((cell) => cell.borders), [{ top: thin }]);
 });
 
-
 test("rename trims, persists metadata and preserves order and cells", async () => {
   const { repo } = fakeRepo();
   const id = await newSheet(repo);
@@ -1250,7 +1247,6 @@ test("delete preserves other worksheets, order and numbering; partial cleanup is
   expect(sheets[0].order).toBe(1);
   expect((await addSheet("10000", "blank", repo)).sheet).toMatchObject({ name: "Sheet 3", order: 2 });
 });
-
 
 test.each([
   ["blank", undefined, undefined],
@@ -1312,8 +1308,8 @@ test("deleting a column moves the cells right of it left", async () => {
   const { repo } = fakeRepo();
   const sheetId = await sheetWithColumns(repo);
 
-  const { cells } = await deleteSheetColumns(
-    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  const { cells } = await deleteSheetLines(
+    "10000", "abc", sheetId, "col", 2, 1, repo,
   );
 
   assert.equal(cellAt(cells, 0, 0)?.value, "a");
@@ -1327,8 +1323,8 @@ test("deleting a column rewrites formulas and saves them where they moved", asyn
   const { repo } = fakeRepo();
   const sheetId = await sheetWithColumns(repo);
 
-  const { cells } = await deleteSheetColumns(
-    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  const { cells } = await deleteSheetLines(
+    "10000", "abc", sheetId, "col", 2, 1, repo,
   );
 
   assert.equal(cellAt(cells, 1, 0)?.value, "=SUM(B1:D1)");
@@ -1344,8 +1340,8 @@ test("unchanged formulas aren't saved again", async () => {
   ], repo);
   const upserts = calls.upserts;
 
-  await deleteSheetColumns(
-    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  await deleteSheetLines(
+    "10000", "abc", sheetId, "col", 2, 1, repo,
   );
 
   assert.equal(calls.upserts, upserts);
@@ -1355,8 +1351,8 @@ test("the response is the sheet as getSheet would load it", async () => {
   const { repo } = fakeRepo();
   const sheetId = await sheetWithColumns(repo);
 
-  const deleted = await deleteSheetColumns(
-    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  const deleted = await deleteSheetLines(
+    "10000", "abc", sheetId, "col", 2, 1, repo,
   );
 
   assert.deepStrictEqual(deleted, await loadSheet("10000", repo, sheetId));
@@ -1367,7 +1363,7 @@ test("columns can't be deleted on template sheets", async () => {
   const { sheet } = await addSheet("10000", "from_jira", repo);
 
   await expect(
-    deleteSheetColumns("10000", "abc", sheet.id, { startCol: 0, count: 1 }, repo),
+    deleteSheetLines("10000", "abc", sheet.id, "col", 0, 1, repo),
   ).rejects.toThrow("Columns can only be deleted on Blank and Import CSV sheets.");
 });
 
@@ -1383,7 +1379,7 @@ test.each([
   const sheetId = await newSheet(repo);
 
   await expect(
-    deleteSheetColumns("10000", "abc", sheetId, input, repo),
+    deleteSheetLines("10000", "abc", sheetId, "col", input?.startCol, input?.count, repo),
   ).rejects.toThrow("Choose columns inside the grid.");
 });
 
@@ -1392,7 +1388,7 @@ test("another project's sheet isn't found", async () => {
   const sheetId = await newSheet(repo, "20000");
 
   await expect(
-    deleteSheetColumns("10000", "abc", sheetId, { startCol: 0, count: 1 }, repo),
+    deleteSheetLines("10000", "abc", sheetId, "col", 0, 1, repo),
   ).rejects.toThrow("Sheet not found.");
 });
 
@@ -1400,8 +1396,8 @@ test("inserting a column moves cells and formulas right", async () => {
   const { repo } = fakeRepo();
   const sheetId = await sheetWithColumns(repo);
 
-  const { cells } = await insertSheetColumns(
-    "10000", "abc", sheetId, { startCol: 2, count: 1 }, repo,
+  const { cells } = await insertSheetLines(
+    "10000", "abc", sheetId, "col", 2, 1, repo,
   );
 
   assert.equal(cellAt(cells, 0, 0)?.value, "a");
@@ -1422,7 +1418,7 @@ test("inserting a row is refused when the last row has a value", async () => {
   ], repo);
 
   await expect(
-    insertSheetRows("10000", "abc", sheetId, { startRow: 0, count: 1 }, repo),
+    insertSheetLines("10000", "abc", sheetId, "row", 0, 1, repo),
   ).rejects.toThrow("Clear the last row first.");
   const { cells } = await loadSheet("10000", repo, sheetId);
   assert.equal(cellAt(cells, 199, 0)?.value, "last");
@@ -1464,8 +1460,8 @@ test("deleting a row moves the cells below it up", async () => {
   const { repo } = fakeRepo();
   const sheetId = await sheetWithRows(repo);
 
-  const { cells } = await deleteSheetRows(
-    "10000", "abc", sheetId, { startRow: 2, count: 1 }, repo,
+  const { cells } = await deleteSheetLines(
+    "10000", "abc", sheetId, "row", 2, 1, repo,
   );
 
   assert.equal(cellAt(cells, 0, 0)?.value, "1");
@@ -1479,8 +1475,8 @@ test("deleting a row rewrites formulas and saves them where they moved", async (
   const { repo } = fakeRepo();
   const sheetId = await sheetWithRows(repo);
 
-  const { cells } = await deleteSheetRows(
-    "10000", "abc", sheetId, { startRow: 2, count: 1 }, repo,
+  const { cells } = await deleteSheetLines(
+    "10000", "abc", sheetId, "row", 2, 1, repo,
   );
 
   assert.equal(cellAt(cells, 0, 1)?.value, "=SUM(A1:A4)");
@@ -1493,7 +1489,7 @@ test("rows can't be deleted on template sheets", async () => {
   const { sheet } = await addSheet("10000", "from_jira", repo);
 
   await expect(
-    deleteSheetRows("10000", "abc", sheet.id, { startRow: 0, count: 1 }, repo),
+    deleteSheetLines("10000", "abc", sheet.id, "row", 0, 1, repo),
   ).rejects.toThrow("Rows can only be deleted on Blank and Import CSV sheets.");
 });
 
@@ -1507,7 +1503,7 @@ test.each([
   const sheetId = await newSheet(repo);
 
   await expect(
-    deleteSheetRows("10000", "abc", sheetId, input, repo),
+    deleteSheetLines("10000", "abc", sheetId, "row", input.startRow, input.count, repo),
   ).rejects.toThrow("Choose rows inside the grid.");
 });
 
@@ -1516,7 +1512,7 @@ test("deleting rows on another project's sheet isn't found", async () => {
   const sheetId = await newSheet(repo, "20000");
 
   await expect(
-    deleteSheetRows("10000", "abc", sheetId, { startRow: 0, count: 1 }, repo),
+    deleteSheetLines("10000", "abc", sheetId, "row", 0, 1, repo),
   ).rejects.toThrow("Sheet not found.");
 });
 

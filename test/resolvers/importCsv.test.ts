@@ -1,12 +1,14 @@
 import type { Request } from "@forge/resolver";
 import { beforeEach, expect, test, vi } from "vitest";
 
-const { importProjectCsv, ensureMigrated } = vi.hoisted(() => ({
+const { importProjectCsv, ensureMigrated, notifySheet } = vi.hoisted(() => ({
   importProjectCsv: vi.fn(),
   ensureMigrated: vi.fn(),
+  notifySheet: vi.fn(),
 }));
 
 vi.mock("../../src/services/importCsv", () => ({ importProjectCsv }));
+vi.mock("../../src/clients/realtime", () => ({ notifySheet }));
 vi.mock("../../src/repositories/migrations", () => ({ ensureMigrated }));
 vi.mock("../../src/repositories/sheets", () => ({}));
 vi.mock("../../src/repositories/cells", () => ({}));
@@ -49,6 +51,7 @@ test("import resolver obtains project and user from context and returns persiste
       removeImportData: expect.any(Function),
     }),
   );
+  expect(notifySheet).toHaveBeenCalledExactlyOnceWith("10000", "new", "tabs_changed");
 });
 
 test("missing project context rejects before migration or import", async () => {
@@ -75,4 +78,5 @@ test("validation and persistence failures are not converted into success respons
   expect(
     await importCsv(request({ fileName: "report.csv", cells: [] })),
   ).toEqual(failure);
+  expect(notifySheet).not.toHaveBeenCalled();
 });

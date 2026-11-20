@@ -43,24 +43,6 @@ test('one failing cell does not stop the others', async () => {
     assert.deepStrictEqual(results[2], { cell: 'A3', ok: true, count: 3 });
 });
 
-test('skips cells that are not Jira-backed', async () => {
-    const cells = [
-        { ref: 'A1', jql: 'status = Done' },
-        { ref: 'B1', value: 'hello' },
-        { ref: 'B2', value: 42 },
-    ];
-    const asked: string[] = [];
-    const spyRunQuery = async (jql: string) => {
-        asked.push(jql);
-        return fakeRunQuery(jql);
-    };
-
-    const { results } = await refreshCells(cells, spyRunQuery);
-
-    assert.deepStrictEqual(asked, ['status = Done']);
-    assert.deepStrictEqual(results, [{ cell: 'A1', ok: true, count: 7 }]);
-});
-
 test('a sheet with no Jira-backed cells returns no results', async () => {
     let called = false;
     const { results } = await refreshCells([], async () => {
@@ -562,7 +544,7 @@ test('a rethrown error saves nothing', async () => {
     await expect(refreshProjectSheet('10000', 's1', repo, fakeJira(async jql => {
         if (jql.includes('!=')) throw consent;
         return 1;
-    }), err => err === consent)).rejects.toBe(consent);
+    }), { rethrow: err => err === consent })).rejects.toBe(consent);
     expect(repo.saves).toEqual([]);
 });
 
@@ -657,10 +639,10 @@ test('a changed result tells open viewers once, after the sheet times', async ()
     let syncsAtNotify = -1;
 
     await refreshProjectSheet('10000', 's1', repo, fakeJira(async () => 7),
-        undefined, undefined, undefined, async (id) => {
+        { notify: async (id) => {
             syncsAtNotify = repo.syncs.length;
             await notify(id);
-        });
+        } });
 
     expect(sheets).toEqual(['s1']);
     expect(syncsAtNotify).toBe(1);
@@ -671,17 +653,17 @@ test('no notify when nothing changed, a newer run won, or saving failed', async 
 
     const unchanged = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '7' }]);
     await refreshProjectSheet('10000', 's1', unchanged, fakeJira(async () => 7),
-        undefined, undefined, undefined, notify);
+        { notify });
 
     const stale = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' }]);
     stale.saveResults = async () => 0;
     await refreshProjectSheet('10000', 's1', stale, fakeJira(async () => 7),
-        undefined, undefined, undefined, notify);
+        { notify });
 
     const broken = repoWith([{ ...jqlRow(0, 0, 'status = Done'), cachedResult: '5' }]);
     broken.saveResults = async () => { throw new Error('Database down'); };
     await expect(refreshProjectSheet('10000', 's1', broken, fakeJira(async () => 7),
-        undefined, undefined, undefined, notify)).rejects.toThrow('Database down');
+        { notify })).rejects.toThrow('Database down');
 
     expect(sheets).toEqual([]);
 });

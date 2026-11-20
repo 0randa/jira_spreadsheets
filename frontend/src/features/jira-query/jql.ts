@@ -2,9 +2,22 @@
 import { DEFAULT_FIELDS, FIELD_CONFIG } from './fields'
 import type { FilterField, FilterOption, FilterState, Metric } from './types'
 
+/**
+ * Wraps a value in double quotes for JQL, escaping backslashes and quotes inside it.
+ *
+ * @param value the text to quote
+ * @returns the quoted text
+ */
 const quote = (value: string) =>
   `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 
+/**
+ * Whether a value is one of a field's pinned choices, which go in the JQL unquoted.
+ *
+ * @param field the filter field
+ * @param value the option's value
+ * @returns true when it's pinned
+ */
 const isPinned = (field: FilterField, value: string) =>
   FIELD_CONFIG[field].pinned.some((option) => option.value === value)
 
@@ -13,6 +26,9 @@ const isPinned = (field: FilterField, value: string) =>
  * assignee IN (currentUser(), EMPTY) AND status IN ("To Do").
  * choices in one field are OR'd, fields are AND'd. '' when nothing is ticked.
  * no project clause, the backend adds that
+ *
+ * @param filter the filter state, its fields and what's ticked in each
+ * @returns the JQL text
  */
 export const buildFilterJql = ({ fields, selected }: FilterState): string =>
   fields
@@ -31,6 +47,10 @@ export const buildFilterJql = ({ fields, selected }: FilterState): string =>
  * The reverse of buildFilterJql: reads a JQL string back into a FilterState so
  * a cell's filters can be ticked again. null when the JQL isn't in the shape
  * buildFilterJql makes.
+ *
+ * @param jql the JQL to read
+ * @param metric the metric to put in the result
+ * @returns the filter state, or null when the JQL isn't in that shape
  */
 export const parseFilterJql = (
   jql: string,

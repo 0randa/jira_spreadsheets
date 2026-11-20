@@ -10,13 +10,23 @@ import {
   type CapacityLease,
   type CapacityRepo,
 } from "./capacity";
-import { addSheet, parseSheetConfig, type SheetRepo } from "./sheet";
+import {
+  addSheet,
+  findProjectSheet,
+  parseSheetConfig,
+  type SheetRepo,
+} from "./sheet";
 import { buildProjectScopedJql } from "./query";
 
+/** A From Jira row as the repo stores it, one issue without its custom inputs. */
 export type IssueRow = Omit<FromJiraRow, "inputs">;
+
+/** Searches jira for a sheet's filter, gives back one set of display values per issue. */
 export type SearchFromJira = (
   jql: string,
 ) => Promise<FromJiraRow["jiraValues"][]>;
+
+/** Every repo call the From Jira services need, the template calls plus saving the filter. */
 export type FromJiraRepo = CapacityRepo<IssueRow> & {
   writeFromJiraFilter: (
     lease: CapacityLease,
@@ -24,7 +34,14 @@ export type FromJiraRepo = CapacityRepo<IssueRow> & {
   ) => Promise<void>;
 };
 
-// every display field is a primitive, so a shallow compare is enough
+/**
+ * Checks if two issues show the same values.
+ * every display field is a primitive, so a shallow compare is enough
+ *
+ * @param a one issue's display values
+ * @param b the other issue's display values
+ * @returns true if every field matches
+ */
 const sameIssue = (
   a: FromJiraRow["jiraValues"],
   b: FromJiraRow["jiraValues"],
@@ -59,10 +76,7 @@ export const rebuildFromJiraRows = async (
 ): Promise<SetFromJiraFilterResponse> => {
   // noted before asking jira, so a refresh that started later always wins
   const startedAt = new Date();
-  const sheet = await repo.findSheet(sheetId);
-  if (!sheet || sheet.projectId !== projectId) {
-    throw new Error("Sheet not found.");
-  }
+  const sheet = await findProjectSheet(projectId, sheetId, repo);
   if (sheet.type !== "from_jira" || !sheet.config || !("jql" in sheet.config)) {
     throw new Error("This operation requires a From Jira sheet.");
   }

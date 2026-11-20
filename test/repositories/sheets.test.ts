@@ -59,7 +59,6 @@ test("a successful insert is acknowledged", async () => {
   await expect(insertSheet(sheet)).resolves.toBe(true);
 });
 
-
 test("rename updates the sheet name within its project", async () => {
   execute.mockResolvedValueOnce({ rows: { affectedRows: 1 } });
 
@@ -104,7 +103,6 @@ test("partial deletion stops before removing the parent and can restart safely",
   await removeSheetData("p1", "s1");
   expect(prepare.mock.calls.at(-1)?.[0]).toBe("DELETE FROM sheets WHERE id = ? AND project_id = ?");
 });
-
 
 test.each<[SheetRow["type"], SheetRow["config"]]>([
   ["blank", undefined],

@@ -12,6 +12,21 @@ export const isCustomColumnKey = (key: string): boolean => {
 };
 
 /**
+ * Checks a name is 1 to 255 characters once trimmed.
+ * tab, sprint and column names all share this limit
+ *
+ * @param value the name from the payload, can be anything
+ * @returns the trimmed name, or null if it isn't text or is empty or too long
+ */
+export const readName = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const name = value.trim();
+  // spread counts characters, not utf-16 units
+  if (name === "" || [...name].length > 255) return null;
+  return name;
+};
+
+/**
  * Checks a custom column name.
  * surrounding spaces are trimmed off
  *
@@ -20,14 +35,11 @@ export const isCustomColumnKey = (key: string): boolean => {
  * @throws if it isn't 1 to 255 characters of text
  */
 export const parseColumnName = (value: unknown): string => {
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    [...value.trim()].length > 255
-  ) {
+  const name = readName(value);
+  if (name === null) {
     throw new Error("Enter a column name of 1–255 characters.");
   }
-  return value.trim();
+  return name;
 };
 
 /**

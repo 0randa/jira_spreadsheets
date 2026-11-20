@@ -2,50 +2,86 @@ import api, { NeedsAuthenticationError, route } from "@forge/api";
 import type { Route } from "@forge/api";
 import {
   bodyFromResponse,
-  countFromResponse,
+  MAX_SEARCH_ISSUES,
   parseCapacityIssue,
   parseFromJiraIssue,
   pageFromResponse,
   type IssuePage,
+  type JiraField,
   type JiraSearchBody,
 } from "./jiraResponse";
 import type { FromJiraRow, SprintOption } from "../../shared/api";
 import type { CapacityIssue } from "../services/sprint";
 import { isObject } from "../utils/helper";
+/** A Jira board, just its id. */
 export type JiraBoard = { id: number };
 
-// who jira sees asking. "user" for anything a person does,
-// "app" only for the #6 trigger, which has no user (D2)
+/**
+ * Who Jira sees asking.
+ * "user" for anything a person does,
+ * "app" only for the #6 trigger, which has no user (D2)
+ */
 export type JiraCaller = "user" | "app";
 
-const as = (caller: JiraCaller) =>
+/**
+ * Picks the Jira client for who is asking.
+ *
+ * @param caller "user" for anything a person does, "app" for the trigger
+ * @returns the Forge client that makes the request
+ */
+const jiraAs = (caller: JiraCaller) =>
   caller === "app" ? api.asApp() : api.asUser();
+
+/**
+ * Sends one request to Jira and returns its json.
+ * runs as the user by default, no try/catch so forge can show the
+ * "Allow access" prompt
+ *
+ * @param path the Jira route
+ * @param body the json to POST, leave out for a GET
+ * @param caller who to ask jira as, "app" only for the trigger
+ * @returns jira's json body
+ * @throws jira's error msg on a non-2xx reply
+ */
+const requestJson = async (
+  path: Route,
+  body?: unknown,
+  caller: JiraCaller = "user",
+): Promise<unknown> => {
+  const res = await jiraAs(caller).requestJira(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+  return bodyFromResponse(res.status, await res.json().catch(() => ({})));
+};
 
 /**
  * Counts how many Jira issues match the user's search.
  * runs as the user by default so they only see issues they have access to
- * dont wrap in try/catch, forge needs the error to show the "Allow access" prompt
  *
  * @param jql the jql search e.g. "project = 10000 AND status = Done"
  * @param caller who to ask jira as, "app" only for the trigger
- * @returns the number of issues that match, or throws jira's error msg
+ * @returns the number of issues that match
+ * @throws jira's error msg, or if the reply has no count
  */
 export const countIssues = async (
   jql: string,
   caller: JiraCaller = "user",
 ): Promise<number> => {
-  const res = await as(caller)
-    .requestJira(route`/rest/api/3/search/approximate-count`, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ jql }),
-    });
-
-  const body = await res.json().catch(() => ({}));
-  return countFromResponse(res.status, body);
+  const body = await requestJson(
+    route`/rest/api/3/search/approximate-count`,
+    { jql },
+    caller,
+  );
+  if (!isObject(body) || typeof body.count !== "number") {
+    throw new Error("Jira sent back a count we couldn't read.");
+  }
+  return body.count;
 };
 
 /**
@@ -59,28 +95,13 @@ export const countIssues = async (
 export const needsConsent = (err: unknown): boolean =>
   err instanceof NeedsAuthenticationError;
 
-// same rules as countIssues: runs as the user by default, no try/catch
-const requestJson = async (
-  path: Route,
-  body?: unknown,
-  caller: JiraCaller = "user",
-): Promise<unknown> => {
-  const res = await as(caller).requestJira(path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-
-  return bodyFromResponse(res.status, await res.json().catch(() => ({})));
-};
-
-// 5000 is the biggest page jira's search/jql allows (its docs say max 5000).
-// jira only sends that many when you ask for id/key alone. we ask for a
-// field, so jira sends smaller pages, and its docs don't say how small.
-// asking for the max lets jira pick, we follow nextPageToken for the rest
+/**
+ * Page size we ask jira's search for.
+ * 5000 is the biggest page jira's search/jql allows (its docs say max 5000).
+ * jira only sends that many when you ask for id/key alone. we ask for a
+ * field, so jira sends smaller pages, and its docs don't say how small.
+ * asking for the max lets jira pick, we follow nextPageToken for the rest
+ */
 const SEARCH_PAGE_SIZE = 5000;
 
 /**
@@ -113,8 +134,6 @@ export const searchIssuePage = async (
   return pageFromResponse(body as JiraSearchBody, fieldId);
 };
 
-export type JiraField = { id: string; name: string };
-
 /**
  * Lists every field on the jira site, used to find the story points one.
  *
@@ -127,14 +146,14 @@ export const listFields = async (
 ): Promise<JiraField[]> =>
   (await requestJson(route`/rest/api/3/field`, undefined, caller)) as JiraField[];
 
-// the jira calls runMetricQuery needs, shared by runQuery and refreshSheet
+/** The jira calls runMetricQuery needs, shared by runQuery and refreshSheet. */
 export const metricJira = {
   countIssues,
   searchPage: searchIssuePage,
   listFields,
 };
 
-// the same calls as the app, for the #6 trigger only (D2)
+/** The same calls as metricJira but as the app, for the #6 trigger only (D2). */
 export const appMetricJira = {
   countIssues: (jql: string) => countIssues(jql, "app"),
   searchPage: (jql: string, fieldId: string, nextPageToken?: string) =>
@@ -305,10 +324,6 @@ export const listBoardSprints = async (
   );
 };
 
-// without a cap a filter matching a huge project could page on until
-// forge's 25s limit kills the call with no message
-const MAX_TEMPLATE_ISSUES = 5000;
-
 /**
  * Gets every issue a template JQL matches, one per id.
  * fails on a repeated page token instead of returning part of the list
@@ -319,7 +334,7 @@ const MAX_TEMPLATE_ISSUES = 5000;
  * @param caller who to ask jira as, "app" only for the trigger
  * @returns the parsed issues, deduplicated by id
  * @throws if Jira fails, paging doesn't move forward,
- * or there are more than MAX_TEMPLATE_ISSUES issues
+ * or there are more than MAX_SEARCH_ISSUES issues
  */
 const searchIssues = async <T extends { id: string }>(
   jql: string,
@@ -357,9 +372,9 @@ const searchIssues = async <T extends { id: string }>(
     if (page.isLast) {
       return [...issues.values()];
     }
-    if (issues.size >= MAX_TEMPLATE_ISSUES) {
+    if (issues.size >= MAX_SEARCH_ISSUES) {
       throw new Error(
-        `The filter matches more than ${MAX_TEMPLATE_ISSUES} issues. ` +
+        `The filter matches more than ${MAX_SEARCH_ISSUES} issues. ` +
           "Narrow it down and try again.",
       );
     }
@@ -393,7 +408,13 @@ export const searchCapacityIssues = (
     caller,
   );
 
-// the capacity search as the app, for the #6 trigger only (D2)
+/**
+ * Runs the capacity search as the app, for the #6 trigger only (D2).
+ *
+ * @param jql the project-scoped search
+ * @returns the capacity issues, same as searchCapacityIssues
+ * @throws see searchCapacityIssues
+ */
 export const searchCapacityIssuesAsApp = (jql: string) =>
   searchCapacityIssues(jql, "app");
 
@@ -416,9 +437,16 @@ export const searchFromJiraIssues = async (
     parseFromJiraIssue,
     caller,
   );
+  // id only keys the dedup in searchIssues, issueId already carries it
   return issues.map(({ id: _id, ...values }) => values);
 };
 
-// the From Jira search as the app, for the #6 trigger only (D2)
+/**
+ * Runs the From Jira search as the app, for the #6 trigger only (D2).
+ *
+ * @param jql the project-scoped sheet filter
+ * @returns the display values, one per issue
+ * @throws see searchFromJiraIssues
+ */
 export const searchFromJiraIssuesAsApp = (jql: string) =>
   searchFromJiraIssues(jql, "app");
