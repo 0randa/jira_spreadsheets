@@ -7,12 +7,20 @@ import type { useSheet } from '@/features/grid/useSheet'
 // Local styles: status messages and error colours
 import styles from './WorkbookShell.module.css'
 
+/** Props for the status lines: the sheet's load state and save state, plus filter state. */
 type Props = Pick<ReturnType<typeof useSheet>, 'load' | 'saveStatus' | 'retryLoad' | 'retrySave'> & {
   hasDraft: boolean
   filterLoading: boolean
   filterError: string | null
 }
 
+/**
+ * The status lines above the grid: loading, load errors, filter progress and
+ * the save state.
+ *
+ * @param props see Props
+ * @returns the status messages, with retry buttons where a retry makes sense
+ */
 export function SheetStatus({
   load,
   saveStatus,

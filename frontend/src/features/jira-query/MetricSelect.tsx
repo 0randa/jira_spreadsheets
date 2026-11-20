@@ -6,12 +6,19 @@ import type { Metric } from './types'
 
 import styles from './QueryBuilder.module.css'
 
+/** The metric picker's props. */
 type Props = {
   value: Metric | null
   onChange: (metric: Metric) => void
   error?: string
 }
 
+/**
+ * The required Metric dropdown: count, story points or time taken.
+ *
+ * @param props the chosen metric, how to change it and the error to show
+ * @returns the dropdown with its label and error
+ */
 export const MetricSelect = ({ value, onChange, error }: Props) => {
   const metricId = useId()
   const selectedOption = METRIC_OPTIONS.find((option) => option.value === value) ?? null

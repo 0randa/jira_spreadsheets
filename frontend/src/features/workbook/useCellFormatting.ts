@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { CapacityGridHandle } from '@/features/capacity/capacityGrid'
 import { rowFormatToFormatting } from '@/features/grid/grid'
@@ -226,34 +226,67 @@ export function useCellFormatting(
 
   /**
    * Shows new formatting straight away, then queues it to save.
-   * all the cells go in one batch with any edits waiting to save
+   * all the cells go in one batch with any edits waiting to save.
+   * a toolbar change also becomes one undo step; undo and redo save the same way
    *
    * @param sheetId the open worksheet
    * @param changes one entry per cell to change
+   * @param record false when this is an undo or redo, which mustn't add a step
    */
-  const saveFormatting = (sheetId: string, changes: FormatChange[]) => {
+  const saveFormatting = (sheetId: string, changes: FormatChange[], record = true) => {
+    // just the fields this change sets, before and after, so undo leaves
+    // the cell's other formatting (maybe someone else's) alone
+    const steps = changes.map(change => {
+      const after = formatPartsOf(change.input)
+      const shown = currentFormatting(change.position)
+      const before = Object.fromEntries(
+        Object.keys(after).map(field => [field, shown[field as keyof RowInputFormat]]),
+      ) as RowInputFormat
+      return { position: change.position, before, after }
+    })
+
     // From Jira and capacity grids show, save and retry their own changes
     const grid = rowGrid()
     if (grid) {
       const kept = grid.formatCells(changes.map(change => ({ position: change.position, format: formatPartsOf(change.input) })))
-      if (kept === 0) setFormatError("Jira columns can't be formatted.")
-      return
+      if (kept === 0) {
+        setFormatError("Jira columns can't be formatted.")
+        return
+      }
+    } else {
+      if (!savedCells) return
+      setFormatOverridesBySheet(previous => {
+        const before = previous[sheetId]
+        const formats = overridesFor(before)
+        for (const change of changes) {
+          formats.set(cellKey(change.position.rowIdx, change.position.colIdx), change.next)
+        }
+        return { ...previous, [sheetId]: { savedCells, formats } }
+      })
+
+      // the same queue as typing, so a format and an edit can't land out of order;
+      // a failure shows in the save status and is retried like any edit
+      session?.cells?.queueFormatting(changes.map(change => change.input))
     }
 
-    if (!savedCells) return
-    setFormatOverridesBySheet(previous => {
-      const before = previous[sheetId]
-      const formats = overridesFor(before)
-      for (const change of changes) {
-        formats.set(cellKey(change.position.rowIdx, change.position.colIdx), change.next)
-      }
-      return { ...previous, [sheetId]: { savedCells, formats } }
-    })
-
-    // the same queue as typing, so a format and an edit can't land out of order;
-    // a failure shows in the save status and is retried like any edit
-    session?.cells?.queueFormatting(changes.map(change => change.input))
+    if (!record) return
+    // undo can run renders later, so it goes through the latest saveFormatting,
+    // and puts each field back on top of whatever the cell shows by then
+    const replay = (side: 'before' | 'after') => {
+      const replayed: FormatChange[] = steps.map(step => ({
+        position: step.position,
+        next: { ...latestSave.current.currentFormatting(step.position), ...step[side] },
+        input: { ...step.position, ...step[side] },
+      }))
+      latestSave.current.save(sheetId, replayed, false)
+    }
+    const historyGrid = grid ?? gridRef.current
+    historyGrid?.recordUndo(() => replay('before'), () => replay('after'))
   }
+  /** This render's saveFormatting and currentFormatting, for undo steps recorded by older renders. */
+  const latestSave = useRef({ save: saveFormatting, currentFormatting })
+  // after every render, so an undo always sees the newest saved cells and session
+  useEffect(() => { latestSave.current = { save: saveFormatting, currentFormatting } })
 
   /**
    * The cells the toolbar formats: every selected block in the grid,

@@ -120,6 +120,7 @@ vi.mock('@/features/grid/SpreadsheetGrid', () => ({
       getData: () => [],
       undo: () => {},
       redo: () => {},
+      recordUndo: () => {},
       writeCell: grid.write,
       copy: () => {},
       paste: async () => {},
@@ -425,7 +426,6 @@ test('Refresh is disabled until the listed worksheet has loaded', async () => {
   expect(button('Export').props.onClick).toBeTypeOf('function')
   expect(button('Refresh').props.disabled).toBe(false)
 })
-
 
 test('empty startup shows cards without Back or tabs; creation activates the persisted worksheet', async () => {
   vi.mocked(listSheets).mockResolvedValue({ sheets: [] })

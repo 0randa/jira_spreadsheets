@@ -400,6 +400,8 @@ export function createWorkbookState() {
       publish({ creating: false, needsReconcile: true,
         createError: 'Could not confirm worksheet creation. Check the reloaded tabs before trying again.' })
       await reconcile()
+    } finally {
+      syncTabsIfStale()
     }
   }
 
@@ -500,7 +502,60 @@ export function createWorkbookState() {
 
   // ---- live updates ----
   // one project subscription. An event only says which sheet changed, so a
-  // loaded session refetches it. One run per sheet; an event mid-run reruns once
+  // loaded session refetches it. One run per sheet; an event mid-run reruns once.
+  // a tabs_changed event reloads the tab list instead
+
+  // set when another user's tab change arrives while our own create, rename or
+  // delete runs; that one syncs the tabs when it finishes, so the two can't mix
+  let tabsStale = false
+  let tabsRequest = 0
+
+  /**
+   * Reloads the tab list after another user created, renamed or deleted a tab.
+   * gone tabs are removed, renamed ones get their new name, and new ones are
+   * added without opening them. A failed reload is a missed update; the next
+   * event, resubscription or reload catches up
+   */
+  const syncTabs = async () => {
+    if (state.state !== 'ready') return
+    if (state.creating || state.mutating) {
+      tabsStale = true
+      return
+    }
+    tabsStale = false
+    const ticket = ++tabsRequest
+    const generationAtStart = generation
+
+    let latest: SheetSummary[]
+    try {
+      latest = (await listSheets()).sheets
+    } catch {
+      return
+    }
+    // a newer sync wins; if our own change started meanwhile, sync after it
+    if (!isCurrent(generationAtStart) || ticket !== tabsRequest) return
+    if (state.creating || state.mutating) {
+      tabsStale = true
+      return
+    }
+
+    const latestById = new Map(latest.map(sheet => [sheet.id, sheet]))
+    const knownIds = new Set(state.sheets.map(sheet => sheet.id))
+    for (const known of state.sheets) {
+      const current = latestById.get(known.id)
+      if (!current) remove(known.id)
+      else if (current.name !== known.name) updateMetadata(current)
+    }
+    const added = latest.filter(sheet => !knownIds.has(sheet.id))
+    if (added.length > 0) {
+      publish({ sheets: [...state.sheets, ...added].sort((a, b) => a.order - b.order) })
+    }
+  }
+
+  /** Runs the tab sync that waited for our own create, rename or delete. */
+  const syncTabsIfStale = () => {
+    if (tabsStale) void syncTabs()
+  }
 
   const rerun = new Map<string, boolean>()
 
@@ -584,7 +639,10 @@ export function createWorkbookState() {
     const generationAtStart = generation
     try {
       const next = await subscribeSheetEvents(
-        event => void syncRemote(event.sheetId),
+        event => {
+          if (event.type === 'tabs_changed') void syncTabs()
+          else void syncRemote(event.sheetId)
+        },
         () => void relisten()
       )
 
@@ -608,11 +666,12 @@ export function createWorkbookState() {
     }
   }
 
-  /** Resubscribes, then refetches every loaded sheet, since events may have been missed. */
+  /** Resubscribes, then refetches the tabs and every loaded sheet, since events may have been missed. */
   const relisten = async () => {
     unlisten()
     await listen()
 
+    void syncTabs()
     for (const id of sessions.keys()) {
       void syncRemote(id)
     }
@@ -837,6 +896,7 @@ export function createWorkbookState() {
         return { kind: 'error', message: 'Could not confirm the rename. Your entry is retained; press Enter to check and retry.' }
       } finally {
         if (isCurrent(generationAtStart)) publish({ mutating: false })
+        syncTabsIfStale()
       }
     },
 
@@ -905,6 +965,7 @@ export function createWorkbookState() {
         return false
       } finally {
         if (isCurrent(generationAtStart)) publish({ mutating: false })
+        syncTabsIfStale()
       }
     },
 

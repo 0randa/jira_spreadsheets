@@ -17,6 +17,7 @@ type FilterResult =
   | { state: 'success'; result: RunQueryResponse }
   | { state: 'error'; message: string }
   | null
+
 /** The query state before any cell is selected. */
 const emptyQuery = { filter: EMPTY_FILTER, jql: '', filterResult: null as FilterResult, rawError: null as string | null }
 
@@ -133,6 +134,7 @@ export function createQueryController(cells: CellState) {
     },
   }
 }
+
 /** The query controller object that createQueryController returns. */
 export type QueryController = ReturnType<typeof createQueryController>
 

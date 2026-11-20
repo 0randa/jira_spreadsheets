@@ -8,6 +8,7 @@ export type {
   Metric,
 } from '../../../../shared/api'
 
+/** What the Basic filter holds: its fields, what's ticked and the metric. */
 export type FilterState = {
   // the fields listed on the left, in order
   fields: FilterField[]
@@ -17,20 +18,25 @@ export type FilterState = {
   metric: Metric | null
 }
 
+/** Props for a part of the filter: the state and how to change it. */
 export type FilterProps = {
   value: FilterState
   onChange: (next: FilterState) => void
 }
 
+/** The error shown when Insert is pressed with no metric picked. */
 export const METRIC_REQUIRED = 'Select a metric before inserting.'
 
+/** The two tabs of the query panel. */
 export type QueryTab = 'basic' | 'jql'
 
+/** Props for running a JQL query from the dialog. */
 export type RunJqlProps = {
   // metric is null when the dialog hides Metric, e.g. a From Jira sheet filter
   onRunJql: (jql: string, metric: Metric | null) => Promise<void>
 }
 
+/** The JQL editor's props. */
 export type JqlEditorProps = {
   jql: string
   onJqlChange: (jql: string) => void

@@ -7,21 +7,28 @@ import { errorMessage } from '@/utils'
 import { FIELD_CONFIG } from './fields'
 import type { FilterField, FilterOption } from './types'
 
+/** A finished load, tagged with the field and search it was for so an old one isn't shown. */
 type Loaded =
   | { key: string; state: 'ready'; options: FilterOption[] }
   | { key: string; state: 'error'; message: string }
 
+/** Whether the options are loading, ready or failed. */
 export type OptionsState =
   | { state: 'loading' }
   | { state: 'ready'; options: FilterOption[] }
   | { state: 'error'; message: string }
 
-// long enough that typing a name is one search, not one per letter
+/** Wait in ms after typing before searching, long enough that typing a name is one search, not one per letter. */
 const SEARCH_DELAY_MS = 250
 
 /**
  * Loads the choices for the field that's open.
  * Cached per mounted field: changing fields creates a fresh options hook.
+ * a reply that arrives after the field or search changed is ignored
+ *
+ * @param field the open field, null for none
+ * @param search what's typed in the search box
+ * @returns the options state, and a retry function for a failed load
  */
 export const useFilterOptions = (field: FilterField | null, search: string) => {
   const cache = useRef(new Map<string, FilterOption[]>())

@@ -7,6 +7,7 @@ import type { CellPosition } from '../grid/types'
 import { ROW_HEADER_WIDTH } from '../grid/types'
 import styles from './FormulaBar.module.css'
 
+/** Props for the formula bar. */
 type Props = {
   // the selected cell, null when nothing is selected
   position: CellPosition | null
@@ -26,6 +27,9 @@ type Props = {
 /**
  * The bar under the toolbar that shows and edits the selected cell's text.
  * Enter or clicking away saves, Escape cancels
+ *
+ * @param props see Props
+ * @returns the text box
  */
 export function FormulaBar({ position, text, isReadOnly = false, onCommit }: Props) {
   // what's typed while the box has focus. null means show the cell's own text

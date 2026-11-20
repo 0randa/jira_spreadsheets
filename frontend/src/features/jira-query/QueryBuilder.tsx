@@ -8,6 +8,7 @@ import { MetricSelect } from './MetricSelect'
 
 import styles from './QueryBuilder.module.css'
 
+/** The query panel's props: filter and JQL state, the active tab and the metric settings. */
 type Props = FilterProps & JqlEditorProps & {
   tab: QueryTab
   metricError?: string
@@ -15,6 +16,13 @@ type Props = FilterProps & JqlEditorProps & {
   onTabChange: (tab: QueryTab) => void
 }
 
+/**
+ * The query panel with its Basic and JQL tabs.
+ * arrow keys move between the tabs
+ *
+ * @param props the filter state, JQL text, error, active tab and callbacks
+ * @returns the panel
+ */
 export const QueryBuilder = ({
   value,
   onChange,

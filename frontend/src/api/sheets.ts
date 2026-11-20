@@ -1,6 +1,13 @@
 import type { RenameSheetRequest, RenameSheetResponse, DeleteSheetResponse, DeleteRowsResponse, DeleteColumnsResponse, InsertRowsResponse, InsertColumnsResponse, CreateSheetRequest, CreateSheetResponse, GetSheetResponse, ImportCsvRequest, MarkSheetSeenResponse, ImportCsvResponse, ListSheetsResponse } from '../../../shared/api'
 import { loadInvoke } from './bridge'
 
+/**
+ * Lists this project's worksheets.
+ * calls the listSheets resolver
+ *
+ * @returns the sheet list response
+ * @throws if the call fails or the reply has no sheets
+ */
 export const listSheets = async () => {
   const invoke = await loadInvoke()
   const response = await invoke<ListSheetsResponse>('listSheets')
@@ -8,6 +15,14 @@ export const listSheets = async () => {
   throw new Error('Unexpected worksheet response.')
 }
 
+/**
+ * Creates a worksheet.
+ * calls the createSheet resolver
+ *
+ * @param payload the sheet type and its settings
+ * @returns the response holding the new sheet
+ * @throws if the call fails or the reply has no sheet
+ */
 export const createSheet = async (payload: CreateSheetRequest) => {
   const invoke = await loadInvoke()
   const response = await invoke<CreateSheetResponse>('createSheet', payload)
@@ -15,6 +30,14 @@ export const createSheet = async (payload: CreateSheetRequest) => {
   throw new Error('Unexpected worksheet response.')
 }
 
+/**
+ * Creates an Import CSV worksheet from CSV text.
+ * calls the importCsv resolver
+ *
+ * @param payload the sheet name and the CSV contents
+ * @returns the new sheet, or the resolver's error response for a bad file
+ * @throws if the call fails or the reply is neither
+ */
 export const importCsv = async (payload: ImportCsvRequest) => {
   const invoke = await loadInvoke()
   const response = await invoke<ImportCsvResponse>('importCsv', payload)
@@ -22,6 +45,14 @@ export const importCsv = async (payload: ImportCsvRequest) => {
   throw new Error('Unexpected worksheet response.')
 }
 
+/**
+ * Loads one worksheet with its cells.
+ * calls the getSheet resolver
+ *
+ * @param sheetId the sheet to load
+ * @returns the response holding the whole sheet
+ * @throws if the call fails or the reply has no sheet
+ */
 export const getSheet = async (sheetId: string) => {
   const invoke = await loadInvoke()
   const response = await invoke<GetSheetResponse>('getSheet', { sheetId })
@@ -44,6 +75,14 @@ export const markSheetSeen = async (sheetId: string) => {
   throw new Error('Unexpected worksheet response.')
 }
 
+/**
+ * Renames a worksheet.
+ * calls the renameSheet resolver
+ *
+ * @param payload the sheet id and the new name
+ * @returns the renamed sheet, or the resolver's error response, e.g. a name clash
+ * @throws if the call fails or the reply is neither
+ */
 export const renameSheet = async (payload: RenameSheetRequest) => {
   const invoke = await loadInvoke()
   const response = await invoke<RenameSheetResponse>('renameSheet', payload)
@@ -117,6 +156,14 @@ export const insertColumns = async (sheetId: string, startCol: number, count: nu
   throw new Error('Unexpected worksheet response.')
 }
 
+/**
+ * Deletes a worksheet and its data.
+ * calls the deleteSheet resolver
+ *
+ * @param sheetId the sheet to delete
+ * @returns the deleted sheet's id, or the resolver's error response
+ * @throws if the call fails or the reply is neither
+ */
 export const deleteSheet = async (sheetId: string) => {
   const invoke = await loadInvoke()
   const response = await invoke<DeleteSheetResponse>('deleteSheet', { sheetId })

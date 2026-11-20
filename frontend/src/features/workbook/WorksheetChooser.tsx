@@ -34,6 +34,7 @@ const cardStyles = xcss({
   borderRadius: 'radius.large',
   ':active': { backgroundColor: 'elevation.surface.pressed' },
 })
+
 /** Props for the new-sheet chooser. A card with no handler shows the "not yet available" screen. */
 type Props = {
   onBack?: () => void

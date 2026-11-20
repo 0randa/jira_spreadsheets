@@ -5,21 +5,24 @@ import {
   type JiraField,
 } from "../clients/jiraResponse";
 
+/** Counts the issues a jql search matches. */
 export type CountIssues = (jql: string) => Promise<number>;
 
+/** Gets one page of a search, with one field's value per issue. */
 export type SearchPage = (
   jql: string,
   fieldId: string,
   nextPageToken?: string,
 ) => Promise<IssuePage>;
 
-// the jira calls a metric query needs, passed in so tests can fake them
+/** The jira calls a metric query needs, passed in so tests can fake them. */
 export type MetricJira = {
   countIssues: CountIssues;
   searchPage: SearchPage;
   listFields: () => Promise<JiraField[]>;
 };
 
+/** Every metric a cell query can run. */
 const METRICS: Metric[] = ["count", "storyPoints", "timeSpent"];
 
 /**
@@ -32,7 +35,7 @@ const METRICS: Metric[] = ["count", "storyPoints", "timeSpent"];
 export const isMetric = (value: unknown): value is Metric =>
   METRICS.includes(value as Metric);
 
-// the field is named differently on company- and team-managed sites
+/** What the story points field is called, it differs on company- and team-managed sites. */
 const STORY_POINTS_NAMES = ["Story Points", "Story point estimate"];
 
 /**

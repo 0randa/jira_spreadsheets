@@ -19,7 +19,7 @@ import {
 } from "./fromJira";
 import type { CapacityIssue } from "./sprint";
 
-// no metric means count
+/** One jql cell to rerun. No metric means count. */
 export type RefreshCell = {
   ref: string;
   jql: string;
@@ -102,7 +102,13 @@ export const refreshCells = async (
   return { results };
 };
 
-// row 0 col 0 -> "A1"
+/**
+ * Turns a cell position into its A1 name, row 0 col 0 -> "A1".
+ *
+ * @param rowIdx the 0-based row
+ * @param colIdx the 0-based column
+ * @returns the A1 reference
+ */
 const cellRef = (rowIdx: number, colIdx: number) =>
   `${String.fromCharCode(65 + colIdx)}${rowIdx + 1}`;
 
@@ -362,8 +368,10 @@ export const isPermanentJiraError = (err: unknown): boolean => {
   );
 };
 
-// the parts of a jira event the trigger reads, the rest is ignored.
-// sprint ids come as strings in the event
+/**
+ * The parts of a jira event the trigger reads, the rest is ignored.
+ * sprint ids come as strings in the event
+ */
 export type JiraEvent = {
   issue?: { fields?: { project?: { id?: string } } };
   // a moved issue lists its old project id as the "project" item's from

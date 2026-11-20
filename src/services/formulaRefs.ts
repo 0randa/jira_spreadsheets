@@ -1,15 +1,30 @@
-// a "quoted string", or an A1 ref with an optional :B2 end.
-// a ref can't follow a letter, digit, $ or ! (so not Sheet2!A1 or 1E5)
-// and can't come before ( or another letter/digit (so not LOG10()
+/**
+ * Matches a "quoted string", or an A1 ref with an optional :B2 end.
+ * a ref can't follow a letter, digit, $ or ! (so not Sheet2!A1 or 1E5)
+ * and can't come before ( or another letter/digit (so not LOG10()
+ */
 const REFERENCE =
   /"(?:[^"]|"")*"|(?<![A-Za-z0-9_.!$])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?(?![A-Za-z0-9_(])/g;
 
+/**
+ * Turns column letters into a 0-based column index.
+ *
+ * @param letters the column letters, e.g. "A" or "AB"
+ * @returns the index, "A" is 0 and "AA" is 26
+ */
 const toIndex = (letters: string): number =>
   [...letters.toUpperCase()].reduce(
     (index, letter) => index * 26 + letter.charCodeAt(0) - 64,
     0,
   ) - 1;
 
+/**
+ * Turns a 0-based column index into column letters.
+ *
+ * @param index the column index, 0 is "A"
+ * @param lower true to give lowercase letters
+ * @returns the letters, e.g. "A" or "AB"
+ */
 const toLetters = (index: number, lower: boolean): string => {
   let letters = "";
   for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {

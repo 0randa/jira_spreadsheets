@@ -25,24 +25,44 @@ import type { JiraRow, CapacityReadRepo } from "./capacity";
 import { insertFormulaRefs, shiftFormulaRefs } from "./formulaRefs";
 import { isMetric } from "./query";
 import { parseCustomColumns, readName } from "./capacityConfig";
+/** Rows in a new sheet. */
 export const ROW_COUNT = 200;
+
+/** Columns in a new sheet. */
 export const COL_COUNT = 26;
+
+/** Longest text a cell or jql query can hold. */
 export const MAX_VALUE_LENGTH = 32767;
+
+/** Smallest font size a cell can have. */
 const MIN_FONT_SIZE = 8;
+
+/** Biggest font size a cell can have. */
 const MAX_FONT_SIZE = 72;
+
+/** A colour as #rrggbb. */
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
-// a font name, never anything a style attribute could misread
+
+/** A font name, never anything a style attribute could misread. */
 const FONT_FAMILY = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
+
+/** The horizontal alignments a cell can have. */
 const H_ALIGNS = ["left", "center", "right"];
-// saved in this order, so the same borders always give the same json
+
+/** The sides of a cell border, saved in this order so the same borders always give the same json. */
 const BORDER_SIDES = ["top", "right", "bottom", "left"] as const;
+
+/** The line styles a cell border can have. */
 const BORDER_STYLES = ["thin", "medium", "thick", "dashed", "dotted", "double"];
+
 /** The true/false styles and the words their error messages use. */
 const FLAG_FIELDS = [
   ["isBold", "Bold"],
   ["isItalic", "Italic"],
   ["isStrikethrough", "Strikethrough"],
 ] as const;
+
+/** Every format part a cell write can carry. */
 const FORMAT_FIELDS = [
   "isBold",
   "isItalic",
@@ -55,6 +75,7 @@ const FORMAT_FIELDS = [
   "borders",
 ] as const;
 
+/** A sheet as the repo stores it, with its project and settings. */
 export type SheetRow = {
   id: string;
   projectId: string;
@@ -66,6 +87,7 @@ export type SheetRow = {
   jiraChangedAt?: string | null;
 };
 
+/** A cell as the repo stores it, before it becomes the frontend's Cell. */
 export type CellRow = {
   rowIdx: number;
   colIdx: number;
@@ -87,6 +109,7 @@ export type CellRow = {
   valueType?: CellValueType | null;
 };
 
+/** One cell to save, from the frontend. */
 export type CellWrite = {
   rowIdx: number;
   colIdx: number;
@@ -96,10 +119,14 @@ export type CellWrite = {
   result?: number | null;
 };
 
+/** Where a cell sits, 0-based. */
 export type CellPosition = { rowIdx: number; colIdx: number };
 
-// one refreshed jql result to save. value is the query text it ran,
-// so a query changed since then doesn't get the old result
+/**
+ * One refreshed jql result to save.
+ * value is the query text it ran,
+ * so a query changed since then doesn't get the old result
+ */
 export type ResultSave = {
   rowIdx: number;
   colIdx: number;
@@ -108,6 +135,7 @@ export type ResultSave = {
   changed: boolean;
 };
 
+/** Every repo call the sheet and cell services need. */
 export type SheetRepo = {
   findSheet: (sheetId: string) => Promise<SheetRow | null>;
   listSheets: (projectId: string) => Promise<SheetRow[]>;
@@ -163,9 +191,16 @@ export type SheetRepo = {
   markSeen: (sheetId: string, accountId: string) => Promise<void>;
 };
 
+/** Most tries to claim a sheet number and append position before giving up. */
 const CREATE_RETRIES = 5;
 
-// drops projectId, the frontend doesn't need it
+/**
+ * Turns a stored sheet into the summary the frontend gets.
+ * drops projectId, the frontend doesn't need it
+ *
+ * @param sheet the stored sheet
+ * @returns its id, name, type and order
+ */
 const toSummary = ({ id, name, type, order }: SheetRow): SheetSummary => ({
   id,
   name,
@@ -515,7 +550,14 @@ export const listProjectSheets = async (
   return { sheets: rows.map(toSummary) };
 };
 
-/** Validate and normalize sheet settings, from a create payload or the database. */
+/**
+ * Validates and normalizes sheet settings, from a create payload or the database.
+ *
+ * @param type the sheet type
+ * @param input the settings as sent or stored, not yet checked
+ * @returns the cleaned settings, or undefined for types that have none
+ * @throws if the settings don't fit the type or are invalid
+ */
 export const parseSheetConfig = (
   type: SheetType,
   input: unknown,
@@ -1101,7 +1143,15 @@ export const insertSheetLines = async (
   return loadSheet(projectId, repo, sheetId, undefined, accountId);
 };
 
-/** Case-insensitive UI semantics, with database uniqueness as a second guard. */
+/**
+ * Renames a sheet. Names clash case-insensitively, with database uniqueness as a second guard.
+ *
+ * @param projectId the trusted project
+ * @param sheetId the sheet to rename
+ * @param input the new name as sent, not yet checked
+ * @param repo the sheet repo
+ * @returns the renamed sheet, or an error code (NOT_FOUND, INVALID_NAME, NAME_CONFLICT)
+ */
 export const renameProjectSheet = async (
   projectId: string,
   sheetId: string,
@@ -1149,6 +1199,14 @@ export const renameProjectSheet = async (
   return { sheet: toSummary(updated) };
 };
 
+/**
+ * Deletes a sheet and its data.
+ *
+ * @param projectId the trusted project
+ * @param sheetId the sheet to delete
+ * @param repo the sheet repo
+ * @returns the deleted id, or NOT_FOUND / DELETE_INCOMPLETE if it couldn't finish
+ */
 export const deleteProjectSheet = async (
   projectId: string,
   sheetId: string,

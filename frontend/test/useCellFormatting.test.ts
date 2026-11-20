@@ -60,6 +60,7 @@ const makeSession = (overrides: Partial<WorksheetSession> = {}): WorksheetSessio
 /** Stand-ins for a From Jira table and a capacity store; the hook only checks they're there. */
 const someTable = {} as TableState
 const someCapacity = {} as CapacityState
+
 /** A Blank Grid's cell state; the hook only queues formatting on it. */
 const queueFormatting = vi.fn()
 const isWaiting = vi.fn<(key: string) => boolean>(() => false)
@@ -177,12 +178,14 @@ describe('useCellFormatting', () => {
   let keptCount = 1
   const capacityFormat = vi.fn(() => keptCount)
   const tableFormat = vi.fn(() => keptCount)
-  const gridRef = { current: { getSelectedRanges: () => ranges } as unknown as SpreadsheetGridHandle }
+  // every grid's undo steps land here; [undo, redo] per step
+  const recordUndo = vi.fn<(undo: () => void, redo: () => void) => void>()
+  const gridRef = { current: { getSelectedRanges: () => ranges, recordUndo } as unknown as SpreadsheetGridHandle }
   const capacityRef = { current: {
-    getSelectedRanges: () => ranges, getFormat: () => undefined, formatCells: capacityFormat,
+    getSelectedRanges: () => ranges, getFormat: () => undefined, formatCells: capacityFormat, recordUndo,
   } as unknown as CapacityGridHandle }
   const tableRef = { current: {
-    getSelectedRanges: () => ranges, getFormat: () => ({ isBold: true }), formatCells: tableFormat,
+    getSelectedRanges: () => ranges, getFormat: () => ({ isBold: true }), formatCells: tableFormat, recordUndo,
   } as unknown as TableGridHandle }
 
   /**
@@ -328,5 +331,65 @@ describe('useCellFormatting', () => {
       { rowIdx: 1, colIdx: 0, borders: null },
       { rowIdx: 0, colIdx: 0, borders: null },
     ])
+  })
+
+  test('a Blank Grid bold is one undo step that un-bolds and re-bolds just those cells', async () => {
+    ranges = [{ firstRow: 0, lastRow: 1, firstCol: 0, lastCol: 0 }]
+    mount(makeSession({ cells: someCells }))
+
+    await act(async () => { formatting.toggleFormatting({ rowIdx: 0, colIdx: 0 }, 'isBold') })
+    expect(recordUndo).toHaveBeenCalledOnce()
+    const [undo, redo] = recordUndo.mock.calls[0]
+    queueFormatting.mockClear()
+
+    await act(async () => { undo() })
+    expect(queueFormatting).toHaveBeenCalledExactlyOnceWith([
+      { rowIdx: 0, colIdx: 0, isBold: false },
+      { rowIdx: 1, colIdx: 0, isBold: false },
+    ])
+    expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(false)
+
+    await act(async () => { redo() })
+    expect(queueFormatting).toHaveBeenLastCalledWith([
+      { rowIdx: 0, colIdx: 0, isBold: true },
+      { rowIdx: 1, colIdx: 0, isBold: true },
+    ])
+    expect(formatting.cellFormatting.get('0:0')?.isBold).toBe(true)
+    // undo and redo don't add steps of their own
+    expect(recordUndo).toHaveBeenCalledOnce()
+  })
+
+  test('undoing a fill only puts the fill back, not the bold set after the click', async () => {
+    mount(makeSession({ cells: someCells }))
+    const a1 = { rowIdx: 0, colIdx: 0 }
+
+    await act(async () => { formatting.setFillColor(a1, '#ABCDEF') })
+    await act(async () => { formatting.toggleFormatting(a1, 'isBold') })
+    const [undoFill] = recordUndo.mock.calls[0]
+    queueFormatting.mockClear()
+
+    await act(async () => { undoFill() })
+    expect(queueFormatting).toHaveBeenCalledExactlyOnceWith([{ rowIdx: 0, colIdx: 0, fillColor: null }])
+    expect(formatting.cellFormatting.get('0:0')).toMatchObject({ fillColor: null, isBold: true })
+  })
+
+  test('undo on a From Jira sheet sends the old format parts to its table', async () => {
+    mount(makeSession({ table: someTable }))
+
+    // the table says the cell is bold, so this turns it off
+    await act(async () => { formatting.toggleFormatting({ rowIdx: 1, colIdx: 6 }, 'isBold') })
+    const [undo] = recordUndo.mock.calls[0]
+    await act(async () => { undo() })
+
+    expect(tableFormat).toHaveBeenLastCalledWith([{ position: { rowIdx: 1, colIdx: 6 }, format: { isBold: true } }])
+  })
+
+  test('a capacity selection of only Jira cells adds no undo step', async () => {
+    keptCount = 0
+    mount(makeSession({ capacity: someCapacity }))
+
+    await act(async () => { formatting.setAlign({ rowIdx: 1, colIdx: 0 }, 'center') })
+
+    expect(recordUndo).not.toHaveBeenCalled()
   })
 })

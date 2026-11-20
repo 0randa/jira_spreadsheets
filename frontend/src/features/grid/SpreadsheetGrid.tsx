@@ -6,7 +6,7 @@ import { forwardRef, memo, useImperativeHandle, useEffect, useRef, useMemo } fro
 
 // Local grid definitions: dimensions, selection coordinates, and handle types
 import type { CellState, CellSnapshot } from './cellState'
-import { managedHistorySources, recordCellAction } from './cellHistory'
+import { managedHistorySources, recordCellAction, recordUndoStep } from './cellHistory'
 import { applyStyle, columnLabel, runHistory, selectOnOpen, selectedRangesOf } from './grid'
 import { COL_COUNT, ROW_COUNT, ROW_HEADER_WIDTH, cellKey } from './types'
 import type {
@@ -29,12 +29,20 @@ import { HyperFormula } from 'hyperformula'
 /** A copied or cut range, as Handsontable reports it. */
 type CopyRange = { startRow: number; startCol: number; endRow: number; endCol: number }
 
-// Real cell state for the last copy/cut, so JQL cells survive a paste.
-// Module-level (not a ref) because the grid remounts per worksheet,
-// so this also lets you paste across worksheets.
+/**
+ * Real cell state for the last copy/cut, so JQL cells survive a paste.
+ * module-level (not a ref) because the grid remounts per worksheet,
+ * so this also lets you paste across worksheets
+ */
 let internalClip: { values: string[][]; cells: CellSnapshot[][] } | null = null
 
-/** Whether two grids of values are the same, cell for cell. */
+/**
+ * Whether two grids of values are the same, cell for cell.
+ *
+ * @param a one grid, row by row
+ * @param b the other grid
+ * @returns true when every cell matches
+ */
 const sameValues = (a: unknown[][], b: unknown[][]) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
@@ -159,6 +167,10 @@ const buildFormulaEngine = () => {
 /**
  * The Blank Grid and Import CSV grid.
  * shows cell state's text, and sends edits, selections and menu actions to its owner
+ *
+ * @param props the cells, formatting, data, remembered cell, callbacks and whether it's locked
+ * @param ref the handle the toolbar uses for undo, copy, paste and writing cells
+ * @returns the Handsontable grid
  */
 export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
   function SpreadsheetGrid({ cells, cellFormatting, data, selectedCell, onSelection, onChange, onChangeLines, isLocked = false }, ref) {
@@ -197,6 +209,10 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
       getData: () => hotRef.current?.hotInstance?.getData() ?? [],
       undo,
       redo,
+      recordUndo: (undoChange, redoChange) => {
+        const hot = hotRef.current?.hotInstance
+        if (hot) recordUndoStep(hot, undoChange, redoChange)
+      },
       writeCell: ({ rowIdx, colIdx }, value, source) => {
         const hot = hotRef.current?.hotInstance
         if (!hot) throw new Error('Spreadsheet is not ready.')
@@ -355,6 +371,8 @@ export const SpreadsheetGrid = memo(forwardRef<SpreadsheetGridHandle, Props>(
           },
         },
       }
+    // the menu helpers are new each render but only read the grid ref and
+    // these two props, so rebuilding the menu on them is enough
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onChangeLines, isLocked])
 

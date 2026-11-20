@@ -1,6 +1,11 @@
 import { sql } from "@forge/sql";
 
-/** Clean a failed import, including staged cells whose sheet was never published. */
+/**
+ * Cleans a failed import, including staged cells whose sheet was never published.
+ *
+ * @param projectId the trusted project
+ * @param sheetId the sheet the import was building
+ */
 export const removeImportData = async (
   projectId: string,
   sheetId: string,

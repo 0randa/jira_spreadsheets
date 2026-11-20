@@ -35,6 +35,9 @@ type Props = FilterProps & RunJqlProps & {
 /**
  * The Filter / Insert Metric button and its popup, with Basic and JQL tabs.
  * Insert runs the active tab's query and shows any error inside the popup
+ *
+ * @param props the filter state, JQL text, how to run and apply them, and whether it's applying
+ * @returns the button and its popup
  */
 export const CellQueryDialog = ({
   value,

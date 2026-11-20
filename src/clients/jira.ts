@@ -13,10 +13,14 @@ import {
 import type { FromJiraRow, SprintOption } from "../../shared/api";
 import type { CapacityIssue } from "../services/sprint";
 import { isObject } from "../utils/helper";
+/** A Jira board, just its id. */
 export type JiraBoard = { id: number };
 
-// who jira sees asking. "user" for anything a person does,
-// "app" only for the #6 trigger, which has no user (D2)
+/**
+ * Who Jira sees asking.
+ * "user" for anything a person does,
+ * "app" only for the #6 trigger, which has no user (D2)
+ */
 export type JiraCaller = "user" | "app";
 
 /**
@@ -91,10 +95,13 @@ export const countIssues = async (
 export const needsConsent = (err: unknown): boolean =>
   err instanceof NeedsAuthenticationError;
 
-// 5000 is the biggest page jira's search/jql allows (its docs say max 5000).
-// jira only sends that many when you ask for id/key alone. we ask for a
-// field, so jira sends smaller pages, and its docs don't say how small.
-// asking for the max lets jira pick, we follow nextPageToken for the rest
+/**
+ * Page size we ask jira's search for.
+ * 5000 is the biggest page jira's search/jql allows (its docs say max 5000).
+ * jira only sends that many when you ask for id/key alone. we ask for a
+ * field, so jira sends smaller pages, and its docs don't say how small.
+ * asking for the max lets jira pick, we follow nextPageToken for the rest
+ */
 const SEARCH_PAGE_SIZE = 5000;
 
 /**
@@ -139,14 +146,14 @@ export const listFields = async (
 ): Promise<JiraField[]> =>
   (await requestJson(route`/rest/api/3/field`, undefined, caller)) as JiraField[];
 
-// the jira calls runMetricQuery needs, shared by runQuery and refreshSheet
+/** The jira calls runMetricQuery needs, shared by runQuery and refreshSheet. */
 export const metricJira = {
   countIssues,
   searchPage: searchIssuePage,
   listFields,
 };
 
-// the same calls as the app, for the #6 trigger only (D2)
+/** The same calls as metricJira but as the app, for the #6 trigger only (D2). */
 export const appMetricJira = {
   countIssues: (jql: string) => countIssues(jql, "app"),
   searchPage: (jql: string, fieldId: string, nextPageToken?: string) =>
@@ -401,7 +408,13 @@ export const searchCapacityIssues = (
     caller,
   );
 
-// the capacity search as the app, for the #6 trigger only (D2)
+/**
+ * Runs the capacity search as the app, for the #6 trigger only (D2).
+ *
+ * @param jql the project-scoped search
+ * @returns the capacity issues, same as searchCapacityIssues
+ * @throws see searchCapacityIssues
+ */
 export const searchCapacityIssuesAsApp = (jql: string) =>
   searchCapacityIssues(jql, "app");
 
@@ -428,6 +441,12 @@ export const searchFromJiraIssues = async (
   return issues.map(({ id: _id, ...values }) => values);
 };
 
-// the From Jira search as the app, for the #6 trigger only (D2)
+/**
+ * Runs the From Jira search as the app, for the #6 trigger only (D2).
+ *
+ * @param jql the project-scoped sheet filter
+ * @returns the display values, one per issue
+ * @throws see searchFromJiraIssues
+ */
 export const searchFromJiraIssuesAsApp = (jql: string) =>
   searchFromJiraIssues(jql, "app");

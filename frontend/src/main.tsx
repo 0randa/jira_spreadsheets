@@ -14,6 +14,11 @@ import { enableHostTheme } from '@/api/bridge'
 // Use Atlaskit's React 18 portal lifecycle fix while retaining StrictMode checks.
 setBooleanFeatureFlagResolver(flag => flag === 'platform_design_system_team_portal_logic_r18_fix')
 
+/**
+ * Starts the app.
+ * enables Jira theming first, then mounts React. a theming failure shows a
+ * warning banner but the spreadsheet still loads
+ */
 async function start() {
   let themeFailed = false
   try {

@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { CellState } from './cellState'
 
-/** Warn where the browser supports it; never try to flush a Forge save on unload. */
+/**
+ * Warn where the browser supports it; never try to flush a Forge save on unload.
+ * also counts a cell editor that's open with text not yet committed
+ *
+ * @param unsaved whether any edit hasn't been saved
+ * @param cells the worksheet's cell state, null before it has loaded
+ * @returns whether a cell editor holds a draft that isn't committed
+ */
 export function useUnsavedChangesWarning(unsaved: boolean, cells: CellState | null) {
   const [hasDraft, setHasDraft] = useState(false)
   useEffect(() => {

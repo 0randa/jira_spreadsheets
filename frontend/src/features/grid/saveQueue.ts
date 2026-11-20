@@ -12,8 +12,10 @@ export type SaveStatus = {
   retryable: boolean
   error: string | null
 }
+
 /** The parts of the queue other code may use: wait, retry and listen. */
 export type SaveHandle = Pick<SaveQueue, 'whenSaved' | 'retry' | 'onChange'>
+
 /** The status when nothing is waiting and nothing has failed. */
 export const SAVED_STATUS: SaveStatus = { pending: false, saving: false, unsaved: false, retryable: false, error: null }
 
@@ -52,6 +54,9 @@ const mergeInput = (older: CellInput | undefined, newer: CellInput): CellInput =
  * edits made while a save is running are merged (last edit wins) and go out
  * together next, so saves can't land out of order and nothing piles up.
  * if a save fails its cells are kept and sent again on the next edit or retry
+ *
+ * @param save sends a batch of cells to the backend
+ * @returns the queue: enqueue, whenSaved, isRejected, isWaiting, retry and onChange
  */
 export const createSaveQueue = (
   save: (inputs: CellInput[]) => Promise<SaveCellsResponse>,

@@ -14,8 +14,11 @@ import { chunks, toSqlTime } from "./cells";
 /** How long a lease lasts before another writer may take over. */
 export const LEASE_LENGTH = "INTERVAL 5 MINUTE";
 
-// Every write is fenced by a short-lived token. Expired invocations cannot write
-// over a newer refresh or recreate inputs after another operation removed a row.
+/**
+ * SQL test that the sheet's lease token is ours and hasn't expired.
+ * every write is fenced by a short-lived token. Expired invocations cannot write
+ * over a newer refresh or recreate inputs after another operation removed a row
+ */
 const ACTIVE = `id = ? AND project_id = ? AND sheet_type IN ('sprint_capacity', 'from_jira')
   AND capacity_token = ? AND capacity_expires_at > CURRENT_TIMESTAMP(3)`;
 
@@ -31,6 +34,7 @@ const leaseParams = (lease: CapacityLease): [string, string, string] => [
   lease.token,
 ];
 
+/** SQL test that a sheet with our live lease exists, for fencing child writes. */
 const EXISTS = `EXISTS (SELECT 1 FROM sheets WHERE ${ACTIVE})`;
 
 /**
@@ -314,6 +318,7 @@ export const clearRowInputs = async (lease: CapacityLease): Promise<void> => {
   await assertCapacityLease(lease);
 };
 
+/** Format fields and their columns, column names only ever come from here. */
 const FORMAT_COLUMNS = [
   ["isBold", "is_bold"],
   ["isItalic", "is_italic"],

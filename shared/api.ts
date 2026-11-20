@@ -252,6 +252,7 @@ export type SetFromJiraFilterRequest = {
   editorMode: EditorMode;
   confirmed?: boolean;
 };
+
 /** How many rows the filter gives, and whether that changed the sheet. */
 export type SetFromJiraFilterResponse = { rowCount: number; changed: boolean };
 
@@ -325,10 +326,13 @@ export type SheetMutationError = {
     message: string;
   };
 };
+
 /** invoke("renameSheet", payload). */
 export type RenameSheetRequest = { sheetId: string; name: string };
+
 /** The renamed tab, or why it failed. */
 export type RenameSheetResponse = { sheet: SheetSummary } | SheetMutationError;
+
 /** The deleted tab's id, or why it failed. */
 export type DeleteSheetResponse = { deletedSheetId: string } | SheetMutationError;
 
@@ -361,10 +365,11 @@ export type RealtimeTokenResponse = {
 
 /**
  * What arrives on the channel after a save.
- * ids only, refetch the sheet
+ * ids only, refetch the sheet. tabs_changed means a tab was
+ * created, renamed or deleted, so refetch the tab list
  */
 export type SheetEvent = {
-  type: "cell_changed" | "jira_changed";
+  type: "cell_changed" | "jira_changed" | "tabs_changed";
   sheetId: string;
 };
 
