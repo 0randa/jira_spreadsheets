@@ -7,5 +7,13 @@ export async function invoke<T>(name: string, payload?: unknown): Promise<T> {
   return response.json() as Promise<T>
 }
 export const view = { theme: { enable: async () => {} } }
-// realtime events are tested in the unit tests; here the channel just stays quiet
-export const realtime = { subscribeGlobal: async () => ({ unsubscribe: () => {} }) }
+/** A realtime listener, as the app hands it to subscribeGlobal. */
+type RealtimeListener = (payload: unknown, error?: unknown) => void
+
+// the channel stays quiet unless a test calls window.fireRealtime(payload)
+export const realtime = {
+  subscribeGlobal: async (_channel: string, onEvent: RealtimeListener) => {
+    (window as unknown as { fireRealtime: RealtimeListener }).fireRealtime = onEvent
+    return { unsubscribe: () => {} }
+  },
+}
