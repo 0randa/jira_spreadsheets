@@ -152,7 +152,7 @@ Enter your Atlassian email and scoped API token when prompted. **Expected result
 
 **This is the normal way to use or mark the working app. You do not need a tunnel or a local development server.** The deployed frontend and backend run on Atlassian Cloud and keep working even if your computer is off. Saved data is kept in Forge SQL for the selected app and environment.
 
-1. Open the **Spreadsheets** page inside the Jira project on the **site and environment installed above**. Do not use another environment's URL, as it may have different code and data.
+1. Open the **Spreadsheets** page inside the Jira project by opening any one in Spaces on the **site and environment installed above**. Do not use another environment's URL, as it may have different code and data.
 2. Create a **Blank Grid** worksheet. Enter an identifiable value, such as `marking-check-123`, in `A1`.
 3. Wait until the application indicates that saving has finished. **Reload the browser page** (not the "Refresh Jira data" toolbar action).
 4. Reopen that worksheet if necessary. **Expected result:** The worksheet and value are still present. If either disappears, do not assume the installation is successful; check the save status, app installation, Forge logs and SQL migration errors.
