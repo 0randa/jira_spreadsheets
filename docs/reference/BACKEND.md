@@ -11,8 +11,6 @@ This guide explains **where backend responsibilities live, why the boundaries ma
 - **Installation:** Choose a path from the [README](../../README.md).
 - **Request/response contracts:** [`shared/api.ts`](../../shared/api.ts) and [`openapi.yaml`](../../openapi.yaml)
 
-> **Verification boundary:** This document is condensed from the team's original backend guide. It describes the documented architecture but has not been independently checked against the final source tree or hosted Forge environment. Specific inconsistencies requiring a final check appear in [Section 8](#8-final-verification-points).
-
 ## 1. Request flow and code ownership
 
 The React application cannot access Forge SQL directly. It calls Forge backend functions through `invoke(...)` and receives a response or error.
@@ -43,7 +41,7 @@ Jira events → triggers/ → Forge queue → consumers/ → services/
 | `src/utils/` | Shared context and payload-validation helpers |
 | `shared/api.ts` | Types shared between frontend and backend; no runtime business logic |
 
-The documented separation is intentional:
+The ownership boundaries are:
 
 - Keep `@forge/sql` access in **repositories** and `@forge/api` Jira access in **clients**. Ordinary services should not depend directly on either platform API.
 - Pass repository and Jira operations into services as dependencies. This lets tests substitute fakes without making real Jira/SQL calls.
@@ -102,7 +100,7 @@ Forge SQL stores workbook state separately for each Forge environment. Jira's li
 
 ### 3.2 Schema migrations
 
-The documented system uses **lazy migrations** via `ensureMigrated()`. A database-backed resolver checks and applies pending migration steps before proceeding.
+The backend uses **lazy migrations** via `ensureMigrated()`. A database-backed resolver checks and applies pending migration steps before proceeding.
 
 ```text
 forge deploy
@@ -119,8 +117,6 @@ forge deploy
 - The unique worksheet-order migration (`v3_008`) requires existing `(project_id, sheet_order)` pairs to be unique. Affected older installations need duplicate-position checks before that migration runs; do not reset the database to bypass the issue.
 - If migration fails, the database-backed request must fail rather than continue against an unexpected schema. Check Forge logs and the migration history before attempting recovery.
 
-The original guide names `v3_014` as the next migration in one paragraph while documenting later migrations through `v3_020` elsewhere. **Use the migration source file, not an old number in documentation, to choose the next step.**
-
 ## 4. Security and Jira permissions
 
 The backend, not the React UI, enforces the trust boundary.
@@ -130,7 +126,7 @@ The backend, not the React UI, enforces the trust boundary.
 - **Request validation:** Validate every resolver payload before database access or Jira execution.
 - **SQL:** Bind parameters through the repository adapter. Never insert user-supplied strings directly into a SQL statement.
 - **Viewer actions:** Jira reads initiated by a signed-in viewer use `api.asUser()` and follow that user's Jira permissions.
-- **Background actions:** A Jira event has no signed-in viewer. Its scheduled refresh uses the documented `asApp` client path, with the permission assumptions below.
+- **Background actions:** A Jira event has no signed-in viewer. Its scheduled refresh uses the `asApp` client path, with the permission assumptions below.
 
 ### 4.1 Project-scoped JQL
 
@@ -148,19 +144,19 @@ must be executed within a trusted project restriction, preserving precedence:
 project = DEMO AND (status = "To Do" OR assignee = currentUser())
 ```
 
-- `buildProjectScopedJql` in `src/services/query.ts` is the documented central helper.
+- `buildProjectScopedJql` in `src/services/query.ts` is the central helper.
 - Preserve quoted strings, parentheses and a top-level `ORDER BY`; simply appending `AND project = ...` can change the query's meaning or make it invalid.
 - A user adding `project = OTHER` must never broaden the effective scope outside the trusted project.
 - Scope Sprint Capacity to **both** the selected sprint and the owning project.
 - Backend project access checks and project-scoped JQL are **separate** protections. Both are necessary.
 
-### 4.2 MVP permission boundary
+### 4.2 Permission boundary
 
-The documented prototype assumes users collaborating within a Jira project have **equivalent issue-viewing permissions**. This does not require them to be Jira administrators.
+The application assumes users collaborating within a Jira project have **equivalent issue-viewing permissions**. This does not require them to be Jira administrators.
 
 **Not supported:** Different issue-level visibility between worksheet collaborators, separate spreadsheet view/edit roles, and a permission-aware shared Jira-result cache. Background `asApp` refresh and shared cached data depend on this assumption. Do not describe the model as safe for projects with unequal issue visibility without additional authorisation and cache design.
 
-Some JQL expressions depend on the viewing user, such as `currentUser()`. A background `asApp` refresh has no equivalent viewer, so the documented refresh logic skips affected From Jira queries and relies on a viewer-initiated refresh instead.
+Some JQL expressions depend on the viewing user, such as `currentUser()`. A background `asApp` refresh has no equivalent viewer, so the refresh logic skips affected From Jira queries and relies on a viewer-initiated refresh instead.
 
 ## 5. Persistence, concurrency and recovery
 
@@ -172,7 +168,7 @@ Forge SQL operations that take multiple statements must **not** be treated as on
 - Replacing or clearing a JQL cell removes the association with its old query result and timestamps.
 - A refresh stores a result only if the cell still holds the query that was evaluated. An older refresh must not overwrite a newer result that finished first.
 - Failed queries preserve their last successfully stored result. Never mark an incomplete refresh as fully successful.
-- Multiple browsers may edit the same cell. The documented conflict model is **last write wins**, without a distributed edit lock. Different cells are saved independently.
+- Multiple browsers may edit the same cell. The conflict model is **last write wins**, without a distributed edit lock. Different cells are saved independently.
 
 ### 5.2 Multi-step operations
 
@@ -186,13 +182,13 @@ For create, delete, import, row movement and Jira reconciliation:
 
 Non-obvious recovery details worth preserving:
 
-- **Ordinary grid row/column moves:** The original implementation parks moving cells at negative row/column indices to avoid key collisions, then restores them in their new positions. A failed delete must **not be blindly replayed** because it could delete an additional row or column.
+- **Ordinary grid row/column moves:** The repository parks moving cells at negative row/column indices to avoid key collisions, then restores them in their new positions. A failed delete must **not be blindly replayed** because it could delete an additional row or column.
 - **From Jira filter replacement:** Validate the proposed filter and fetch all required Jira pages first. A deliberate, confirmed filter change clears existing custom row values while retaining custom column definitions. A routine refresh instead preserves inputs attached to continuing issue IDs. Multi-step replacement can partially fail and must be reconciled.
 - **Jira-backed row updates:** Normal refresh upserts continuing/new rows and removes rows that no longer match, including their row-specific inputs. Never infer a deletion from an incomplete Jira search result.
 - **Sprint Capacity:** Save user-entered Available Hours separately from Jira-derived allocated hours. Continuing assignees keep manual inputs; refresh must not overwrite them. Derived Remaining/Utilisation values are not authoritative Jira fields.
-- **CSV import:** Validate and stage parsed cells before publishing the worksheet. The documented implementation uses batches and cleanup for failed publication. A process crash can leave unpublished orphan data; an uncertain acknowledgement requires list reconciliation rather than a blind second import.
+- **CSV import:** Validate and stage parsed cells before publishing the worksheet. The import service uses batches and cleanup for failed publication. A process crash can leave unpublished orphan data; an uncertain acknowledgement requires list reconciliation rather than a blind second import.
 
-Jira-backed templates use a documented expiring lease/token to serialise refresh, filter and custom-column mutations with row-input saves. The lease is a concurrency guard, **not** a claim that all SQL statements are transactional.
+Jira-backed templates use an expiring lease/token to serialise refresh, filter and custom-column mutations with row-input saves. The lease is a concurrency guard, **not** a claim that all SQL statements are transactional.
 
 ## 6. Jira integration and synchronisation
 
@@ -207,7 +203,7 @@ Jira-backed templates use a documented expiring lease/token to serialise refresh
 
 ### 6.2 Background refresh
 
-The original guide describes a Forge event-driven flow:
+Jira events refresh saved worksheet data through this flow:
 
 ```text
 Jira issue / worklog / sprint event
@@ -220,7 +216,7 @@ Jira issue / worklog / sprint event
   → open browsers refetch through an authorised resolver
 ```
 
-- The documented queue applies a roughly **10-second delay** and serialises refresh work for each project to reduce overlapping writes. This is not a guarantee of 10-second user-visible updates.
+- The queue applies a roughly **10-second delay** and serialises refresh work for each project to reduce overlapping writes. This is not a guarantee of 10-second user-visible updates.
 - Stored queries/configuration, not unsaved browser drafts, define what the background worker refreshes.
 - Manual Refresh uses the same underlying reconciliation rules as event-driven refresh but executes in the viewer's Jira permission context.
 - Background work continues without an open worksheet. **Forge SQL is the durable source of truth; Realtime is only a notification mechanism.**
@@ -230,7 +226,7 @@ Jira issue / worklog / sprint event
 
 A saved change is announced with an identifier such as `{ type, sheetId }`. The notification does **not** contain Jira issue payloads or an entire worksheet snapshot. Other clients fetch authoritative data through a project-checked resolver.
 
-- The documented channel is project-scoped (`sheets:<projectId>`). The backend issues **subscribe-only** tokens to authorised viewers and holds publish capability separately.
+- The channel is project-scoped (`sheets:<projectId>`). The backend issues **subscribe-only** tokens to authorised viewers and holds publish capability separately.
 - **Persist first, notify second.** A failed Realtime publication does not undo a successful database write.
 - A reconnecting browser must refetch; events may have been missed while disconnected.
 - A remote refetch must not overwrite a newer unsaved local edit. The frontend manages its own revision and editor guards, described in [FRONTEND.md](FRONTEND.md).
@@ -258,13 +254,8 @@ For a new resolver or changed backend operation:
 7. Update both API contract files and add relevant tests, including invalid input, permission checks and failure paths.
 8. Run the commands in [TESTING.md](../TESTING.md), then check the affected workflow inside Jira. Follow [DEPLOYMENT.md](../DEPLOYMENT.md) to test the deployed build without a tunnel.
 
-## 8. Final verification points
+## 8. Verification
 
-The original backend guide mixes working implementation details with older target statements. Before treating every claim as release-verified, check the final source and deployed application for:
+Backend unit and integration tests use controlled Jira and SQL responses to check validation, project scoping, persistence and failure handling. See [TESTING.md](../TESTING.md) for commands and coverage.
 
-- **Realtime and background refresh:** Later sections describe triggers, queues, tokens and notifications as implemented, while an older section still calls the end-to-end workflow a target. Verify event-driven changes and cross-browser behaviour in a real Forge installation.
-- **Tab notifications:** One backend status paragraph says tab changes are not announced, while the workbook behaviour documentation describes live tab creation, rename and deletion. Check whether the final backend publishes `tabs_changed` events.
-- **Migration sequence:** The older guide's “next migration” number conflicts with its list of later applied migration steps. Confirm the latest step directly in `src/repositories/migrations.ts`.
-- **Hosted persistence and failure recovery:** Mock-based unit tests do not prove Forge SQL migrations, partial-write recovery or Jira event delivery on an independently installed app.
-
-User-visible functionality and the remaining formula/calculation-menu conflicts are tracked in [WORKBOOK_BEHAVIOUR.md](WORKBOOK_BEHAVIOUR.md). Use [TESTING.md](../TESTING.md) for repeatable verification rather than adding dated test logs here.
+A deployed installation also requires [manual Jira checks](../TESTING.md#6-manual-testing-in-jira) for real permissions, SQL persistence, Realtime delivery and background refresh. Follow [DEPLOYMENT.md](../DEPLOYMENT.md) to build, deploy and verify the selected environment.

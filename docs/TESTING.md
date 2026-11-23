@@ -71,18 +71,25 @@ The Playwright suite runs real React, Handsontable and formula-engine code in a 
 
 The suite covers interactions that are difficult to test reliably with component/unit tests alone, including grid editing, clipboard actions, formulas, keyboard focus, dialogs, tab operations and delayed responses.
 
-**Run on the host, not inside the project Docker image.** The development image does not include Chromium or its required operating-system libraries.
+**Run on the host, not inside the project Docker image.** The development image does not include Chromium or its required operating-system libraries. Install **Node.js 24** on the host first. Docker's dependency volumes are separate from host `node_modules`; completing Docker setup does not install the host packages.
+
+Run from the repository root:
 
 ```bash
-# From the repository root, install Chromium once:
-cd frontend && npx playwright install chromium
-cd ..
+# First-time host setup (or after dependency changes):
+node --version
+npm run install:all
+
+# Install the Chromium version required by this project:
+npx --prefix frontend playwright install chromium
 
 # Run the browser suite:
 npm run test:browser --prefix frontend
 ```
 
-For the combined code and browser checks, use `npm run validate:browser` after Chromium is installed. This also requires a host Node.js installation, even if you normally use Docker for development.
+On Linux, install Chromium's required system libraries with `npx --prefix frontend playwright install --with-deps chromium` in place of the browser-install command above. This may require administrator privileges.
+
+**Expected result:** Playwright starts the local test harness and reports the browser test results. For the combined code and browser checks, run `npm run validate:browser` after host setup. Forge credentials are not required.
 
 - The suite starts its own local Vite test harness on `127.0.0.1:5174`; leave that port available. `PLAYWRIGHT_PORT` can select a different port if necessary.
 - Browser results and failure traces are written under `frontend/.cache/playwright/` (or `frontend/.cache/playwright-<port>/` when using a custom port).
@@ -118,9 +125,16 @@ For Docker, use `docker compose run --rm dev npm run test:coverage` after depend
 - The script prints a coverage summary and writes an HTML report at `coverage/index.html`.
 - Coverage includes backend, frontend and shared source. Files not imported by unit tests are included in the reported scope.
 - Playwright and manual Jira tests **do not contribute** to these V8 unit-coverage percentages. Low coverage in browser-bound components therefore needs to be considered alongside the browser tests, not by itself.
-- Use the **generated report** for current percentages. Do not rely on percentages copied from an earlier development snapshot.
+- Use the **generated report** for coverage percentages of the revision being assessed.
 
-The earlier documentation is inconsistent about CI: `release.md` describes separate `validate` and Playwright `browser` jobs, while an older README only describes the `validate` job. **Check the submitted `.gitlab-ci.yml` to confirm which jobs are actually configured.** Neither documented workflow deploys the application automatically. A pipeline's actual result and any merge enforcement must be checked in GitLab; configuration alone is not proof that a pipeline passed.
+[`.gitlab-ci.yml`](../.gitlab-ci.yml) defines two jobs in the `validate` stage for merge requests and branch pushes:
+
+| Job | Environment | Checks |
+|---|---|---|
+| `validate` | `node:24-alpine` | Installs root/frontend dependencies and runs `npm run validate` |
+| `browser` | `node:24-bookworm` | Installs frontend dependencies and Chromium with system libraries, then runs the Playwright suite |
+
+The jobs share a stage and can run in parallel. Branch-push pipelines are suppressed when an open merge request already provides a pipeline. Failed browser-test artifacts are retained for one week. Check the pipeline for the submitted commit in GitLab for its actual result; merge approval rules are configured separately in GitLab. Deployment is manual and follows [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 6. Manual testing in Jira
 

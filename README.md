@@ -4,13 +4,15 @@ Jira Project Spreadsheets is an Atlassian Forge application that adds a **Spread
 
 ## Getting started
 
-**Tutors and markers:** Use **1. Run the application from source** to run local code, and **2. Run automated tests** for the test commands. You can run the tests independently of application setup.
+**Tutors and markers** use:
+- **1. Run the application from source** to run local code
+- **2. Run automated tests** for the test commands. You can run the tests independently of application setup.
 
 Local development runs through a **Forge tunnel inside Jira**; Jira and Forge SQL remain hosted by Atlassian. This is **not a standalone localhost website**. Automated tests run locally without a Forge account, Jira site or credentials.
 
 ### 1. Run the application from source
 
-**Docker is the recommended setup:** it provides Node.js, npm and the Forge CLI. Install and start Docker Desktop (macOS/Windows), or Docker Engine with Compose (Linux).
+**Docker is the recommended setup:** it provides Node.js, npm and the Forge CLI. Install and start Docker Desktop (macOS/Windows), or Docker Engine with Compose (Linux). Use **Chrome or Firefox** to open the app while running a Forge tunnel.
 
 Choose the guide matching your **Forge contributor access**, then follow it in order through **Preview local changes with a Forge tunnel**:
 

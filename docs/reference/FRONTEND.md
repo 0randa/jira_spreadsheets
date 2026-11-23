@@ -139,7 +139,7 @@ User action → worksheet/controller → frontend API wrapper
              → visible status or updated grid
 ```
 
-- Centralise direct Forge Bridge imports in `frontend/src/api/bridge.ts`. Feature components should use the corresponding API wrappers, not import Bridge themselves.
+- Keep direct Forge Bridge imports inside `frontend/src/api/`: `bridge.ts` loads invocation and host theming, while `realtime.ts` manages subscriptions. Feature components use these API wrappers.
 - Use **`shared/api.ts`** as the TypeScript request/response contract and **`openapi.yaml`** as the backend API reference. Do not create an independent, manually maintained payload specification in this guide.
 - Backend resolvers validate writes and derive trusted Jira project/user context. The frontend must not rely on UI restrictions as its only security checks.
 - `invoke(...)` may fail, reject or return after the user navigates away. The initiating session owns the result and error handling.

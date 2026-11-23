@@ -9,6 +9,8 @@ You will install Node.js and the Forge CLI on your computer. **Jira and Forge SQ
 **Wrong path?** If you only want to use the team's production Jira page, no installation is needed; see [README.md](../../README.md#getting-started). If you have been granted Forge contributor access to the team's app and want to use that app, follow [EXISTING_APP_WITHOUT_DOCKER.md](EXISTING_APP_WITHOUT_DOCKER.md) instead. Having a Jira website does **not** mean the Forge app is already registered or installed there.
 ## 1. What the Forge terms mean
 
+Use **Chrome or Firefox** for local Forge tunnelling, as required by the [Forge browser support guidance](https://developer.atlassian.com/platform/forge/tunneling/).
+
 This is **not** a standalone website served at `localhost`. The **Spreadsheets** page is inside a **Jira project** on an Atlassian-hosted **Jira site** (for example, `one-atlas-qjml.atlassian.net`).
 
 | Term | Meaning |
@@ -60,7 +62,7 @@ Cloning requires GitLab access. If the assessor identifies a specific submitted 
    ```
 
    **Expected result:** Node reports `v24.x`; dependency installation completes without errors.
-4. Install and check the Forge CLI (Forge authentication is only required when working in Jira):
+4. To run the application in Jira, install and check the Forge CLI. Skip this step if you only need automated tests:
 
    ```bash
    npm install -g @forge/cli@latest
@@ -150,9 +152,9 @@ Enter your Atlassian email and scoped API token when prompted. **Expected result
 **At this point your initial deployment and installation are complete.** The next section shows how to confirm it works and, optionally, preview local edits. No local SQL database is needed; the app uses Atlassian Forge SQL, with migrations run by the backend on database-backed requests.
 ## 7. Open and verify the deployed application
 
-**This is the normal way to use or mark the working app. You do not need a tunnel or a local development server.** The deployed frontend and backend run on Atlassian Cloud and keep working even if your computer is off. Saved data is kept in Forge SQL for the selected app and environment.
+**This step verifies the deployed application.** Continue to Section 8 to run the source locally through a Forge tunnel. The deployed frontend and backend run on Atlassian Cloud and keep working even if your computer is off. Saved data is kept in Forge SQL for the selected app and environment.
 
-1. Open the **Spreadsheets** page inside the Jira project by opening any one in Spaces on the **site and environment installed above**. Do not use another environment's URL, as it may have different code and data.
+1. Open the **Spreadsheets** page inside a Jira project on the **site and environment installed above**. Do not use another environment's URL, as it may have different code and data.
 2. Create a **Blank Grid** worksheet. Enter an identifiable value, such as `marking-check-123`, in `A1`.
 3. Wait until the application indicates that saving has finished. **Reload the browser page** (not the "Refresh Jira data" toolbar action).
 4. Reopen that worksheet if necessary. **Expected result:** The worksheet and value are still present. If either disappears, do not assume the installation is successful; check the save status, app installation, Forge logs and SQL migration errors.
@@ -163,7 +165,7 @@ Enter your Atlassian email and scoped API token when prompted. **Expected result
 
 ### Preview local changes with a Forge tunnel (optional)
 
-Use this only when changing source code, and only for a **deployed and installed development environment**. Sign in to the Jira site using the same Atlassian account as `forge whoami`. Never tunnel against `production`.
+Use this to run and inspect the local source in Jira, with a **deployed and installed development environment**. Sign in to the Jira site using the same Atlassian account as `forge whoami`. Never tunnel against `production`.
 
 Open **two terminals** in the project root, keeping both running:
 
@@ -177,7 +179,7 @@ npm run dev --prefix frontend
 forge tunnel -e development
 ```
 
-Replace `development` with the development environment selected below, without angle brackets. Wait for both processes to report readiness; then open the matching **development** Spreadsheets page in Jira. Local edits are visible in your own Jira session, without publishing them. The Vite `localhost` URL alone is not a working Jira app.
+Keep `development` as the environment for this independent app. Wait for both processes to report readiness; then open the matching **development** Spreadsheets page in Jira. Local edits are visible in your own Jira session, without publishing them. The Vite `localhost` URL alone is not a working Jira app.
 
 To finish, press `Ctrl+C` in **both terminals**. When the tunnel stops, Jira returns to the **last deployed version**. Other users normally continue to see the deployed version while you tunnel.
 ### Publish changes to your development environment (optional)
