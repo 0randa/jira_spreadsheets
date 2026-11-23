@@ -60,13 +60,6 @@ vi.mock('@atlaskit/primitives', () => ({
     children: ReactNode; onClick: () => void; 'aria-label': string
   }) => createElement('button', { onClick, 'aria-label': label }, children),
 }))
-// vi.mock('@atlaskit/icon/core/add', () => ({ default: () => null }))
-// vi.mock('@atlaskit/icon/core/arrow-left', () => ({ default: () => null }))
-// vi.mock('@atlaskit/icon/core/download', () => ({ default: () => null }))
-// vi.mock('@atlaskit/icon/core/refresh', () => ({ default: () => null }))
-// vi.mock('@atlaskit/icon/core/chevron-left', () => ({ default: () => null }))
-// vi.mock('@atlaskit/icon/core/chevron-right', () => ({ default: () => null }))
-// vi.mock('@atlaskit/icon/core/cross', () => ({ default: () => null }))
 vi.mock('@/features/workbook/icons', () => Object.fromEntries(
   ['AddIcon', 'ArrowLeftIcon', 'DownloadIcon', 'RefreshIcon', 'ChevronLeftIcon', 'ChevronRightIcon', 'CrossIcon',
     'GridIcon', 'WorkItemIcon', 'SprintIcon', 'UploadIcon'].map(name => [name, () => null]),

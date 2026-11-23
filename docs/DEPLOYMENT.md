@@ -208,8 +208,8 @@ The backend uses **lazy Forge SQL migrations**: deploying code does not automati
 
 ## 8. CI and release ownership
 
-- The earlier release guide describes code-validation and Playwright browser CI jobs, but an older README documents only validation. **Verify the actual job list in the submitted `.gitlab-ci.yml` and the GitLab pipeline before claiming either is enforced.** The documented jobs do **not publish a Forge version**. See [TESTING.md](TESTING.md#5-coverage-and-ci) for test commands, coverage and limitations.
-- Production deployment is **manual** in the documented workflow. The existence of CI configuration does not confirm that a given pipeline passed or that GitLab blocks merging on failures; verify those settings in GitLab.
+- CI validates source changes and runs browser regressions; it does **not** deploy to Forge. See [TESTING.md](TESTING.md#5-coverage-and-ci) for the configured jobs.
+- Production deployment is **manual**. Before release, confirm that the intended commit passed its GitLab pipeline and received the required approvals.
 - Only a designated maintainer should deploy the integrated `main` revision to production. Do not paste Forge API tokens into Git, docs, logs or screenshots.
 - After a successful release, record which Git commit was deployed, which Forge environment received it and who verified the result. Use GitLab release/commit notes rather than maintaining a historical release log in this guide.
 

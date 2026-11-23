@@ -9,6 +9,8 @@ You will use Docker for Node.js, the Forge CLI, the React development server and
 **Wrong path?** If you only want to use the team's production Jira page, no installation is needed; see [README.md](../../README.md#getting-started). If you lack Forge contributor access to the team's registered app, follow [NEW_APP_WITH_DOCKER.md](NEW_APP_WITH_DOCKER.md) instead of this existing-app guide. If you already have the team's contributor access, do **not** follow a new-app guide.
 ## 1. What the Forge terms mean
 
+Use **Chrome or Firefox** for local Forge tunnelling, as required by the [Forge browser support guidance](https://developer.atlassian.com/platform/forge/tunneling/).
+
 This is **not** a standalone website served at `localhost`. The **Spreadsheets** page is inside a **Jira project** on an Atlassian-hosted **Jira site** (for example, `one-atlas-qjml.atlassian.net`).
 
 | Term | Meaning |
@@ -135,7 +137,7 @@ docker compose run --rm dev forge whoami
 **At this point the app is already deployed and installed.** You can use it without starting a tunnel. The next section explains how to test that, and optionally how to preview source edits.
 ## 7. Open and verify the deployed application
 
-**This is the normal way to use or mark the working app. You do not need a tunnel or a local development server.** The deployed frontend and backend run on Atlassian Cloud and keep working even if your computer is off. Saved data is kept in Forge SQL for the selected app and environment.
+**This step verifies the deployed application.** Continue to Section 8 to run the source locally through a Forge tunnel. The deployed frontend and backend run on Atlassian Cloud and keep working even if your computer is off. Saved data is kept in Forge SQL for the selected app and environment.
 
 1. Open the **Spreadsheets** page inside the Jira project on the **site and environment installed above**. Do not use another environment's URL, as it may have different code and data.
 2. Create a **Blank Grid** worksheet. Enter an identifiable value, such as `marking-check-123`, in `A1`.
@@ -148,7 +150,7 @@ docker compose run --rm dev forge whoami
 
 ### Preview local changes with a Forge tunnel (optional)
 
-Use this only when you want to edit the source. Ensure `.env` has your credentials and `FORGE_ENVIRONMENT` is the correct **installed development** environment; **never use `production`** as a tunnel target.
+Use this to run and inspect the local source in Jira. Ensure `.env` has your credentials and `FORGE_ENVIRONMENT` is the correct **installed development** environment; **never use `production`** as a tunnel target.
 
 From the project root:
 

@@ -7,7 +7,7 @@ This is the **functional reference** for Jira Project Spreadsheets. It describes
 - **How to verify:** [TESTING.md](../TESTING.md) contains test commands and manual Jira scenarios.
 - **API contracts:** [`shared/api.ts`](../../shared/api.ts) and [`openapi.yaml`](../../openapi.yaml) define request and response shapes.
 
-The behaviour below is based on the original team's workbook documentation, **not an independently verified final deployed build**. Conflicting legacy claims and unverified integrations are identified in [Release verification points](#8-release-verification-points).
+This guide describes the implemented worksheet workflows and their limitations. Use the [manual Jira checks](../TESTING.md#6-manual-testing-in-jira) to verify a deployed installation.
 
 ## 1. Workbook and worksheet types
 
@@ -89,7 +89,7 @@ Blank Grid and Import CSV use a **200-row by 26-column** grid (A1:Z200). They sh
 - Blank Grid and Import CSV merge incoming changes without replacing a newer local edit or an active cell editor. Jira-backed sheets refresh their rows and preserve unsaved user input where applicable.
 - Created, renamed and deleted tabs can appear in other open sessions. A newly created remote tab is not automatically selected; deletion of the active tab follows the neighbour rule.
 - Jira events can queue background refresh of saved Jira-derived data **even when nobody has the sheet open**. Updates are asynchronous, not guaranteed to be immediate, and manual Refresh remains a recovery path.
-- The documented conflict model has **no distributed cell edit lock**. Concurrent edits to the same cell use a last-write-wins approach at persistence level.
+- The conflict model has **no distributed cell edit lock**. Concurrent edits to the same cell use a last-write-wins approach at persistence level.
 - The MVP assumes collaborators in one Jira project have **equivalent issue-viewing permissions**. Different issue-level visibility and permission-aware shared caches are not supported; see [BACKEND.md](BACKEND.md).
 
 ### 2.8 Export
@@ -108,7 +108,8 @@ Blank Grid and Import CSV use a **200-row by 26-column** grid (A1:Z200). They sh
 - Cells can be formatted using font family/size, bold, italic, strikethrough, text and fill colours, borders and horizontal alignment. A selected range may receive formatting in one operation.
 - An explicit **No fill** removes the background override. Border commands act on the selected edges/range; **No Border** clears borders for that selection.
 - Formatting is saved with the cell and should survive reload and applicable undo/redo. The toolbar shows formatting based on the active cell rather than maintaining separate authoritative styles.
-- The calculation menu is documented as offering **Sum, Average, Count, Max and Min**, placing a result/formula adjacent to the selected numeric cells. Its final deployed behaviour requires confirmation; see [Release verification points](#8-release-verification-points).
+- Formulas are saved as expressions and recalculated in the frontend when loaded.
+- The calculation menu offers **Sum, Average, Count, Max and Min**. For a selected column or row range, it places the formula below or to the right. For a single cell, it calculates the contiguous numeric cells above it, or to its left if none are above.
 
 ### 3.2 Inserting and deleting rows or columns
 
@@ -127,7 +128,7 @@ Blank Grid and Import CSV use a **200-row by 26-column** grid (A1:Z200). They sh
 - Basic and raw modes keep separate drafts and do **not** automatically translate between each other. Unsaved raw text is discarded when leaving that mode; the dialog does not necessarily restore a selected cell's saved query into its editor.
 - The query result and its definition belong to the **original cell and worksheet**, even if the user selects another cell or tab before the request finishes.
 - Newer input invalidates an older pending result. Running a query changes the cell into a JQL-backed cell; manual typing over it replaces the query and its saved result.
-- **Saved filters** are not available in the documented MVP. Count responses can be approximate; the existing UI does not consistently flag that approximation.
+- **Saved filters** are not available in this release. Count responses can be approximate; the existing UI does not consistently flag that approximation.
 
 ## 4. From Jira
 
@@ -155,7 +156,7 @@ A From Jira sheet displays issue rows maintained from Jira, with **Jira-controll
 A capacity sheet plans **one fixed sprint** within the current Jira project. It requires a Jira sprint, normally available from a Scrum board.
 
 - Pick the sprint when creating the worksheet. The selection cannot later be changed; the sheet identifies its sprint separately from its editable tab name.
-- The UI prevents choosing a sprint that already has a capacity sheet for the same project. The backend also rejects a second sheet in ordinary cases, although simultaneous creates are not documented as fully race-free.
+- The UI prevents choosing a sprint that already has a capacity sheet for the same project. The backend also rejects a second sheet in ordinary cases, but simultaneous requests can still create duplicate sprint sheets.
 - Show one row per assignee with at least one issue matching **both** the chosen sprint and the current project.
 - **Allocated Hours** = sum of the assignee's Jira **Original Estimates**, converted to hours. Do not substitute Story Points or Time Spent.
 - **Available Hours** starts blank and is entered manually. Jira refresh does not populate or overwrite it.
@@ -169,7 +170,7 @@ A capacity sheet plans **one fixed sprint** within the current Jira project. It 
 
 - Accept **`.csv` files only**. XLSX import is not supported.
 - Import creates a **new independent editable worksheet**; it never overwrites an existing sheet.
-- The file must fit **200 rows × 26 columns** and the documented **400 KiB** request limit. Reject unsupported, unparseable or oversized inputs before claiming a successful import.
+- The file must fit **200 rows × 26 columns** and the **400 KiB** limit on the parsed JSON request. Reject unsupported, unparseable or oversized inputs before claiming a successful import.
 - Ordinary decimal values such as `123` can be stored numerically. Values such as `00123`, `1,000`, `1e5` and `=A1` remain text rather than being silently reinterpreted as numbers or formulas.
 - CSV does not preserve spreadsheet styles or reliably recreate Excel formula semantics.
 - Once imported, the sheet supports the Blank Grid editing/formatting experience and can contain later cell-level JQL metrics alongside imported values.
@@ -189,12 +190,11 @@ These rules apply across worksheet types where the relevant operation exists.
 - **Be explicit about partial writes.** Forge SQL multi-step operations are not assumed atomic; show an actionable error and use safe reconciliation, not an unverified rollback claim.
 - **Keep unrelated sessions intact.** Failure or deletion of one worksheet must not erase another worksheet's unsaved work.
 
-## 8. Release verification points
+## 8. Limitations
 
-The original workbook document mixes desired behaviour, implemented features and historical verification status. Its final deployed behaviour should be checked against [TESTING.md](../TESTING.md), particularly for these **source inconsistencies**, before removing this section:
+- XLSX import/export, drag-to-reorder tabs, saved query filters and persisted column widths are not supported.
+- Concurrent edits use last-write-wins persistence without a distributed cell edit lock.
+- Collaborators must have equivalent Jira issue-viewing permissions; permission-aware shared result caches are not supported.
+- Jira updates are asynchronous. Use manual Refresh when current Jira results are needed, and reload the page to check saved worksheet values.
 
-- **Formula saving:** One late status line calls formula saving unsupported, while the backend and other worksheet sections describe formula persistence and reload. Check a formula after saving, switching tabs and a full browser reload on each editable worksheet type.
-- **Calculation menu:** The toolbar section describes Sum/Average/Count/Max/Min working, then separately says the Sum control opens placeholder content. Verify the actual menu and formulas in the deployed build.
-- **Realtime and unattended sync:** The source describes implemented message handling and background refresh but also explicitly marks parts as only partially verified. Confirm cross-browser edits, tab changes and Jira-event refresh in a hosted Forge environment; do not present mocked tests as live integration evidence.
-
-Other documented MVP limits include **no XLSX import/export, no drag-to-reorder tabs, no saved query filters, no persisted column widths, no distributed edit lock, and no support for different issue-level visibility between collaborators**. These are limitations, not missing setup steps.
+Deployment verification, including formula persistence, collaboration and background Jira updates, follows the [manual Jira checks](../TESTING.md#6-manual-testing-in-jira).

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: "Jira Project Spreadsheets: backend resolvers"
-  version: "sprint-1"
+  version: "1.1.19"
   description: |
     Every function the frontend can call on our Forge backend.
 
@@ -27,7 +27,7 @@ info:
     The TypeScript source of truth for these shapes is `shared/api.ts`.
     If this file and that one disagree, `shared/api.ts` wins.
 
-    Plain-English guide: `BACKEND.md` in the repo root.
+    Architecture guide: `docs/reference/BACKEND.md`.
 tags:
   - name: Sheet
     description: Tabs, loading and saving cells, in `src/resolvers/sheet.ts`
@@ -147,7 +147,7 @@ paths:
       tags: [Sheet]
       operationId: saveRowInputs
       summary: Save only changed Available Hours or custom input values
-      description: Sprint Capacity and From Jira custom columns. Null clears a value. Formula and JQL kinds are unsupported.
+      description: Sprint Capacity and From Jira row inputs. Custom columns accept scalar values, including formula expressions stored as strings. Available Hours accepts non-negative numeric values. Null clears a value; cell-level JQL is unsupported.
       requestBody:
         required: true
         content:
@@ -196,7 +196,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 255
-                position:
+                index:
                   type: integer
                   minimum: 0
                   description: Index among the custom columns (0 = first). Omitted appends after the last one.
@@ -291,14 +291,16 @@ paths:
       description: |
         `invoke("createSheet", { type: "blank" })`.
 
-        The backend picks the name, "Sheet N", where N keeps counting up
-        per project and is never reused, even after a delete. Tab names are
-        unique within a project. Jira-backed sheets require configuration, stored
-        in `sheets.config_json`. A `from_jira` sheet fetches visible project issues
-        before creation and fills its stored rows. A `sprint_capacity` sheet fetches its sprint
-        from Jira before it is created and stores the assignee rows, so a Jira
-        error (including a consent prompt) creates no sheet. Other types store
-        metadata/settings only; CSV cell import is a separate workflow.
+        The backend allocates unique project-local tab names. The default is
+        "Sheet N", using a counter that is not reused after deletion. Sprint
+        Capacity uses the supplied sprint name when available.
+
+        A `from_jira` request takes no configuration: the backend initialises
+        a project-wide filter and fetches its issue rows. A `sprint_capacity`
+        request requires sprint configuration and fetches matching assignee
+        rows. Jira reads complete before creation, so a Jira failure creates
+        no sheet. Other types initially store metadata only; CSV cell import
+        uses the separate `importCsv` operation.
       requestBody:
         required: true
         content:
@@ -412,8 +414,9 @@ paths:
       description: |
         `invoke("getSheet", { sheetId })`.
 
-        Returns only **filled** cells. Fails with `Sheet not found.` if the
-        sheet isn't this project's.
+        Returns sparse saved cells, including empty cells with formatting.
+        Jira-backed sheets return their rows and custom inputs instead.
+        Fails with `Sheet not found.` if the sheet is not in this project.
       requestBody:
         required: true
         content:
@@ -422,7 +425,7 @@ paths:
               $ref: "#/components/schemas/SheetIdRequest"
       responses:
         "200":
-          description: The sheet and its filled cells
+          description: The sheet and its saved cells or Jira-backed rows
           content:
             application/json:
               schema:
@@ -740,15 +743,16 @@ paths:
     post:
       tags: [Refresh]
       operationId: refreshSheet
-      summary: Re-run every saved JQL cell in one tab
+      summary: Refresh the Jira-derived data in one worksheet
       description: |
         `invoke("refreshSheet", { sheetId })`.
 
-        Reads that tab's **saved** cells and recounts every JQL cell,
-        locked to the project and asked **as the viewing user**, so counts
-        are per user. A bad search only fails its own cell
-        (`ok: false`). If the user still has to allow access, the whole
-        call fails so Forge can show its "Allow access" prompt.
+        Re-evaluates saved JQL cells or reconciles From Jira/Sprint Capacity
+        rows, scoped to the project and queried **as the viewing user**.
+        Persisted results are shared by worksheet collaborators, who must
+        have equivalent Jira issue-viewing permissions. A failed cell query
+        returns `ok: false` and retains its last saved result. If Jira consent
+        is required, the call rejects so Forge can request authorisation.
       requestBody:
         required: true
         content:
@@ -757,7 +761,7 @@ paths:
               $ref: "#/components/schemas/SheetIdRequest"
       responses:
         "200":
-          description: One result per Jira cell
+          description: Cell results or a Jira-backed row reconciliation summary, with sync timestamps
           content:
             application/json:
               schema:
@@ -1118,7 +1122,7 @@ components:
           description: Account ID of the last person to change it
         updatedAt:
           type: string
-          description: ISO date if Forge SQL returns a Date (not checked live yet)
+          description: Timestamp of the last saved cell change
           example: "2026-10-13T04:12:00.000Z"
 
     Cell:
@@ -1161,7 +1165,7 @@ components:
               enum: [formula]
             value:
               type: string
-              description: Can be loaded but not saved yet
+              description: Saved formula expression, recalculated by the frontend when loaded
               example: =SUM(A1:A5)
 
     JqlCell:
@@ -1601,9 +1605,10 @@ components:
               $ref: "#/components/schemas/JqlValue"
             result:
               type: number
+              nullable: true
               description: >
                 The runQuery value for this query, saved as the cell's shared
-                result. Must be finite. Left out, the cell saves with no result
+                result. Numeric values must be finite. Null or omission means no result
               example: 53
 
     EmptyInput:
@@ -1626,12 +1631,28 @@ components:
 
     StyleOnlyInput:
       description: |
-        Changes only the formatting; `kind` and `value` stay as saved. On a
-        position with no saved cell it makes an empty formatted one. Needs
-        at least one formatting field.
+        Changes only the formatting; omit `kind` and `value`. On a position
+        with no saved cell it makes an empty formatted one. Requires at
+        least one formatting field.
       allOf:
         - $ref: "#/components/schemas/Position"
         - $ref: "#/components/schemas/CellFormat"
+        - type: object
+          properties:
+            kind:
+              not: {}
+            value:
+              not: {}
+          anyOf:
+            - required: [isBold]
+            - required: [isItalic]
+            - required: [fontSize]
+            - required: [fontColor]
+            - required: [isStrikethrough]
+            - required: [fillColor]
+            - required: [hAlign]
+            - required: [fontFamily]
+            - required: [borders]
 
     SaveCellsRequest:
       type: object
