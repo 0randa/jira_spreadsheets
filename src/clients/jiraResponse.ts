@@ -95,17 +95,6 @@ export const bodyFromResponse = (status: number, body: unknown): unknown => {
   );
 };
 
-// {
-//   "id": "10042",
-//   "key": "PROJ-12",
-//   "fields": {
-//     "assignee": {
-//       "accountId": "alice-123",
-//       "displayName": "Alice"
-//     },
-//     "timeoriginalestimate": 7200
-//   }
-// }
 /**
  * Checks one issue from a capacity search.
  * a null assignee means unassigned, a missing estimate becomes null

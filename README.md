@@ -95,7 +95,7 @@ Jira and Forge SQL are hosted by Atlassian. **This is not a standalone localhost
 | [Docker, new app](docs/setup/NEW_APP_WITH_DOCKER.md) | Independently provision and run the app using Docker |
 | [Without Docker, existing app](docs/setup/EXISTING_APP_WITHOUT_DOCKER.md) | Setup and development using host tools and the team's Forge app |
 | [Without Docker, new app](docs/setup/NEW_APP_WITHOUT_DOCKER.md) | Independently provision and run the app using host tools |
-| [TESTING.md](docs/TESTING.md) | Testing strategy, test commands, coverage and limitations |
+| [TESTING.md](docs/TESTING.md) | Test commands,  Testing strategy, coverage and limitations |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Deployment to Forge environments and release verification |
 | [WORKBOOK_BEHAVIOUR.md](docs/reference/WORKBOOK_BEHAVIOUR.md) | Expected worksheet behaviour and edge cases |
 | [FRONTEND.md](docs/reference/FRONTEND.md) | Frontend architecture and UI conventions |
@@ -104,15 +104,72 @@ Jira and Forge SQL are hosted by Atlassian. **This is not a standalone localhost
 ## Repository structure
 
 ```text
-frontend/       React application, styles and frontend tests
-src/            Forge backend: resolvers, services, repositories and clients
-shared/api.ts   Shared frontend/backend request and response types
-test/           Backend tests
-docs/           Setup, testing, deployment and architecture guides
-manifest.yml    Forge application configuration
-Dockerfile      Docker development image
-compose.yaml    Docker development configuration
-package.json    Root scripts and backend dependencies
+.
+├── frontend/                      React application (Forge Custom UI)
+│   ├── src/
+│   │   ├── api/                   Forge Bridge calls and API wrappers
+│   │   ├── app/                   Application shell and error boundary
+│   │   ├── assets/                Images used by the application
+│   │   ├── features/
+│   │   │   ├── capacity/          Sprint Capacity worksheet
+│   │   │   ├── grid/              Spreadsheet grid, cell state and save queue
+│   │   │   ├── import-export/     CSV import and worksheet export
+│   │   │   ├── jira-query/        Query builder and selected-cell Jira queries
+│   │   │   ├── jira-table/        From Jira worksheet and sheet-level filter
+│   │   │   ├── toolbar/           Spreadsheet toolbar and formula bar
+│   │   │   └── workbook/          Worksheet tabs, dialogs and workbook state
+│   │   ├── styles/                Global document styles
+│   │   ├── main.tsx               React entry point
+│   │   └── utils.ts               Shared frontend utilities
+│   ├── public/                    Static icons and logo
+│   ├── test/                      Frontend unit and component tests
+│   ├── browser-tests/             Playwright tests and local browser harness
+│   ├── index.html                 Frontend HTML entry point
+│   ├── package.json               Frontend scripts and dependencies
+│   ├── package-lock.json          Frontend dependency lockfile
+│   ├── vite.config.ts             Frontend build and development configuration
+│   ├── playwright.config.ts       Browser test configuration
+│   ├── eslint.config.js           JavaScript and TypeScript lint rules
+│   └── stylelint.config.js        CSS lint rules
+├── src/                           Forge backend
+│   ├── clients/                   Jira, queue and Realtime integrations
+│   ├── consumers/                 Queued project refresh processing
+│   ├── repositories/              SQL persistence and migrations
+│   ├── resolvers/                 Frontend request handlers
+│   ├── services/                  Worksheet, query and refresh business logic
+│   ├── triggers/                  Jira event handlers
+│   ├── utils/                     Context, payload and shared backend helpers
+│   └── index.ts                   Resolver entry point
+├── shared/
+│   └── api.ts                     Shared frontend/backend request and response types
+├── test/                          Backend tests
+│   ├── clients/                   Jira and Realtime client tests
+│   ├── consumers/                 Queued refresh tests
+│   ├── helpers/                   Shared test fixtures and helpers
+│   ├── repositories/              Persistence tests
+│   ├── resolvers/                 Request handler tests
+│   ├── services/                  Business logic tests
+│   ├── triggers/                  Jira event tests
+│   └── index.test.ts              Resolver registration tests
+├── docs/
+│   ├── setup/                     Docker and host setup guides for new/existing apps
+│   ├── reference/                 Frontend, backend and workbook behaviour references
+│   ├── DEPLOYMENT.md              Forge deployment and release verification
+│   └── testing.md                 Testing strategy, commands and coverage
+├── docker/
+│   ├── dependencies.mjs           Dependency installation and freshness checks
+│   ├── start-dev.mjs              Development container startup
+│   └── check-start-dev.mjs        Docker startup verification
+├── manifest.yml                   Forge modules, permissions and app configuration
+├── openapi.yaml                   API documentation
+├── Dockerfile                     Docker development image
+├── compose.yaml                   Docker development services and volumes
+├── .env.example                   Example Docker/Forge environment configuration
+├── .gitlab-ci.yml                 GitLab CI pipeline
+├── package.json                   Root scripts and backend dependencies
+├── package-lock.json              Root dependency lockfile
+├── tsconfig.json                  Backend TypeScript configuration
+└── vitest.config.ts               Unit and component test configuration
 ```
 
 Run Forge commands from the repository root, where `manifest.yml` is located. The backend lives in the root `src/` directory, not in `frontend/src/`.
